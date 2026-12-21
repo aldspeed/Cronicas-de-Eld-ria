@@ -1,0 +1,1225 @@
+import React, { useMemo, useState } from 'react';
+import {
+  X,
+  Hammer,
+  Users,
+  ArrowLeftRight,
+  Beer,
+  Scale,
+  Castle as CastleIcon,
+  Sparkles,
+  Wrench,
+  BookOpen,
+  Shield,
+  MessageSquareQuote,
+  Minus,
+  Plus,
+  Check,
+  Lock,
+} from 'lucide-react';
+import {
+  CREATURES,
+  FACTION_CREATURES,
+  FACTIONS,
+  getFactionBuildings,
+  RESOURCE_META,
+  SECONDARY_SKILLS,
+  SPELLS,
+  TAVERN_RUMORS,
+  WAR_MACHINES,
+} from '../shared/gameData.ts';
+import {
+  canAfford,
+  getCastleDailyIncome,
+  getMarketTradeRate,
+} from '../shared/gameEngine.ts';
+import type {
+  BuildingId,
+  Castle,
+  CreatureAbility,
+  Hero,
+  Resources,
+  ResourceType,
+  WarMachineId,
+} from '../shared/gameTypes.ts';
+import { CreatureArt, HeroPortrait } from './CreatureArt.tsx';
+import { ResourceBar, ResourceIcon } from './ResourceBar.tsx';
+
+interface CastleScreenProps {
+  castle: Castle;
+  resources: Resources;
+  visitingHero: Hero | null;
+  canControl: boolean;
+  onBuild: (castleId: string, buildingId: BuildingId) => void;
+  onRecruit: (castleId: string, creatureId: string, amount: number) => void;
+  onRecruitHero: (castleId: string, poolIndex: number) => void;
+  onBuyWarMachine: (castleId: string, machineId: WarMachineId) => void;
+  onTradeMarket: (
+    castleId: string,
+    from: ResourceType,
+    to: ResourceType,
+    batches: number
+  ) => void;
+  onTransfer: (
+    castleId: string,
+    fromZone: 'hero' | 'garrison',
+    fromSlot: number,
+    toZone: 'hero' | 'garrison',
+    toSlot: number
+  ) => void;
+  onClose: () => void;
+}
+
+type TownTab = 'recruit' | 'build' | 'tavern' | 'market' | 'guild' | 'blacksmith';
+
+const ABILITY_LABELS: Record<CreatureAbility, string> = {
+  flying: 'Voador',
+  ranged: 'Atirador',
+  double_strike: 'Ataque Duplo',
+  no_retaliation: 'Sem Retaliação',
+  unlimited_retaliation: 'Retaliação Ilimitada',
+  life_drain: 'Drena Vida',
+  magic_resist: 'Resist. Mágica',
+  fear_decay: 'Aura de Pavor',
+  jousting: 'Investida',
+  death_stare: 'Olhar Mortal',
+};
+
+const SKILL_LEVEL_LABELS: Record<number, string> = {
+  1: 'Básico',
+  2: 'Avançado',
+  3: 'Mestre',
+};
+
+const WarMachineEmblem: React.FC<{ id: WarMachineId }> = ({ id }) => {
+  if (id === 'ballista') {
+    return (
+      <svg width="42" height="42" viewBox="0 0 42 42" aria-hidden="true">
+        <rect x="7" y="29" width="28" height="4" rx="1" fill="#6E4623" stroke="#1C1208" />
+        <circle cx="13" cy="34" r="4" fill="#5A391B" stroke="#E5C25C" strokeWidth="1.2" />
+        <circle cx="29" cy="34" r="4" fill="#5A391B" stroke="#E5C25C" strokeWidth="1.2" />
+        <path d="M9 17 Q21 8 33 17" fill="none" stroke="#8C5D2D" strokeWidth="3.5" strokeLinecap="round" />
+        <line x1="9" y1="17" x2="21" y2="25" stroke="#D9C8A2" strokeWidth="1.4" />
+        <line x1="33" y1="17" x2="21" y2="25" stroke="#D9C8A2" strokeWidth="1.4" />
+        <line x1="21" y1="29" x2="21" y2="6" stroke="#A6A6A6" strokeWidth="2.4" />
+        <polygon points="21,3 17,10 25,10" fill="#FDE047" stroke="#422006" strokeWidth="0.9" />
+      </svg>
+    );
+  }
+  if (id === 'ammo_cart') {
+    return (
+      <svg width="42" height="42" viewBox="0 0 42 42" aria-hidden="true">
+        <rect x="8" y="16" width="26" height="14" rx="2" fill="#7D4F24" stroke="#1C1208" strokeWidth="1.2" />
+        <line x1="8" y1="22" x2="34" y2="22" stroke="#4A2E14" strokeWidth="1.4" />
+        <circle cx="14" cy="32" r="4.5" fill="#4A2E14" stroke="#D4AF37" strokeWidth="1.2" />
+        <circle cx="28" cy="32" r="4.5" fill="#4A2E14" stroke="#D4AF37" strokeWidth="1.2" />
+        <line x1="14" y1="16" x2="11" y2="7" stroke="#E8D5B0" strokeWidth="1.8" />
+        <line x1="19" y1="16" x2="19" y2="6" stroke="#E8D5B0" strokeWidth="1.8" />
+        <line x1="24" y1="16" x2="25" y2="6" stroke="#E8D5B0" strokeWidth="1.8" />
+        <line x1="29" y1="16" x2="32" y2="8" stroke="#E8D5B0" strokeWidth="1.8" />
+        <polygon points="11,5 9,9 13,9" fill="#CBD5E1" />
+        <polygon points="19,4 17,8 21,8" fill="#CBD5E1" />
+        <polygon points="25,4 23,8 27,8" fill="#CBD5E1" />
+      </svg>
+    );
+  }
+  return (
+    <svg width="42" height="42" viewBox="0 0 42 42" aria-hidden="true">
+      <polygon points="21,6 7,28 35,28" fill="#ECE2CC" stroke="#6B532B" strokeWidth="1.4" />
+      <polygon points="21,6 15,28 27,28" fill="#D9CCB0" opacity="0.6" />
+      <rect x="19" y="15" width="4" height="10" fill="#B91C1C" />
+      <rect x="16" y="18" width="10" height="4" fill="#B91C1C" />
+      <line x1="5" y1="28" x2="37" y2="28" stroke="#4D351A" strokeWidth="2.5" strokeLinecap="round" />
+      <rect x="19" y="28" width="4" height="7" fill="#5A391B" />
+    </svg>
+  );
+};
+
+export const CastleScreen: React.FC<CastleScreenProps> = ({
+  castle,
+  resources,
+  visitingHero,
+  canControl,
+  onBuild,
+  onRecruit,
+  onRecruitHero,
+  onBuyWarMachine,
+  onTradeMarket,
+  onTransfer,
+  onClose,
+}) => {
+  const [tab, setTab] = useState<TownTab>('recruit');
+  const [imgError, setImgError] = useState(false);
+  const [tradeFrom, setTradeFrom] = useState<ResourceType>('wood');
+  const [tradeTo, setTradeTo] = useState<ResourceType>('gems');
+  const [selectedTransfer, setSelectedTransfer] = useState<{
+    zone: 'hero' | 'garrison';
+    slot: number;
+  } | null>(null);
+  const [recruitModalCreatureId, setRecruitModalCreatureId] = useState<string | null>(null);
+  const [recruitQty, setRecruitQty] = useState<number>(1);
+  const [rumorIdx, setRumorIdx] = useState<number>(() =>
+    Math.floor(castle.name.length % TAVERN_RUMORS.length)
+  );
+
+  const buildingsDef = getFactionBuildings(castle.faction);
+  const buildingIds = Object.keys(buildingsDef) as BuildingId[];
+  const factionCreatures = FACTION_CREATURES[castle.faction];
+  const factionMeta = FACTIONS[castle.faction];
+  const dailyIncome = getCastleDailyIncome(castle);
+
+  const hasTavern = castle.buildings.includes('tavern');
+  const hasMarket = castle.buildings.includes('marketplace');
+  const hasBlacksmith = castle.buildings.includes('blacksmith');
+  const hasSilo = castle.buildings.includes('resource_silo');
+  const guildLevel = castle.buildings.includes('mage_guild_3')
+    ? 3
+    : castle.buildings.includes('mage_guild_2')
+    ? 2
+    : castle.buildings.includes('mage_guild')
+    ? 1
+    : 0;
+  const fortLabel = castle.buildings.includes('castle')
+    ? 'Castelo'
+    : castle.buildings.includes('citadel')
+    ? 'Cidadela'
+    : castle.buildings.includes('fort')
+    ? 'Forte'
+    : 'Vila';
+  const hallLabel = castle.buildings.includes('capitol')
+    ? 'Capitólio'
+    : castle.buildings.includes('city_hall')
+    ? 'Câmara Municipal'
+    : castle.buildings.includes('town_hall')
+    ? 'Prefeitura'
+    : 'Salão da Vila';
+
+  const getMaxRecruitable = (cId: string) => {
+    const def = CREATURES[cId];
+    const avail = castle.availableRecruits[cId] || 0;
+    const maxByGold = Math.floor(resources.gold / def.cost.gold);
+    const maxByAll = RESOURCE_META.reduce((min, r) => {
+      const unitCost = def.cost[r.id] || 0;
+      if (unitCost <= 0) return min;
+      return Math.min(min, Math.floor(resources[r.id] / unitCost));
+    }, maxByGold);
+    return Math.min(avail, maxByAll);
+  };
+
+  const openRecruitModal = (cId: string) => {
+    const max = getMaxRecruitable(cId);
+    setRecruitQty(max > 0 ? max : 0);
+    setRecruitModalCreatureId(cId);
+  };
+
+  const handleSlotClick = (zone: 'hero' | 'garrison', slot: number) => {
+    if (!visitingHero || !canControl) return;
+    const arr = zone === 'hero' ? visitingHero.army : castle.garrison;
+    if (!selectedTransfer) {
+      if (arr[slot]) setSelectedTransfer({ zone, slot });
+      return;
+    }
+    onTransfer(castle.id, selectedTransfer.zone, selectedTransfer.slot, zone, slot);
+    setSelectedTransfer(null);
+  };
+
+  const tradeRate = getMarketTradeRate(tradeFrom, tradeTo);
+  const maxBatches =
+    tradeFrom === tradeTo ? 0 : Math.floor(resources[tradeFrom] / tradeRate.give);
+
+  const renderCostSummary = (cost: Partial<Resources>, multiplier = 1) => {
+    const entries = RESOURCE_META.filter((r) => (cost[r.id] || 0) > 0);
+    return (
+      <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono-nums text-[#E8D5B0]">
+        {entries.map((r) => (
+          <span key={r.id} className="inline-flex items-center gap-0.5">
+            <ResourceIcon type={r.id} size={13} />
+            {((cost[r.id] || 0) * multiplier).toLocaleString('pt-BR')}
+          </span>
+        ))}
+      </div>
+    );
+  };
+
+  const groupedBuildings = useMemo(() => {
+    const groups: { label: string; ids: BuildingId[] }[] = [
+      { label: 'Governo & Defesa', ids: [] },
+      { label: 'Utilidade & Magia', ids: [] },
+      { label: 'Covis de Criaturas (Tiers 1–7)', ids: [] },
+    ];
+    for (const bId of buildingIds) {
+      const cat = buildingsDef[bId].category;
+      if (cat === 'civic' || cat === 'defense') groups[0].ids.push(bId);
+      else if (cat === 'utility') groups[1].ids.push(bId);
+      else groups[2].ids.push(bId);
+    }
+    return groups;
+  }, [buildingIds, buildingsDef]);
+
+  const heroWisdomLevel =
+    visitingHero?.secondarySkills.find((s) => s.id === 'wisdom')?.level || 0;
+
+  // Town Panorama building hotspots placed naturally across the painted castle artwork
+  const hotspots: {
+    id: string;
+    label: string;
+    sub: string;
+    built: boolean;
+    left: string;
+    top: string;
+    onClick: () => void;
+  }[] = [
+    {
+      id: 'hall',
+      label: hallLabel,
+      sub: `${dailyIncome.toLocaleString('pt-BR')} Ouro/d`,
+      built: true,
+      left: '16%',
+      top: '26%',
+      onClick: () => setTab('build'),
+    },
+    {
+      id: 'fort',
+      label: fortLabel,
+      sub: castle.buildings.includes('castle')
+        ? '3 Torres · +100%'
+        : castle.buildings.includes('citadel')
+        ? '1 Torre · +50%'
+        : castle.buildings.includes('fort')
+        ? 'Muralha'
+        : 'Sem muralha',
+      built: castle.buildings.includes('fort'),
+      left: '50%',
+      top: '18%',
+      onClick: () => setTab('build'),
+    },
+    {
+      id: 'guild',
+      label: guildLevel > 0 ? `Guilda Nv.${guildLevel}` : 'Guilda dos Magos',
+      sub: guildLevel > 0 ? `${castle.guildSpells.length} magias` : 'Não construída',
+      built: guildLevel > 0,
+      left: '80%',
+      top: '24%',
+      onClick: () => setTab('guild'),
+    },
+    {
+      id: 'tavern',
+      label: 'Taverna',
+      sub: hasTavern ? `${castle.tavernHeroPool.length} heróis` : 'Não construída',
+      built: hasTavern,
+      left: '13%',
+      top: '56%',
+      onClick: () => setTab('tavern'),
+    },
+    {
+      id: 'market',
+      label: 'Mercado',
+      sub: hasMarket ? 'Troca de recursos' : 'Não construído',
+      built: hasMarket,
+      left: '34%',
+      top: '60%',
+      onClick: () => setTab('market'),
+    },
+    {
+      id: 'silo',
+      label: 'Silo de Recursos',
+      sub: hasSilo
+        ? `+${factionMeta.siloAmount} ${RESOURCE_META.find((r) => r.id === factionMeta.siloResource)?.short}/d`
+        : 'Não construído',
+      built: hasSilo,
+      left: '65%',
+      top: '59%',
+      onClick: () => setTab('build'),
+    },
+    {
+      id: 'blacksmith',
+      label: 'Ferreiro',
+      sub: hasBlacksmith ? 'Máq. de Guerra' : 'Não construído',
+      built: hasBlacksmith,
+      left: '86%',
+      top: '55%',
+      onClick: () => setTab('blacksmith'),
+    },
+  ];
+
+  const modalCreature = recruitModalCreatureId ? CREATURES[recruitModalCreatureId] : null;
+  const modalMax = recruitModalCreatureId ? getMaxRecruitable(recruitModalCreatureId) : 0;
+  const modalAvail = recruitModalCreatureId
+    ? castle.availableRecruits[recruitModalCreatureId] || 0
+    : 0;
+
+  return (
+    <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4">
+      <div className="w-full max-w-6xl h-[95vh] homm-frame-border homm-panel flex flex-col overflow-hidden">
+        {/* Interactive HoMM3 Town Panorama Stage */}
+        <div className="relative h-56 sm:h-64 md:h-72 w-full bg-[#120C07] shrink-0 overflow-hidden border-b-2 border-[#8C6D2E]">
+          {!imgError ? (
+            <img
+              src={factionMeta.townBackdrop}
+              alt={castle.name}
+              referrerPolicy="no-referrer"
+              onError={() => setImgError(true)}
+              className="w-full h-full object-cover"
+            />
+          ) : (
+            <div className="w-full h-full bg-gradient-to-r from-[#261A0F] via-[#3A2716] to-[#261A0F]" />
+          )}
+          <div className="absolute inset-0 bg-gradient-to-t from-[#1A120B] via-black/15 to-black/35 pointer-events-none" />
+
+          {/* Town Title Top-Left */}
+          <div className="absolute top-3 left-4 z-10 pointer-events-none">
+            <div className="text-[11px] font-medium text-[#F5D677] homm-text-shadow">
+              {factionMeta.name} · {fortLabel} · {dailyIncome.toLocaleString('pt-BR')} Ouro/dia
+            </div>
+            <h2 className="text-xl sm:text-2xl font-display font-bold text-[#FFF5DC] homm-text-shadow leading-tight">
+              {castle.name}
+            </h2>
+          </div>
+
+          {/* Exit Door Button Top-Right */}
+          <button
+            type="button"
+            onClick={onClose}
+            className="homm-btn absolute top-3 right-3 z-20 px-3 py-1.5 text-xs font-display font-semibold flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+            Sair
+          </button>
+
+          {/* Interactive Clickable Building Hotspots on Panorama */}
+          {hotspots.map((spot) => (
+            <button
+              key={spot.id}
+              type="button"
+              onClick={spot.onClick}
+              style={{ left: spot.left, top: spot.top }}
+              className={`absolute z-10 -translate-x-1/2 -translate-y-1/2 px-2 py-1 text-left transition-transform hover:scale-105 cursor-pointer border shadow-lg ${
+                spot.built
+                  ? 'bg-[#1A120B]/85 border-[#E5C25C] hover:bg-[#2E2012]'
+                  : 'bg-[#0F0A06]/70 border-[#6E5631]/70 opacity-75 hover:opacity-100'
+              }`}
+              title={`Abrir ${spot.label}`}
+            >
+              <div className="flex items-center gap-1 whitespace-nowrap">
+                <span
+                  className={`inline-block w-1.5 h-1.5 rounded-full ${
+                    spot.built ? 'bg-emerald-400' : 'bg-[#7A6340]'
+                  }`}
+                />
+                <span className="text-[10px] sm:text-[11px] font-display font-bold text-[#FFF2CE]">
+                  {spot.label}
+                </span>
+              </div>
+              <div className="text-[9px] font-mono-nums text-[#D8C190] leading-none mt-0.5 whitespace-nowrap">
+                {spot.sub}
+              </div>
+            </button>
+          ))}
+
+          {/* Quick-Recruit Dwelling Crest Strip along bottom horizon of Panorama */}
+          <div className="absolute bottom-2 left-3 right-3 z-10 flex items-center justify-center gap-1.5 flex-wrap">
+            {factionCreatures.map((cId, idx) => {
+              const dwellingId = `dwelling_${idx + 1}` as BuildingId;
+              const isBuilt = castle.buildings.includes(dwellingId);
+              const avail = castle.availableRecruits[cId] || 0;
+              return (
+                <button
+                  key={cId}
+                  type="button"
+                  onClick={() => (isBuilt ? openRecruitModal(cId) : setTab('build'))}
+                  title={
+                    isBuilt
+                      ? `${CREATURES[cId].name} — ${avail} disponíveis (clique para recrutar)`
+                      : `Construa o covil de ${CREATURES[cId].name}`
+                  }
+                  className={`flex items-center gap-1 px-1.5 py-0.5 border text-[10px] cursor-pointer transition-colors ${
+                    isBuilt
+                      ? 'bg-[#1D130B]/90 border-[#D4AF37] hover:bg-[#352414] text-[#FFF2CE]'
+                      : 'bg-[#0F0A06]/75 border-[#5A462A] opacity-60 hover:opacity-100 text-[#B8A17A]'
+                  }`}
+                >
+                  <CreatureArt creatureId={cId} size={20} />
+                  <span className="font-mono-nums font-bold">
+                    {isBuilt ? avail : `T${idx + 1}`}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Navigation Tabs Strip */}
+        <div className="px-3 py-2 bg-[#17100A] border-b border-[#6E5225] flex flex-wrap items-center justify-between gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {(
+              [
+                ['recruit', 'Recrutar', Users],
+                ['build', `Construir (${castle.builtToday ? 'Feito' : 'Livre'})`, Hammer],
+                ['tavern', 'Taverna', Beer],
+                ['market', 'Mercado', Scale],
+                ['guild', `Guilda Nv.${guildLevel}`, Sparkles],
+                ['blacksmith', 'Ferreiro', Wrench],
+              ] as [TownTab, string, React.FC<{ className?: string }>][]
+            ).map(([tId, label, Icon]) => (
+              <button
+                key={tId}
+                type="button"
+                onClick={() => setTab(tId)}
+                className={`px-3 py-1.5 text-xs font-display font-semibold flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
+                  tab === tId ? 'homm-btn-gold' : 'homm-btn'
+                }`}
+              >
+                <Icon className="w-3.5 h-3.5" />
+                {label}
+              </button>
+            ))}
+          </div>
+
+          {hasSilo && (
+            <div className="text-[11px] font-mono-nums text-[#E8D5B0] flex items-center gap-1.5">
+              <span>Silo ativo:</span>
+              <span className="inline-flex items-center gap-0.5 text-[#F5D677] font-bold">
+                +{factionMeta.siloAmount}
+                <ResourceIcon type={factionMeta.siloResource} size={13} />
+                /dia
+              </span>
+            </div>
+          )}
+        </div>
+
+        {/* Center Content Area */}
+        <div className="flex-1 overflow-y-auto p-4 bg-[#1F150C]">
+          {/* RECRUIT (ALL 7 TIERS) */}
+          {tab === 'recruit' && (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
+              {factionCreatures.map((cId, idx) => {
+                const def = CREATURES[cId];
+                const dwellingId = `dwelling_${idx + 1}` as BuildingId;
+                const isBuilt = castle.buildings.includes(dwellingId);
+                const avail = castle.availableRecruits[cId] || 0;
+                const maxRecruitable = getMaxRecruitable(cId);
+
+                return (
+                  <div
+                    key={cId}
+                    className={`homm-inset p-3 flex flex-col justify-between gap-2.5 ${
+                      isBuilt ? 'hover:border-[#D4AF37]' : 'opacity-60'
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => (isBuilt ? openRecruitModal(cId) : setTab('build'))}
+                      className="flex items-start gap-2.5 text-left w-full cursor-pointer"
+                    >
+                      <div className="homm-slot w-14 h-14 flex items-center justify-center shrink-0">
+                        <CreatureArt creatureId={cId} size={46} />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center justify-between gap-1">
+                          <h4 className="font-display font-bold text-xs text-[#F8E7BD] truncate">
+                            {def.name}
+                          </h4>
+                          <span className="text-[11px] font-mono-nums text-[#E5C25C] shrink-0">
+                            Nv.{def.tier}
+                          </span>
+                        </div>
+                        <p className="text-[10px] font-mono-nums text-[#C9B38A] mt-0.5">
+                          ATQ {def.attack} · DEF {def.defense} · {def.minDamage}-{def.maxDamage} · PV {def.hp}
+                        </p>
+                        <div className="mt-1.5">{renderCostSummary(def.cost)}</div>
+                      </div>
+                    </button>
+
+                    <div className="flex items-center justify-between pt-2 border-t border-[#4B391C]">
+                      <span className="text-[11px] font-mono-nums text-[#E2CE9F]">
+                        {isBuilt ? `Disp: ${avail}` : 'Construa o covil'}
+                      </span>
+                      {isBuilt && (
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            disabled={!canControl || avail < 1}
+                            onClick={() => openRecruitModal(cId)}
+                            className="homm-btn px-2 py-1 text-[11px] whitespace-nowrap cursor-pointer"
+                          >
+                            Escolher
+                          </button>
+                          <button
+                            type="button"
+                            disabled={!canControl || maxRecruitable < 1}
+                            onClick={() => onRecruit(castle.id, cId, maxRecruitable)}
+                            className="homm-btn-gold px-2 py-1 text-[11px] whitespace-nowrap cursor-pointer"
+                          >
+                            Máx ({maxRecruitable})
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {/* BUILD (FULL TREE GROUPED) */}
+          {tab === 'build' && (
+            <div className="space-y-5">
+              {castle.builtToday && (
+                <div className="homm-inset px-4 py-2 text-xs text-amber-200 border-amber-700/60 bg-[#2B1D0E]">
+                  Uma estrutura já foi erguida hoje em {castle.name}. Aguarde o próximo dia para construir novamente.
+                </div>
+              )}
+              {groupedBuildings.map((group) => (
+                <div key={group.label} className="space-y-2.5">
+                  <h3 className="text-xs font-display font-bold text-[#F5D677] border-b border-[#6E5225] pb-1">
+                    {group.label}
+                  </h3>
+                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                    {group.ids.map((bId) => {
+                      const def = buildingsDef[bId];
+                      const built = castle.buildings.includes(bId);
+                      const reqsMet =
+                        !def.requires || def.requires.every((r) => castle.buildings.includes(r));
+                      const affordable = canAfford(resources, def.cost);
+                      const canBuildNow =
+                        canControl && !built && !castle.builtToday && reqsMet && affordable;
+
+                      return (
+                        <div
+                          key={bId}
+                          className={`homm-inset p-3.5 flex flex-col justify-between gap-2.5 ${
+                            built ? 'border-emerald-700/70 bg-[#142316]' : ''
+                          }`}
+                        >
+                          <div>
+                            <div className="flex items-center justify-between gap-2">
+                              <h4 className="font-display font-bold text-xs text-[#F8E7BD]">
+                                {def.name}
+                              </h4>
+                              <span
+                                className={`text-[11px] font-medium flex items-center gap-1 ${
+                                  built ? 'text-emerald-400' : 'text-[#BBA57E]'
+                                }`}
+                              >
+                                {built ? (
+                                  <>
+                                    <Check className="w-3 h-3" />
+                                    Construído
+                                  </>
+                                ) : (
+                                  'Pendente'
+                                )}
+                              </span>
+                            </div>
+                            <p className="text-[11px] text-[#C8B288] mt-1">{def.description}</p>
+                            {!reqsMet && def.requires && (
+                              <p className="text-[10px] text-amber-300 mt-1.5 flex items-center gap-1">
+                                <Lock className="w-3 h-3 shrink-0" />
+                                Requer: {def.requires.map((r) => buildingsDef[r].name).join(', ')}
+                              </p>
+                            )}
+                          </div>
+
+                          {!built && (
+                            <div className="flex items-center justify-between gap-2 pt-2 border-t border-[#4B391C]">
+                              {renderCostSummary(def.cost)}
+                              <button
+                                type="button"
+                                disabled={!canBuildNow}
+                                onClick={() => onBuild(castle.id, bId)}
+                                className="homm-btn-gold px-3 py-1 text-[11px] whitespace-nowrap cursor-pointer shrink-0"
+                              >
+                                Construir
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* TAVERN (HEROES + RUMORS) */}
+          {tab === 'tavern' && (
+            <div className="max-w-4xl mx-auto space-y-4">
+              {!hasTavern ? (
+                <div className="homm-inset p-6 text-center text-sm text-[#CBB58A]">
+                  Construa a Taverna na aba <strong>Construir</strong> para recrutar heróis adicionais e ouvir boatos do reino.
+                </div>
+              ) : (
+                <>
+                  {castle.tavernHeroPool.length === 0 ? (
+                    <div className="homm-inset p-5 text-center text-sm text-[#CBB58A]">
+                      Todos os heróis disponíveis já foram recrutados nesta cidade.
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      {castle.tavernHeroPool.map((cand, idx) => (
+                        <div key={cand.name} className="homm-inset p-4 flex flex-col justify-between gap-3">
+                          <div className="space-y-2.5">
+                            <div className="flex items-start gap-3">
+                              <HeroPortrait
+                                portrait={cand.portrait}
+                                name={cand.name}
+                                sizeClass="w-16 h-16"
+                              />
+                              <div className="min-w-0 flex-1">
+                                <div className="font-display font-bold text-base text-[#F8E08A] truncate">
+                                  {cand.name}
+                                </div>
+                                <div className="text-xs text-[#CBB58A]">
+                                  {cand.heroClass} · Nível 1
+                                </div>
+                                <div className="text-[11px] text-[#E5C25C] mt-0.5">
+                                  Especialidade: <strong>{cand.specialty}</strong>
+                                </div>
+                              </div>
+                            </div>
+
+                            <p className="text-[11px] text-[#C8B288] italic leading-relaxed">
+                              "{cand.bio}"
+                            </p>
+
+                            <div className="grid grid-cols-4 gap-1 text-center text-[11px] font-mono-nums bg-[#120C07] border border-[#5A4220] p-1.5">
+                              <div>
+                                <span className="text-[#9E8A68] text-[9px] block">ATQ</span>
+                                <strong className="text-[#FFF3CD]">{cand.attack}</strong>
+                              </div>
+                              <div>
+                                <span className="text-[#9E8A68] text-[9px] block">DEF</span>
+                                <strong className="text-[#FFF3CD]">{cand.defense}</strong>
+                              </div>
+                              <div>
+                                <span className="text-[#9E8A68] text-[9px] block">POD</span>
+                                <strong className="text-sky-300">{cand.spellPower}</strong>
+                              </div>
+                              <div>
+                                <span className="text-[#9E8A68] text-[9px] block">CON</span>
+                                <strong className="text-emerald-300">{cand.knowledge}</strong>
+                              </div>
+                            </div>
+
+                            {cand.skills.length > 0 && (
+                              <div className="text-[10.5px] text-[#D8C59B]">
+                                <span className="text-[#9E8A68]">Habilidades: </span>
+                                {cand.skills
+                                  .map(
+                                    (s) =>
+                                      `${SECONDARY_SKILLS[s.id].name} (${SKILL_LEVEL_LABELS[s.level]})`
+                                  )
+                                  .join(' · ')}
+                              </div>
+                            )}
+                          </div>
+
+                          <button
+                            type="button"
+                            disabled={!canControl || resources.gold < 2500}
+                            onClick={() => onRecruitHero(castle.id, idx)}
+                            className="homm-btn-gold w-full py-2 text-xs whitespace-nowrap cursor-pointer"
+                          >
+                            Contratar Herói (2.500 Ouro)
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {/* Rotating Tavern Rumor Parchment */}
+                  <div className="homm-parchment p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+                    <div className="flex items-start gap-2.5">
+                      <MessageSquareQuote className="w-5 h-5 text-[#6E4014] shrink-0 mt-0.5" />
+                      <div>
+                        <div className="text-xs font-display font-bold text-[#3B2310]">
+                          Boatos da Taverna
+                        </div>
+                        <p className="text-xs text-[#4D341C] mt-0.5 leading-relaxed">
+                          {TAVERN_RUMORS[rumorIdx % TAVERN_RUMORS.length]}
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setRumorIdx((i) => (i + 1) % TAVERN_RUMORS.length)}
+                      className="homm-btn px-3 py-1.5 text-[11px] whitespace-nowrap cursor-pointer shrink-0"
+                    >
+                      Ouvir outro boato
+                    </button>
+                  </div>
+                </>
+              )}
+            </div>
+          )}
+
+          {/* MARKETPLACE */}
+          {tab === 'market' && (
+            <div className="max-w-2xl mx-auto">
+              {!hasMarket ? (
+                <div className="homm-inset p-6 text-center text-sm text-[#CBB58A]">
+                  Construa o Mercado na aba <strong>Construir</strong> para trocar recursos entre si.
+                </div>
+              ) : (
+                <div className="homm-inset p-5 space-y-4">
+                  <div className="text-sm font-display font-bold text-[#F5D677]">
+                    Mercado Real — Troca de Recursos
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <label className="block text-xs text-[#CBB58A] mb-1.5">Você entrega</label>
+                      <select
+                        value={tradeFrom}
+                        onChange={(e) => setTradeFrom(e.target.value as ResourceType)}
+                        className="w-full bg-[#120C07] border border-[#7A5C28] px-3 py-2 text-xs text-[#F4E7C8]"
+                      >
+                        {RESOURCE_META.map((r) => (
+                          <option key={r.id} value={r.id}>
+                            {r.label} (possui {resources[r.id].toLocaleString('pt-BR')})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-xs text-[#CBB58A] mb-1.5">Você recebe</label>
+                      <select
+                        value={tradeTo}
+                        onChange={(e) => setTradeTo(e.target.value as ResourceType)}
+                        className="w-full bg-[#120C07] border border-[#7A5C28] px-3 py-2 text-xs text-[#F4E7C8]"
+                      >
+                        {RESOURCE_META.map((r) => (
+                          <option key={r.id} value={r.id}>
+                            {r.label} (possui {resources[r.id].toLocaleString('pt-BR')})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-[#4B391C] text-xs">
+                    <span className="font-mono-nums text-[#E8D5B0]">
+                      Taxa: {tradeRate.give} {RESOURCE_META.find((r) => r.id === tradeFrom)?.label} →{' '}
+                      {tradeRate.receive} {RESOURCE_META.find((r) => r.id === tradeTo)?.label}
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        disabled={!canControl || tradeFrom === tradeTo || maxBatches < 1}
+                        onClick={() => onTradeMarket(castle.id, tradeFrom, tradeTo, 1)}
+                        className="homm-btn-gold px-3 py-1.5 text-xs whitespace-nowrap cursor-pointer"
+                      >
+                        Trocar ×1
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!canControl || tradeFrom === tradeTo || maxBatches < 5}
+                        onClick={() => onTradeMarket(castle.id, tradeFrom, tradeTo, 5)}
+                        className="homm-btn px-3 py-1.5 text-xs whitespace-nowrap cursor-pointer"
+                      >
+                        ×5
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!canControl || tradeFrom === tradeTo || maxBatches < 1}
+                        onClick={() => onTradeMarket(castle.id, tradeFrom, tradeTo, maxBatches)}
+                        className="homm-btn px-3 py-1.5 text-xs whitespace-nowrap cursor-pointer"
+                      >
+                        Máx ({maxBatches})
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* MAGE GUILD (LEVELS 1–3) */}
+          {tab === 'guild' && (
+            <div className="max-w-4xl mx-auto space-y-4">
+              {guildLevel === 0 ? (
+                <div className="homm-inset p-6 text-center text-sm text-[#CBB58A]">
+                  Construa a <strong>Guilda dos Magos Nível 1</strong> na aba <strong>Construir</strong> para estudar feitiços e ensiná-los automaticamente aos heróis visitantes.
+                </div>
+              ) : (
+                <>
+                  <div className="homm-inset p-3.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <span className="text-[#E8D5B0] flex items-center gap-1.5">
+                      <BookOpen className="w-4 h-4 text-[#7BC4FF]" />
+                      Guilda dos Magos Nível <strong className="text-[#F5D677]">{guildLevel}</strong>
+                      {' '}— Heróis visitantes aprendem automaticamente os pergaminhos disponíveis.
+                    </span>
+                    {visitingHero && (
+                      <span className="text-[#7BC4FF] font-mono-nums">
+                        {visitingHero.name}: {visitingHero.spells.length} magias conhecidas · Sabedoria Nv.{heroWisdomLevel}
+                      </span>
+                    )}
+                  </div>
+
+                  {([1, 2, 3] as const).map((lvl) => {
+                    const builtLvl = guildLevel >= lvl;
+                    const spellsAtLvl = castle.guildSpells.filter((id) => SPELLS[id]?.level === lvl);
+                    return (
+                      <div key={lvl} className={`homm-inset p-4 space-y-3 ${builtLvl ? '' : 'opacity-55'}`}>
+                        <div className="flex items-center justify-between border-b border-[#4B391C] pb-1.5">
+                          <h4 className="font-display font-bold text-xs text-[#F5D677]">
+                            Prateleira de Feitiços — Nível {lvl}
+                          </h4>
+                          <span className="text-[11px] text-[#BFA982]">
+                            {builtLvl
+                              ? lvl === 3
+                                ? 'Requer Sabedoria para aprender'
+                                : 'Disponível'
+                              : `Construa Guilda Nv.${lvl}`}
+                          </span>
+                        </div>
+
+                        {builtLvl && spellsAtLvl.length > 0 ? (
+                          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                            {spellsAtLvl.map((spId) => {
+                              const sp = SPELLS[spId];
+                              const heroKnows = visitingHero?.spells.includes(spId);
+                              return (
+                                <div key={spId} className="homm-parchment p-3 space-y-1">
+                                  <div className="flex items-center justify-between gap-2">
+                                    <span className="font-display font-bold text-xs text-[#2D1A0B] truncate">
+                                      {sp.name}
+                                    </span>
+                                    <span className="font-mono-nums text-[11px] font-bold text-[#1D4ED8] shrink-0">
+                                      {sp.manaCost} MP
+                                    </span>
+                                  </div>
+                                  <div className="text-[10px] text-[#6B4A23]">
+                                    Elemento: {sp.element} · {sp.school === 'damage' ? 'Ataque' : sp.school === 'heal' ? 'Cura' : sp.school === 'buff' ? 'Bênção' : 'Maldição'}
+                                  </div>
+                                  <p className="text-[10.5px] text-[#472F14] leading-snug">
+                                    {sp.description}
+                                  </p>
+                                  {visitingHero && (
+                                    <div className="text-[10px] font-semibold pt-1 text-[#2E5D1A]">
+                                      {heroKnows
+                                        ? 'Aprendido pelo herói visitante'
+                                        : lvl === 3 && heroWisdomLevel < 1
+                                        ? 'Requer perícia Sabedoria'
+                                        : 'Será copiado na próxima visita'}
+                                    </div>
+                                  )}
+                                </div>
+                              );
+                            })}
+                          </div>
+                        ) : builtLvl ? (
+                          <p className="text-xs text-[#9E8A68]">Nenhum pergaminho registrado neste nível.</p>
+                        ) : (
+                          <p className="text-xs text-[#8C7A5B]">Desbloqueie esta prateleira evoluindo a Guilda dos Magos.</p>
+                        )}
+                      </div>
+                    );
+                  })}
+                </>
+              )}
+            </div>
+          )}
+
+          {/* BLACKSMITH (WAR MACHINES) */}
+          {tab === 'blacksmith' && (
+            <div className="max-w-4xl mx-auto space-y-4">
+              {!hasBlacksmith ? (
+                <div className="homm-inset p-6 text-center text-sm text-[#CBB58A]">
+                  Construa o <strong>Ferreiro</strong> na aba <strong>Construir</strong> para forjar e adquirir Máquinas de Guerra (Balista, Carroça de Munição e Tenda de Primeiros Socorros).
+                </div>
+              ) : (
+                <>
+                  {!visitingHero && (
+                    <div className="homm-inset p-3 text-xs text-amber-200 border-amber-700/60">
+                      Traga um herói até a porta de {castle.name} para equipar Máquinas de Guerra no Ferreiro.
+                    </div>
+                  )}
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                    {(['ballista', 'ammo_cart', 'first_aid_tent'] as WarMachineId[]).map((wmId) => {
+                      const wm = WAR_MACHINES[wmId];
+                      const owned = Boolean(visitingHero?.warMachines.includes(wmId));
+                      const canBuy =
+                        canControl && Boolean(visitingHero) && !owned && resources.gold >= wm.cost;
+
+                      return (
+                        <div
+                          key={wmId}
+                          className={`homm-inset p-4 flex flex-col justify-between gap-3 ${
+                            owned ? 'border-emerald-700/70 bg-[#142316]' : ''
+                          }`}
+                        >
+                          <div className="space-y-2.5 text-center">
+                            <div className="homm-slot w-16 h-16 mx-auto flex items-center justify-center">
+                              <WarMachineEmblem id={wmId} />
+                            </div>
+                            <h4 className="font-display font-bold text-sm text-[#F8E08A]">
+                              {wm.name}
+                            </h4>
+                            <p className="text-[11px] text-[#C8B288] leading-relaxed">
+                              {wm.description}
+                            </p>
+                          </div>
+
+                          <div className="pt-2 border-t border-[#4B391C] space-y-2">
+                            <div className="flex items-center justify-center gap-1 text-xs font-mono-nums text-[#F5D677]">
+                              <ResourceIcon type="gold" size={14} />
+                              {wm.cost.toLocaleString('pt-BR')} Ouro
+                            </div>
+                            <button
+                              type="button"
+                              disabled={!canBuy}
+                              onClick={() => onBuyWarMachine(castle.id, wmId)}
+                              className={`${
+                                owned ? 'homm-btn' : 'homm-btn-gold'
+                              } w-full py-2 text-xs whitespace-nowrap cursor-pointer`}
+                            >
+                              {owned ? 'Já Equipada' : 'Comprar Máquina'}
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* Classic HoMM3 Garrison & Visiting Hero 2-Row Army Transfer */}
+        <div className="px-4 py-2.5 bg-[#1B120B] border-t-2 border-[#8C6D2E] space-y-2 shrink-0">
+          <div className="flex items-center justify-between text-[11px] text-[#C9B38A]">
+            <span className="font-display font-semibold text-[#F0D379] flex items-center gap-1.5">
+              <CastleIcon className="w-3.5 h-3.5" />
+              Guarnição {visitingHero ? `& Herói Visitante: ${visitingHero.name}` : '(sem herói na porta)'}
+            </span>
+            {visitingHero && (
+              <span className="flex items-center gap-1">
+                <ArrowLeftRight className="w-3 h-3" />
+                Clique em 2 espaços para trocar ou unir
+              </span>
+            )}
+          </div>
+
+          <div className="grid grid-cols-[52px_1fr] gap-2 items-center">
+            <div className="homm-slot h-14 flex items-center justify-center">
+              <CastleIcon className="w-6 h-6 text-[#D4AF37]" />
+            </div>
+            <div className="grid grid-cols-7 gap-1.5">
+              {castle.garrison.map((stack, i) => {
+                const sel = selectedTransfer?.zone === 'garrison' && selectedTransfer.slot === i;
+                return (
+                  <button
+                    key={`g_${i}`}
+                    type="button"
+                    onClick={() => handleSlotClick('garrison', i)}
+                    className={`homm-slot h-14 flex flex-col items-center justify-center p-0.5 cursor-pointer ${
+                      sel ? 'homm-slot-selected' : ''
+                    }`}
+                  >
+                    {stack ? (
+                      <>
+                        <CreatureArt creatureId={stack.creatureId} size={32} />
+                        <span className="text-[10px] font-mono-nums font-bold text-[#F6E6BE] leading-none">
+                          {stack.count}
+                        </span>
+                      </>
+                    ) : (
+                      <span className="text-[9px] text-[#5C4B32]">—</span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {visitingHero && (
+            <div className="grid grid-cols-[52px_1fr] gap-2 items-center">
+              <HeroPortrait
+                portrait={visitingHero.portrait}
+                name={visitingHero.name}
+                sizeClass="w-[52px] h-14"
+              />
+              <div className="grid grid-cols-7 gap-1.5">
+                {visitingHero.army.map((stack, i) => {
+                  const sel = selectedTransfer?.zone === 'hero' && selectedTransfer.slot === i;
+                  return (
+                    <button
+                      key={`h_${i}`}
+                      type="button"
+                      onClick={() => handleSlotClick('hero', i)}
+                      className={`homm-slot h-14 flex flex-col items-center justify-center p-0.5 cursor-pointer ${
+                        sel ? 'homm-slot-selected' : ''
+                      }`}
+                    >
+                      {stack ? (
+                        <>
+                          <CreatureArt creatureId={stack.creatureId} size={32} />
+                          <span className="text-[10px] font-mono-nums font-bold text-[#F5D677] leading-none">
+                            {stack.count}
+                          </span>
+                        </>
+                      ) : (
+                        <span className="text-[9px] text-[#5C4B32]">—</span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Classic Bottom 7-Resource Bar */}
+        <ResourceBar resources={resources} />
+      </div>
+
+      {/* Classic HoMM3 Recruit Creature Slider Modal */}
+      {modalCreature && recruitModalCreatureId && (
+        <div className="fixed inset-0 z-[60] bg-black/75 flex items-center justify-center p-4">
+          <div className="max-w-lg w-full homm-frame-border homm-panel p-5 space-y-4">
+            <div className="flex items-start justify-between gap-3 border-b border-[#6E5225] pb-3">
+              <div className="flex items-center gap-3">
+                <div className="homm-slot w-20 h-20 flex items-center justify-center shrink-0">
+                  <CreatureArt creatureId={recruitModalCreatureId} size={66} />
+                </div>
+                <div>
+                  <div className="text-[11px] text-[#E5C25C] font-mono-nums">
+                    Tier {modalCreature.tier} · {factionMeta.name}
+                    {modalCreature.isLegendary ? ' · Campeão' : ''}
+                  </div>
+                  <h3 className="text-xl font-display font-bold text-[#FFF2CE]">
+                    Recrutar {modalCreature.name}
+                  </h3>
+                  <p className="text-[11px] text-[#C8B288] mt-0.5 leading-snug">
+                    {modalCreature.description}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setRecruitModalCreatureId(null)}
+                className="homm-btn p-1.5 cursor-pointer"
+                aria-label="Fechar"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5 text-center text-[10px] font-mono-nums homm-inset p-2">
+              <div>
+                <span className="text-[#9E8A68] block">ATQ</span>
+                <strong className="text-white">{modalCreature.attack}</strong>
+              </div>
+              <div>
+                <span className="text-[#9E8A68] block">DEF</span>
+                <strong className="text-white">{modalCreature.defense}</strong>
+              </div>
+              <div>
+                <span className="text-[#9E8A68] block">DANO</span>
+                <strong className="text-[#F5D677]">
+                  {modalCreature.minDamage}-{modalCreature.maxDamage}
+                </strong>
+              </div>
+              <div>
+                <span className="text-[#9E8A68] block">PV</span>
+                <strong className="text-emerald-300">{modalCreature.hp}</strong>
+              </div>
+              <div>
+                <span className="text-[#9E8A68] block">VEL</span>
+                <strong className="text-sky-300">{modalCreature.speed}</strong>
+              </div>
+              <div>
+                <span className="text-[#9E8A68] block">CRESC.</span>
+                <strong className="text-amber-200">{modalCreature.growth}/s</strong>
+              </div>
+            </div>
+
+            {modalCreature.abilities.length > 0 && (
+              <div className="flex items-center gap-1.5 text-[10.5px] text-[#E5C25C]">
+                <Shield className="w-3.5 h-3.5 shrink-0" />
+                <span>
+                  {modalCreature.abilities.map((a) => ABILITY_LABELS[a]).join(' · ')}
+                  {modalCreature.shots ? ` (${modalCreature.shots} tiros)` : ''}
+                </span>
+              </div>
+            )}
+
+            <div className="homm-inset p-3.5 space-y-3">
+              <div className="flex items-center justify-between text-xs">
+                <span className="text-[#D8C59B]">
+                  Disponíveis: <strong className="font-mono-nums text-white">{modalAvail}</strong>
+                </span>
+                <span className="text-[#D8C59B]">
+                  Máx. acessível: <strong className="font-mono-nums text-[#F5D677]">{modalMax}</strong>
+                </span>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={recruitQty <= 0}
+                  onClick={() => setRecruitQty((q) => Math.max(0, q - 1))}
+                  className="homm-btn w-8 h-8 flex items-center justify-center cursor-pointer"
+                >
+                  <Minus className="w-3.5 h-3.5" />
+                </button>
+                <input
+                  type="range"
+                  min={0}
+                  max={modalMax}
+                  value={Math.min(recruitQty, modalMax)}
+                  onChange={(e) => setRecruitQty(Number(e.target.value))}
+                  disabled={modalMax <= 0}
+                  className="flex-1 accent-[#D4AF37]"
+                />
+                <button
+                  type="button"
+                  disabled={recruitQty >= modalMax}
+                  onClick={() => setRecruitQty((q) => Math.min(modalMax, q + 1))}
+                  className="homm-btn w-8 h-8 flex items-center justify-center cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  disabled={modalMax <= 0}
+                  onClick={() => setRecruitQty(modalMax)}
+                  className="homm-btn px-2.5 h-8 text-[11px] whitespace-nowrap cursor-pointer"
+                >
+                  Máx
+                </button>
+              </div>
+
+              <div className="flex items-center justify-between pt-2 border-t border-[#4B391C]">
+                <span className="text-xs text-[#C9B38A]">Custo total ({Math.min(recruitQty, modalMax)}):</span>
+                {renderCostSummary(modalCreature.cost, Math.max(0, Math.min(recruitQty, modalMax)))}
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setRecruitModalCreatureId(null)}
+                className="homm-btn px-4 py-2 text-xs whitespace-nowrap cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={!canControl || recruitQty < 1 || recruitQty > modalMax}
+                onClick={() => {
+                  onRecruit(castle.id, recruitModalCreatureId, Math.min(recruitQty, modalMax));
+                  setRecruitModalCreatureId(null);
+                }}
+                className="homm-btn-gold px-5 py-2 text-xs whitespace-nowrap cursor-pointer"
+              >
+                Recrutar {Math.min(recruitQty, modalMax)}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

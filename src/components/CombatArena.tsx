@@ -1,0 +1,1529 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  Shield,
+  Clock,
+  Sparkles,
+  Flag,
+  Zap,
+  Crosshair,
+  Castle as CastleIcon,
+  Wrench,
+  Eye,
+  ScrollText,
+  X,
+} from 'lucide-react';
+import { CREATURES, SPELLS, WAR_MACHINES } from '../shared/gameData.ts';
+import {
+  computeUnitSpeed,
+  estimateAttackDamage,
+  getCombatOccupiedSet,
+  getCombatUnitPath,
+  hasRangedPenalty,
+  isUnitAdjacentToEnemy,
+} from '../shared/gameEngine.ts';
+import type {
+  CombatUnit,
+  CreatureAbility,
+  GameState,
+  SpellId,
+  WarMachineId,
+} from '../shared/gameTypes.ts';
+import {
+  getCombatReachableHexes,
+  hexDistance,
+  hexKey,
+  hexToPixel,
+} from '../shared/hexMath.ts';
+import { CreatureArt, HeroPortrait, SvgSprite } from './CreatureArt.tsx';
+
+interface CombatArenaProps {
+  state: GameState;
+  viewingPlayerId: string;
+  onCombatAction: (
+    action:
+      | { type: 'move'; q: number; r: number }
+      | { type: 'attack'; targetUid: string; fromQ?: number; fromR?: number }
+      | { type: 'defend' }
+      | { type: 'wait' }
+      | { type: 'spell'; spellId: SpellId; targetUid?: string; targetQ?: number; targetR?: number }
+      | { type: 'retreat' }
+  ) => void;
+  onAutoCombat: () => void;
+  onCloseCombat: () => void;
+}
+
+const COMBAT_HEX_SIZE = 34;
+const PERSP_Y = 0.62;
+
+function combatHexPos(q: number, r: number): { x: number; y: number } {
+  const p = hexToPixel(q, r, COMBAT_HEX_SIZE);
+  return { x: p.x, y: p.y * PERSP_Y };
+}
+
+function flatHexPoints(cx: number, cy: number, radius: number): string {
+  const pts: string[] = [];
+  for (let i = 0; i < 6; i++) {
+    const angle = (Math.PI / 180) * (60 * i - 30);
+    pts.push(
+      `${(cx + radius * Math.cos(angle)).toFixed(1)},${(cy + radius * Math.sin(angle) * PERSP_Y).toFixed(1)}`
+    );
+  }
+  return pts.join(' ');
+}
+
+const ABILITY_SHORT: Record<CreatureAbility, string> = {
+  flying: 'Voador',
+  ranged: 'Atirador',
+  double_strike: '2x Ataque',
+  no_retaliation: 'Sem Retal.',
+  unlimited_retaliation: 'Retal. Inf.',
+  life_drain: 'Drena Vida',
+  magic_resist: 'Res. Mágica',
+  fear_decay: 'Pavor',
+  jousting: 'Investida',
+  death_stare: 'Olhar Mortal',
+};
+
+const WM_SHORT: Record<WarMachineId, string> = {
+  ballista: 'Balista',
+  ammo_cart: 'Munição',
+  first_aid_tent: 'Tenda',
+};
+
+function buildJaggedPolyline(
+  pts: { x: number; y: number }[],
+  seedStr: string
+): string {
+  let seed = 0;
+  for (let i = 0; i < seedStr.length; i++) {
+    seed = (seed * 31 + seedStr.charCodeAt(i)) % 9973;
+  }
+  const out: string[] = [];
+  for (let i = 0; i < pts.length - 1; i++) {
+    const a = pts[i];
+    const b = pts[i + 1];
+    out.push(`${a.x.toFixed(1)},${a.y.toFixed(1)}`);
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const len = Math.hypot(dx, dy) || 1;
+    const nx = -dy / len;
+    const ny = dx / len;
+    const segments = 3;
+    for (let s = 1; s < segments; s++) {
+      const t = s / segments;
+      const hash = Math.sin((seed + i * 17 + s * 31) * 12.9898) * 43758.5453;
+      const jitter = ((hash - Math.floor(hash)) * 2 - 1) * 14;
+      out.push(
+        `${(a.x + dx * t + nx * jitter).toFixed(1)},${(a.y + dy * t + ny * jitter).toFixed(1)}`
+      );
+    }
+  }
+  if (pts.length > 0) {
+    const last = pts[pts.length - 1];
+    out.push(`${last.x.toFixed(1)},${last.y.toFixed(1)}`);
+  }
+  return out.join(' ');
+}
+
+export const CombatArena: React.FC<CombatArenaProps> = ({
+  state,
+  viewingPlayerId,
+  onCombatAction,
+  onAutoCombat,
+  onCloseCombat,
+}) => {
+  const combat = state.combat;
+  const [selectedSpell, setSelectedSpell] = useState<SpellId | null>(null);
+  const [spellDrawerOpen, setSpellDrawerOpen] = useState(false);
+  const [hoveredHex, setHoveredHex] = useState<{ q: number; r: number } | null>(null);
+  const [showInspector, setShowInspector] = useState(true);
+  const [battleLogOpen, setBattleLogOpen] = useState(false);
+  const [highlightedUnitUid, setHighlightedUnitUid] = useState<string | null>(null);
+  const [bgError, setBgError] = useState(false);
+
+  const activeUnit = useMemo(
+    () => combat?.units.find((u) => u.uid === combat.activeUnitUid && u.count > 0) || null,
+    [combat]
+  );
+
+  const atkHero = useMemo(
+    () => (combat ? state.heroes.find((h) => h.id === combat.attackerHeroId) : undefined),
+    [combat, state.heroes]
+  );
+  const defHero = useMemo(
+    () =>
+      combat && combat.defenderHeroId
+        ? state.heroes.find((h) => h.id === combat.defenderHeroId)
+        : undefined,
+    [combat, state.heroes]
+  );
+  const defCastle = useMemo(
+    () =>
+      combat && combat.targetCastleId
+        ? state.castles.find((c) => c.id === combat.targetCastleId)
+        : undefined,
+    [combat, state.castles]
+  );
+
+  const battlefieldBg = useMemo(() => {
+    if (!combat) return '/src/assets/images/homm_battle_meadow_1797862650259.jpg';
+    if (combat.isSiege) return '/src/assets/images/battle_siege_backdrop_1797627975956.jpg';
+    if (combat.terrain === 'sand') return '/src/assets/images/homm_battle_desert_1797862650538.jpg';
+    if (combat.terrain === 'swamp') return '/src/assets/images/battle_swamp_backdrop_1797628606647.jpg';
+    if (
+      combat.terrain === 'mountain' ||
+      defHero?.faction === 'arcane' ||
+      defCastle?.faction === 'arcane'
+    ) {
+      return '/src/assets/images/battle_snow_backdrop_1797628627501.jpg';
+    }
+    return '/src/assets/images/homm_battle_meadow_1797862650259.jpg';
+  }, [combat, defHero, defCastle]);
+
+  useEffect(() => {
+    setBgError(false);
+  }, [battlefieldBg]);
+
+  const isPlayerTurn = Boolean(
+    combat &&
+      combat.status === 'active' &&
+      activeUnit &&
+      activeUnit.ownerId === viewingPlayerId
+  );
+
+  const activeHero = activeUnit?.side === 'attacker' ? atkHero : defHero;
+
+  const reachableHexes = useMemo(() => {
+    if (!combat || !activeUnit || !isPlayerTurn || selectedSpell) return new Map();
+    const def = CREATURES[activeUnit.creatureId];
+    const occupied = getCombatOccupiedSet(combat, activeUnit.uid);
+    return getCombatReachableHexes(
+      activeUnit.q,
+      activeUnit.r,
+      computeUnitSpeed(activeUnit),
+      def.abilities.includes('flying'),
+      combat.width,
+      combat.height,
+      occupied
+    );
+  }, [combat, activeUnit, isPlayerTurn, selectedSpell]);
+
+  const attackableUnitIds = useMemo(() => {
+    const ids = new Set<string>();
+    if (!combat || !activeUnit || !isPlayerTurn || selectedSpell) return ids;
+    const def = CREATURES[activeUnit.creatureId];
+    const isRanged = def.abilities.includes('ranged') && activeUnit.shotsLeft > 0;
+    const engaged = isUnitAdjacentToEnemy(combat, activeUnit);
+
+    for (const enemy of combat.units) {
+      if (enemy.count <= 0 || enemy.side === activeUnit.side) continue;
+      if (isRanged && !engaged) {
+        ids.add(enemy.uid);
+        continue;
+      }
+      if (hexDistance(activeUnit.q, activeUnit.r, enemy.q, enemy.r) <= 1) {
+        ids.add(enemy.uid);
+        continue;
+      }
+      for (const [, hex] of reachableHexes) {
+        if (hexDistance(hex.q, hex.r, enemy.q, enemy.r) <= 1) {
+          ids.add(enemy.uid);
+          break;
+        }
+      }
+    }
+    return ids;
+  }, [combat, activeUnit, isPlayerTurn, selectedSpell, reachableHexes]);
+
+  const hoveredUnit = useMemo(() => {
+    if (!combat || !hoveredHex) return undefined;
+    return combat.units.find((u) => u.count > 0 && u.q === hoveredHex.q && u.r === hoveredHex.r);
+  }, [combat, hoveredHex]);
+
+  const isActiveRangedShot = Boolean(
+    combat &&
+      activeUnit &&
+      CREATURES[activeUnit.creatureId].abilities.includes('ranged') &&
+      activeUnit.shotsLeft > 0 &&
+      !isUnitAdjacentToEnemy(combat, activeUnit)
+  );
+
+  // Best reachable adjacent hex for directional melee attack + charge path preview
+  const plannedAttackFromHex = useMemo(() => {
+    if (
+      !combat ||
+      !activeUnit ||
+      !hoveredUnit ||
+      hoveredUnit.side === activeUnit.side ||
+      !attackableUnitIds.has(hoveredUnit.uid) ||
+      isActiveRangedShot
+    ) {
+      return null;
+    }
+
+    if (hexDistance(activeUnit.q, activeUnit.r, hoveredUnit.q, hoveredUnit.r) <= 1) {
+      return { q: activeUnit.q, r: activeUnit.r };
+    }
+
+    const candidates: { q: number; r: number; dist: number; isMoat: boolean }[] = [];
+    for (const [, hex] of reachableHexes) {
+      if (hexDistance(hex.q, hex.r, hoveredUnit.q, hoveredUnit.r) === 1) {
+        const isMoat = combat.obstacles.some(
+          (o) => o.kind === 'moat' && o.q === hex.q && o.r === hex.r
+        );
+        candidates.push({
+          q: hex.q,
+          r: hex.r,
+          dist: hexDistance(activeUnit.q, activeUnit.r, hex.q, hex.r),
+          isMoat,
+        });
+      }
+    }
+    if (candidates.length === 0) return null;
+    candidates.sort((a, b) => {
+      if (a.isMoat !== b.isMoat) return a.isMoat ? 1 : -1;
+      return a.dist - b.dist;
+    });
+    return { q: candidates[0].q, r: candidates[0].r };
+  }, [combat, activeUnit, hoveredUnit, attackableUnitIds, isActiveRangedShot, reachableHexes]);
+
+  const previewPath = useMemo(() => {
+    if (!combat || !activeUnit || !isPlayerTurn || selectedSpell) return [];
+    if (plannedAttackFromHex) {
+      if (plannedAttackFromHex.q === activeUnit.q && plannedAttackFromHex.r === activeUnit.r) {
+        return [];
+      }
+      return getCombatUnitPath(
+        combat,
+        activeUnit,
+        plannedAttackFromHex.q,
+        plannedAttackFromHex.r
+      );
+    }
+    if (hoveredHex && !hoveredUnit && reachableHexes.has(hexKey(hoveredHex.q, hoveredHex.r))) {
+      return getCombatUnitPath(combat, activeUnit, hoveredHex.q, hoveredHex.r);
+    }
+    return [];
+  }, [
+    combat,
+    activeUnit,
+    isPlayerTurn,
+    selectedSpell,
+    plannedAttackFromHex,
+    hoveredHex,
+    hoveredUnit,
+    reachableHexes,
+  ]);
+
+  if (!combat) return null;
+
+  const svgWidth = Math.ceil(COMBAT_HEX_SIZE * Math.sqrt(3) * (combat.width + 0.8) + 128);
+  const svgHeight = Math.ceil(COMBAT_HEX_SIZE * 1.5 * combat.height * PERSP_Y + 124);
+
+  const unitAtHex = (q: number, r: number): CombatUnit | undefined =>
+    combat.units.find((u) => u.count > 0 && u.q === q && u.r === r);
+
+  const obstacleAtHex = (q: number, r: number) =>
+    combat.obstacles.find((o) => o.q === q && o.r === r);
+
+  const inspectedUnit =
+    (highlightedUnitUid
+      ? combat.units.find((u) => u.uid === highlightedUnitUid && u.count > 0)
+      : undefined) ||
+    hoveredUnit ||
+    activeUnit;
+
+  const activeAttackRangedPenalty =
+    hoveredUnit && activeUnit && isActiveRangedShot
+      ? hasRangedPenalty(combat, activeUnit, hoveredUnit)
+      : false;
+
+  const chargeDistance =
+    plannedAttackFromHex && activeUnit
+      ? previewPath.length > 0
+        ? previewPath.length
+        : hexDistance(activeUnit.q, activeUnit.r, plannedAttackFromHex.q, plannedAttackFromHex.r)
+      : 0;
+
+  const hoverDamagePreview =
+    hoveredUnit &&
+    activeUnit &&
+    hoveredUnit.side !== activeUnit.side &&
+    attackableUnitIds.has(hoveredUnit.uid)
+      ? estimateAttackDamage(
+          activeUnit,
+          hoveredUnit,
+          activeUnit.side === 'attacker' ? atkHero : defHero,
+          hoveredUnit.side === 'attacker' ? atkHero : defHero,
+          isActiveRangedShot,
+          { chargeDistance, rangedPenalty: activeAttackRangedPenalty }
+        )
+      : null;
+
+  const targetWillRetaliate = Boolean(
+    hoveredUnit &&
+      activeUnit &&
+      !isActiveRangedShot &&
+      !CREATURES[activeUnit.creatureId].abilities.includes('no_retaliation') &&
+      (CREATURES[hoveredUnit.creatureId].abilities.includes('unlimited_retaliation') ||
+        (!hoveredUnit.retaliatedThisRound && hoveredUnit.retaliationsLeft > 0))
+  );
+
+  const handleHexClick = (q: number, r: number) => {
+    if (!isPlayerTurn || !activeUnit) return;
+    const unitHere = unitAtHex(q, r);
+
+    if (selectedSpell) {
+      const sp = SPELLS[selectedSpell];
+      if (sp.id === 'fireball') {
+        onCombatAction({ type: 'spell', spellId: selectedSpell, targetQ: q, targetR: r });
+        setSelectedSpell(null);
+        setSpellDrawerOpen(false);
+        return;
+      }
+      if (unitHere) {
+        const isFriendlySpell = sp.school === 'buff' || sp.school === 'heal';
+        if (
+          (isFriendlySpell && unitHere.side === activeUnit.side) ||
+          (!isFriendlySpell && unitHere.side !== activeUnit.side)
+        ) {
+          onCombatAction({ type: 'spell', spellId: selectedSpell, targetUid: unitHere.uid });
+          setSelectedSpell(null);
+          setSpellDrawerOpen(false);
+        }
+      }
+      return;
+    }
+
+    if (unitHere && unitHere.side !== activeUnit.side && attackableUnitIds.has(unitHere.uid)) {
+      onCombatAction({
+        type: 'attack',
+        targetUid: unitHere.uid,
+        fromQ: plannedAttackFromHex?.q,
+        fromR: plannedAttackFromHex?.r,
+      });
+      return;
+    }
+
+    if (!unitHere && reachableHexes.has(hexKey(q, r))) {
+      onCombatAction({ type: 'move', q, r });
+    }
+  };
+
+  const canCastSpell = Boolean(
+    isPlayerTurn && activeHero && !combat.heroCastSpellThisRound[activeUnit!.side]
+  );
+
+  const fx = combat.lastVisualEvent;
+  const fxPos = fx ? combatHexPos(fx.targetQ, fx.targetR) : null;
+  const isShakeKind =
+    fx &&
+    (fx.kind === 'damage' ||
+      fx.kind === 'ranged' ||
+      fx.kind === 'spell' ||
+      fx.kind === 'tower' ||
+      fx.kind === 'chain' ||
+      fx.kind === 'fireball' ||
+      fx.kind === 'siege_wall');
+
+  const chainPoints = useMemo(() => {
+    if (!fx || fx.kind !== 'chain' || !fx.chainHexes || fx.chainHexes.length < 2) return '';
+    const coords = fx.chainHexes.map((h) => combatHexPos(h.q, h.r));
+    return buildJaggedPolyline(coords, fx.id);
+  }, [fx]);
+
+  const livingUnits = useMemo(
+    () =>
+      [...combat.units]
+        .filter((u) => u.count > 0)
+        .sort((a, b) => a.r - b.r || a.q - b.q),
+    [combat.units]
+  );
+
+  const getActiveStatusTags = (u: CombatUnit) => {
+    const tags: { label: string; rounds: number; positive: boolean }[] = [];
+    if (u.buffBlessRounds > 0) tags.push({ label: 'Bênção', rounds: u.buffBlessRounds, positive: true });
+    if (u.buffHasteRounds > 0) tags.push({ label: 'Aceleração', rounds: u.buffHasteRounds, positive: true });
+    if (u.buffShieldRounds > 0) tags.push({ label: 'Escudo', rounds: u.buffShieldRounds, positive: true });
+    if (u.buffStoneSkinRounds > 0)
+      tags.push({ label: 'Pele Pedra', rounds: u.buffStoneSkinRounds, positive: true });
+    if (u.debuffSlowRounds > 0) tags.push({ label: 'Lentidão', rounds: u.debuffSlowRounds, positive: false });
+    if (u.debuffCurseRounds > 0) tags.push({ label: 'Maldição', rounds: u.debuffCurseRounds, positive: false });
+    return tags;
+  };
+
+  const logToneColor = (tone: 'info' | 'damage' | 'spell' | 'victory') => {
+    if (tone === 'spell') return 'text-[#1E3A8A] font-medium';
+    if (tone === 'damage') return 'text-[#7F1D1D]';
+    if (tone === 'victory') return 'text-[#166534] font-bold';
+    return 'text-[#3D2712]';
+  };
+
+  const siegeStart =
+    fx?.kind === 'siege_wall'
+      ? combatHexPos(fx.fromQ ?? 0, fx.fromR ?? 5)
+      : null;
+
+  return (
+    <div className="fixed inset-0 z-50 bg-black/90 flex items-center justify-center p-2 sm:p-4">
+      <div className="w-full max-w-6xl h-[95vh] homm-frame-border homm-panel flex flex-col overflow-hidden">
+        {/* Top Combat Header with Flanking HoMM3 Hero Portraits & War Machines */}
+        <div className="px-3 sm:px-4 py-2 bg-[#1A120B] border-b-2 border-[#8C6D2E] flex items-center justify-between gap-3 shrink-0">
+          {/* Attacker Hero */}
+          <div className="flex items-center gap-2.5 min-w-0">
+            {atkHero && (
+              <>
+                <HeroPortrait portrait={atkHero.portrait} name={atkHero.name} sizeClass="w-11 h-11" />
+                <div className="min-w-0">
+                  <div className="text-xs font-display font-bold text-[#89C2FF] truncate">
+                    {atkHero.name}
+                  </div>
+                  <div className="text-[10.5px] font-mono-nums text-[#D8C59B]">
+                    ATQ {atkHero.attack} · DEF {atkHero.defense} · Mana {atkHero.mana}/{atkHero.maxMana}
+                  </div>
+                  {combat.attackerWarMachines.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-1 mt-0.5">
+                      {combat.attackerWarMachines.map((wm) => (
+                        <span
+                          key={wm}
+                          title={WAR_MACHINES[wm].description}
+                          className="inline-flex items-center gap-0.5 px-1.5 py-px bg-[#261B10] border border-[#7A5E2A] text-[9px] text-[#F5D677]"
+                        >
+                          <Wrench className="w-2.5 h-2.5" />
+                          {WM_SHORT[wm]}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </>
+            )}
+          </div>
+
+          <div className="text-center shrink-0">
+            <div className="text-xs sm:text-sm font-display font-bold text-[#F5D677]">
+              {combat.isSiege ? 'Cerco ao Castelo' : 'Campo de Batalha'} · Rodada {combat.round}
+            </div>
+            <div className="flex items-center justify-center gap-2 text-[10.5px] text-[#CBB58A]">
+              {activeUnit && (
+                <span>
+                  Turno:{' '}
+                  <strong className="text-[#FFF3CD]">
+                    {CREATURES[activeUnit.creatureId].name}
+                  </strong>
+                </span>
+              )}
+              {combat.isSiege && combat.guardTowersCount > 0 && (
+                <span className="inline-flex items-center gap-1 text-amber-300 font-mono-nums">
+                  <CastleIcon className="w-3 h-3" />
+                  {combat.guardTowersCount} {combat.guardTowersCount === 1 ? 'Torre' : 'Torres'}
+                </span>
+              )}
+            </div>
+          </div>
+
+          {/* Defender Hero / Garrison */}
+          <div className="flex items-center gap-2.5 min-w-0 justify-end">
+            {defHero ? (
+              <>
+                <div className="text-right min-w-0">
+                  <div className="text-xs font-display font-bold text-[#FF8F8F] truncate">
+                    {defHero.name}
+                  </div>
+                  <div className="text-[10.5px] font-mono-nums text-[#D8C59B]">
+                    ATQ {defHero.attack} · DEF {defHero.defense} · Mana {defHero.mana}/{defHero.maxMana}
+                  </div>
+                  {combat.defenderWarMachines.length > 0 && (
+                    <div className="flex flex-wrap justify-end items-center gap-1 mt-0.5">
+                      {combat.defenderWarMachines.map((wm) => (
+                        <span
+                          key={wm}
+                          title={WAR_MACHINES[wm].description}
+                          className="inline-flex items-center gap-0.5 px-1.5 py-px bg-[#261B10] border border-[#7A5E2A] text-[9px] text-[#F5D677]"
+                        >
+                          <Wrench className="w-2.5 h-2.5" />
+                          {WM_SHORT[wm]}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+                <HeroPortrait portrait={defHero.portrait} name={defHero.name} sizeClass="w-11 h-11" />
+              </>
+            ) : (
+              <div className="text-right">
+                <div className="text-xs font-display font-bold text-[#FF9B9B]">
+                  {defCastle ? defCastle.name : combat.targetCastleId ? 'Guarnição da Cidade' : 'Guardiões Neutros'}
+                </div>
+                <div className="text-[10.5px] text-[#B8A17A]">
+                  {combat.isSiege
+                    ? `Fortificação: ${combat.siegeLevel === 'castle' ? 'Castelo' : combat.siegeLevel === 'citadel' ? 'Cidadela' : 'Forte'}`
+                    : 'Defesa do Território'}
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Hex Battlefield — HoMM3 Ground-Plane Diorama */}
+        <div className="relative flex-1 flex flex-col items-center justify-end px-2 pb-1 pt-2 overflow-hidden bg-[#0C0906]">
+          {!bgError && (
+            <img
+              src={battlefieldBg}
+              alt="Campo de Batalha"
+              referrerPolicy="no-referrer"
+              onError={() => setBgError(true)}
+              className="absolute inset-0 w-full h-full object-cover object-center opacity-96 pointer-events-none"
+            />
+          )}
+          <div className="absolute inset-0 bg-gradient-to-t from-black/40 via-transparent to-black/15 pointer-events-none" />
+
+          {/* Floating Active/Hovered Creature Stack Inspector */}
+          {showInspector && inspectedUnit && !spellDrawerOpen && combat.status === 'active' && (
+            <div className="hidden lg:block absolute top-2.5 left-2.5 z-20 w-52 bg-[#1A120B]/92 p-2.5 border border-[#8C6D2E] shadow-xl pointer-events-none space-y-1.5">
+              <div className="flex items-center gap-2 border-b border-[#4B391C] pb-1.5">
+                <div className="homm-slot w-14 h-14 flex items-center justify-center shrink-0 p-0.5">
+                  <CreatureArt creatureId={inspectedUnit.creatureId} size={50} />
+                </div>
+                <div className="min-w-0">
+                  <div className="text-[11px] font-display font-bold text-[#F5D677] truncate">
+                    {CREATURES[inspectedUnit.creatureId].name}
+                  </div>
+                  <div className="text-[10px] font-mono-nums text-[#D8C59B]">
+                    ×{inspectedUnit.count}{' '}
+                    <span className={inspectedUnit.side === 'attacker' ? 'text-[#7CC0FF]' : 'text-[#FF9191]'}>
+                      ({inspectedUnit.side === 'attacker' ? 'Aliado' : 'Inimigo'})
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {(() => {
+                const def = CREATURES[inspectedUnit.creatureId];
+                const tags = getActiveStatusTags(inspectedUnit);
+                return (
+                  <>
+                    <div className="grid grid-cols-3 gap-1 text-center text-[9.5px] font-mono-nums">
+                      <div className="bg-[#120C07] px-1 py-0.5">
+                        <span className="text-[#9E8A68] block">ATQ</span>
+                        <strong className="text-white">{def.attack}</strong>
+                      </div>
+                      <div className="bg-[#120C07] px-1 py-0.5">
+                        <span className="text-[#9E8A68] block">DEF</span>
+                        <strong className="text-white">{def.defense}</strong>
+                      </div>
+                      <div className="bg-[#120C07] px-1 py-0.5">
+                        <span className="text-[#9E8A68] block">VEL</span>
+                        <strong className="text-sky-300">{computeUnitSpeed(inspectedUnit)}</strong>
+                      </div>
+                      <div className="bg-[#120C07] px-1 py-0.5 col-span-2">
+                        <span className="text-[#9E8A68] block">PV (Topo)</span>
+                        <strong className="text-emerald-300">
+                          {inspectedUnit.currentHp}/{inspectedUnit.maxHp}
+                        </strong>
+                      </div>
+                      <div className="bg-[#120C07] px-1 py-0.5">
+                        <span className="text-[#9E8A68] block">RETAL.</span>
+                        <strong className="text-amber-200">
+                          {def.abilities.includes('unlimited_retaliation')
+                            ? '∞'
+                            : inspectedUnit.retaliatedThisRound
+                            ? '0'
+                            : inspectedUnit.retaliationsLeft}
+                        </strong>
+                      </div>
+                    </div>
+                    <div className="flex items-center justify-between text-[9.5px] text-[#D8C59B] font-mono-nums">
+                      <span>
+                        Dano: {def.minDamage}–{def.maxDamage}
+                      </span>
+                      {def.abilities.includes('ranged') && (
+                        <span className="text-amber-300">
+                          Tiros: {inspectedUnit.shotsLeft >= 50 ? '∞' : inspectedUnit.shotsLeft}
+                        </span>
+                      )}
+                    </div>
+                    {def.abilities.length > 0 && (
+                      <div className="text-[9px] text-[#C9B38A] leading-tight">
+                        {def.abilities.map((a) => ABILITY_SHORT[a]).join(' · ')}
+                      </div>
+                    )}
+                    {tags.length > 0 && (
+                      <div className="flex flex-wrap gap-1 pt-1 border-t border-[#4B391C]">
+                        {tags.map((t) => (
+                          <span
+                            key={t.label}
+                            className={`px-1 py-px text-[8.5px] font-mono-nums border ${
+                              t.positive
+                                ? 'bg-emerald-950/80 border-emerald-500/60 text-emerald-200'
+                                : 'bg-purple-950/80 border-purple-400/60 text-purple-200'
+                            }`}
+                          >
+                            {t.label} {t.rounds}t
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </>
+                );
+              })()}
+            </div>
+          )}
+
+          {/* Selected Spell Indicator */}
+          {selectedSpell && (
+            <div className="absolute top-2.5 right-2.5 z-20 homm-panel px-3 py-1.5 border border-[#F5D677] text-xs text-[#F5D677] flex items-center gap-2">
+              <Sparkles className="w-3.5 h-3.5 text-sky-300" />
+              <span>
+                Alvo para <strong>{SPELLS[selectedSpell].name}</strong>
+              </span>
+              <button
+                type="button"
+                onClick={() => setSelectedSpell(null)}
+                className="text-[10px] underline text-[#E8D5B0] cursor-pointer"
+              >
+                Cancelar
+              </button>
+            </div>
+          )}
+
+          {/* Toggleable Parchment Battle Log Scroll Drawer */}
+          {battleLogOpen && (
+            <div className="absolute top-2.5 right-2.5 z-30 w-72 max-h-64 homm-parchment shadow-2xl flex flex-col overflow-hidden">
+              <div className="px-3 py-1.5 border-b border-[#8C6D2E]/60 flex items-center justify-between bg-[#DFC89B]">
+                <span className="font-display font-bold text-xs text-[#3B2310] flex items-center gap-1.5">
+                  <ScrollText className="w-3.5 h-3.5" />
+                  Registro da Batalha
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setBattleLogOpen(false)}
+                  className="text-[#5A3A18] hover:text-black cursor-pointer"
+                  aria-label="Fechar registro"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+              <div className="p-2.5 overflow-y-auto space-y-1.5 text-[11px] leading-snug">
+                {combat.log.length === 0 ? (
+                  <p className="text-[#6E5333] italic">Nenhum evento ainda.</p>
+                ) : (
+                  combat.log.slice(0, 24).map((entry) => (
+                    <div
+                      key={entry.id}
+                      className={`pb-1 border-b border-[#8C6D2E]/20 last:border-b-0 ${logToneColor(entry.tone)}`}
+                    >
+                      {entry.text}
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+          )}
+
+          <svg
+            width={svgWidth}
+            height={svgHeight}
+            viewBox={`-86 -92 ${svgWidth} ${svgHeight}`}
+            preserveAspectRatio="xMidYMax meet"
+            className="relative z-10 w-full max-w-[1220px] h-[76%] select-none"
+          >
+            {/* Flanking Mounted Hero Commanders painted on battlefield horizon flanks */}
+            {atkHero && (
+              <g pointerEvents="none">
+                <ellipse cx={-56} cy={40} rx={24} ry={8} fill="#000" opacity="0.45" />
+                <SvgSprite
+                  spriteKey={`hero_${atkHero.faction}`}
+                  x={-98}
+                  y={-52}
+                  width={84}
+                  height={94}
+                />
+              </g>
+            )}
+            {defHero && (
+              <g pointerEvents="none">
+                <ellipse cx={918} cy={40} rx={24} ry={8} fill="#000" opacity="0.45" />
+                <SvgSprite
+                  spriteKey={`hero_${defHero.faction}`}
+                  x={876}
+                  y={-52}
+                  width={84}
+                  height={94}
+                  flipX
+                />
+              </g>
+            )}
+            {/* Attacker War Machine Miniatures standing along the Left Ground Flank */}
+            {combat.attackerWarMachines.length > 0 && (
+              <g pointerEvents="none" opacity="0.96">
+                {combat.attackerWarMachines.includes('ballista') && (
+                  <g transform="translate(-34, 72) scale(1.2)">
+                    <ellipse cx="0" cy="11" rx="12" ry="4" fill="#000" opacity="0.4" />
+                    <rect x="-8" y="4" width="16" height="5" rx="1" fill="#5C3D1E" stroke="#1A1006" strokeWidth="1" />
+                    <path d="M-7 0 Q0 -8 7 0" fill="none" stroke="#CBD5E1" strokeWidth="2" />
+                    <line x1="-2" y1="-2" x2="10" y2="-2" stroke="#F8FAFC" strokeWidth="1.6" />
+                    <circle cx="-5" cy="9" r="3.2" fill="#3B2510" stroke="#A8843B" strokeWidth="1" />
+                    <circle cx="5" cy="9" r="3.2" fill="#3B2510" stroke="#A8843B" strokeWidth="1" />
+                  </g>
+                )}
+                {combat.attackerWarMachines.includes('ammo_cart') && (
+                  <g transform="translate(-34, 152) scale(1.2)">
+                    <ellipse cx="0" cy="11" rx="12" ry="4" fill="#000" opacity="0.4" />
+                    <rect x="-8" y="-3" width="16" height="10" rx="1" fill="#6E4720" stroke="#1A1006" strokeWidth="1" />
+                    <line x1="-4" y1="-6" x2="-4" y2="-2" stroke="#E2E8F0" strokeWidth="1.5" />
+                    <line x1="0" y1="-7" x2="0" y2="-2" stroke="#FDE047" strokeWidth="1.5" />
+                    <line x1="4" y1="-6" x2="4" y2="-2" stroke="#E2E8F0" strokeWidth="1.5" />
+                    <circle cx="-5" cy="8" r="3" fill="#3B2510" stroke="#A8843B" strokeWidth="1" />
+                    <circle cx="5" cy="8" r="3" fill="#3B2510" stroke="#A8843B" strokeWidth="1" />
+                  </g>
+                )}
+                {combat.attackerWarMachines.includes('first_aid_tent') && (
+                  <g transform="translate(-34, 232) scale(1.2)">
+                    <ellipse cx="0" cy="8" rx="12" ry="4" fill="#000" opacity="0.4" />
+                    <polygon points="0,-10 -9,7 9,7" fill="#F1E7D0" stroke="#5C3D1E" strokeWidth="1.2" />
+                    <line x1="0" y1="-2" x2="0" y2="5" stroke="#DC2626" strokeWidth="2" />
+                    <line x1="-3.5" y1="1.5" x2="3.5" y2="1.5" stroke="#DC2626" strokeWidth="2" />
+                  </g>
+                )}
+              </g>
+            )}
+
+            {/* Layer 1: Hex Grid & Terrain/Siege Obstacles */}
+            {Array.from({ length: combat.height }).map((_, r) =>
+              Array.from({ length: combat.width }).map((__, q) => {
+                const k = hexKey(q, r);
+                const { x, y } = combatHexPos(q, r);
+                const obs = obstacleAtHex(q, r);
+                const unit = unitAtHex(q, r);
+                const isActive = unit?.uid === combat.activeUnitUid;
+                const isReachable = reachableHexes.has(k);
+                const isAttackable = unit ? attackableUnitIds.has(unit.uid) : false;
+                const isPlannedFrom =
+                  Boolean(plannedAttackFromHex && plannedAttackFromHex.q === q && plannedAttackFromHex.r === r);
+                const isFireballSplash =
+                  selectedSpell === 'fireball' &&
+                  hoveredHex &&
+                  hexDistance(q, r, hoveredHex.q, hoveredHex.r) <= 1;
+                const isHighlighted = Boolean(unit && unit.uid === highlightedUnitUid);
+
+                let fill = 'rgba(0, 0, 0, 0.14)';
+                let stroke = 'rgba(240, 215, 145, 0.25)';
+                let strokeWidth = 0.85;
+
+                if (obs?.kind === 'moat') {
+                  fill = 'rgba(14, 116, 144, 0.56)';
+                  stroke = 'rgba(103, 232, 249, 0.55)';
+                  strokeWidth = 1.2;
+                } else if (obs) {
+                  fill =
+                    obs.kind === 'wall' || obs.kind === 'gate'
+                      ? 'rgba(60, 56, 52, 0.82)'
+                      : 'rgba(30, 30, 28, 0.52)';
+                  stroke = 'rgba(20, 15, 10, 0.65)';
+                } else if (isFireballSplash) {
+                  fill = 'rgba(249, 115, 22, 0.45)';
+                  stroke = '#FB923C';
+                  strokeWidth = 2;
+                } else if (isAttackable) {
+                  fill = 'rgba(220, 38, 38, 0.35)';
+                  stroke = '#F87171';
+                  strokeWidth = 2;
+                } else if (isPlannedFrom) {
+                  fill = 'rgba(234, 179, 8, 0.32)';
+                  stroke = '#FDE047';
+                  strokeWidth = 2.4;
+                } else if (isHighlighted) {
+                  fill = 'rgba(250, 204, 21, 0.34)';
+                  stroke = '#FEF08A';
+                  strokeWidth = 2.6;
+                } else if (isActive) {
+                  fill = 'rgba(245, 208, 97, 0.34)';
+                  stroke = '#FBE074';
+                  strokeWidth = 2.6;
+                } else if (isReachable) {
+                  fill = 'rgba(34, 197, 94, 0.20)';
+                  stroke = 'rgba(134, 239, 172, 0.72)';
+                  strokeWidth = 1.2;
+                }
+
+                // Friendly spell target highlight
+                if (selectedSpell && unit) {
+                  const sp = SPELLS[selectedSpell];
+                  const isFriendly = sp.school === 'buff' || sp.school === 'heal';
+                  if (
+                    activeUnit &&
+                    ((isFriendly && unit.side === activeUnit.side) ||
+                      (!isFriendly && unit.side !== activeUnit.side && sp.id !== 'fireball'))
+                  ) {
+                    fill = isFriendly ? 'rgba(56, 189, 248, 0.32)' : 'rgba(251, 146, 60, 0.38)';
+                    stroke = isFriendly ? '#7DD3FC' : '#FDBA74';
+                    strokeWidth = 2;
+                  }
+                }
+
+                return (
+                  <g
+                    key={k}
+                    onMouseEnter={() => setHoveredHex({ q, r })}
+                    onMouseLeave={() => setHoveredHex(null)}
+                    onClick={() => handleHexClick(q, r)}
+                    className={
+                      isReachable || isAttackable || selectedSpell ? 'cursor-pointer' : 'cursor-default'
+                    }
+                  >
+                    <polygon
+                      points={flatHexPoints(x, y, COMBAT_HEX_SIZE - 0.5)}
+                      fill={fill}
+                      stroke={stroke}
+                      strokeWidth={strokeWidth}
+                    />
+
+                    {/* Siege Moat Water Ripples */}
+                    {obs?.kind === 'moat' && (
+                      <g pointerEvents="none" opacity="0.65">
+                        <path
+                          d={`M${x - 14} ${y - 6} Q${x - 4} ${y - 10} ${x + 6} ${y - 6}`}
+                          fill="none"
+                          stroke="#BAE6FD"
+                          strokeWidth="1.2"
+                        />
+                        <path
+                          d={`M${x - 10} ${y + 6} Q${x} ${y + 2} ${x + 12} ${y + 6}`}
+                          fill="none"
+                          stroke="#BAE6FD"
+                          strokeWidth="1.2"
+                        />
+                      </g>
+                    )}
+
+                    {/* Destructible Siege Wall */}
+                    {obs?.kind === 'wall' && (
+                      <g pointerEvents="none">
+                        <rect
+                          x={x - 17}
+                          y={y - 15}
+                          width="34"
+                          height="28"
+                          fill="#78716C"
+                          stroke="#1C1917"
+                          strokeWidth="1.5"
+                        />
+                        <rect x={x - 17} y={y - 19} width="9" height="6" fill="#A8A29E" stroke="#1C1917" strokeWidth="1" />
+                        <rect x={x - 4} y={y - 19} width="8" height="6" fill="#A8A29E" stroke="#1C1917" strokeWidth="1" />
+                        <rect x={x + 8} y={y - 19} width="9" height="6" fill="#A8A29E" stroke="#1C1917" strokeWidth="1" />
+                        {obs.hp !== undefined && obs.maxHp !== undefined && obs.hp < obs.maxHp && (
+                          <path
+                            d={`M${x - 6} ${y - 12} L${x + 2} ${y - 2} L${x - 4} ${y + 6} L${x + 6} ${y + 12}`}
+                            fill="none"
+                            stroke="#1C1917"
+                            strokeWidth="2"
+                          />
+                        )}
+                        {obs.hp !== undefined && obs.maxHp !== undefined && (
+                          <g>
+                            {Array.from({ length: obs.maxHp }).map((_, i) => (
+                              <circle
+                                key={i}
+                                cx={x - ((obs.maxHp! - 1) * 7) / 2 + i * 7}
+                                cy={y + 18}
+                                r="2.3"
+                                fill={i < obs.hp! ? '#FACC15' : '#292524'}
+                                stroke="#000"
+                                strokeWidth="0.6"
+                              />
+                            ))}
+                          </g>
+                        )}
+                      </g>
+                    )}
+
+                    {/* Destructible Siege Gatehouse */}
+                    {obs?.kind === 'gate' && (
+                      <g pointerEvents="none">
+                        <rect
+                          x={x - 18}
+                          y={y - 16}
+                          width="36"
+                          height="30"
+                          rx="2"
+                          fill="#5C3D1E"
+                          stroke="#1C1208"
+                          strokeWidth="1.6"
+                        />
+                        <line x1={x - 10} y1={y - 15} x2={x - 10} y2={y + 13} stroke="#2E1D0D" strokeWidth="1.6" />
+                        <line x1={x} y1={y - 15} x2={x} y2={y + 13} stroke="#2E1D0D" strokeWidth="1.6" />
+                        <line x1={x + 10} y1={y - 15} x2={x + 10} y2={y + 13} stroke="#2E1D0D" strokeWidth="1.6" />
+                        <line x1={x - 17} y1={y - 4} x2={x + 17} y2={y - 4} stroke="#94A3B8" strokeWidth="1.8" />
+                        <line x1={x - 17} y1={y + 5} x2={x + 17} y2={y + 5} stroke="#94A3B8" strokeWidth="1.8" />
+                        {obs.hp !== undefined && obs.maxHp !== undefined && (
+                          <g>
+                            {Array.from({ length: obs.maxHp }).map((_, i) => (
+                              <circle
+                                key={i}
+                                cx={x - ((obs.maxHp! - 1) * 7) / 2 + i * 7}
+                                cy={y + 19}
+                                r="2.3"
+                                fill={i < obs.hp! ? '#F97316' : '#292524'}
+                                stroke="#000"
+                                strokeWidth="0.6"
+                              />
+                            ))}
+                          </g>
+                        )}
+                      </g>
+                    )}
+
+                    {/* Natural Obstacles */}
+                    {obs && obs.kind !== 'wall' && obs.kind !== 'gate' && obs.kind !== 'moat' && (
+                      <polygon
+                        points={`${x - 14},${y + 11} ${x - 4},${y - 12} ${x + 9},${y - 7} ${x + 15},${y + 11}`}
+                        fill={
+                          obs.kind === 'tree'
+                            ? '#166534'
+                            : obs.kind === 'ruin'
+                            ? '#78716C'
+                            : '#57534E'
+                        }
+                        stroke="#1C1917"
+                        strokeWidth="1.4"
+                        pointerEvents="none"
+                      />
+                    )}
+                  </g>
+                );
+              })
+            )}
+
+            {/* Layer 2: Move / Charge Path Preview Dots */}
+            {previewPath.length > 0 && activeUnit && (
+              <g pointerEvents="none">
+                {previewPath.map((step, i) => {
+                  const pt = combatHexPos(step.q, step.r);
+                  const isLast = i === previewPath.length - 1;
+                  return (
+                    <circle
+                      key={`pp_${step.q}_${step.r}`}
+                      cx={pt.x}
+                      cy={pt.y}
+                      r={isLast ? 5.5 : 3.5}
+                      fill={plannedAttackFromHex ? '#FDE047' : '#4ADE80'}
+                      stroke="#0F172A"
+                      strokeWidth="1.4"
+                      opacity="0.92"
+                    />
+                  );
+                })}
+              </g>
+            )}
+
+            {/* Layer 3: Smooth Sliding Living Painted Units */}
+            {livingUnits.map((unit) => {
+              const { x, y } = combatHexPos(unit.q, unit.r);
+              const isHitUnit = Boolean(
+                isShakeKind && fx && fx.targetQ === unit.q && fx.targetR === unit.r
+              );
+              const isHighlighted = unit.uid === highlightedUnitUid;
+              const activeTags = getActiveStatusTags(unit);
+              const tier = CREATURES[unit.creatureId].tier;
+              const spriteSize =
+                tier >= 7 || unit.creatureId === 'bone_dragon' || unit.creatureId === 'ruby_dragon'
+                  ? 92
+                  : tier >= 5 || unit.creatureId === 'griffin' || unit.creatureId === 'minotaur_king'
+                  ? 82
+                  : 72;
+              const feetY = 10;
+              return (
+                <g
+                  key={unit.uid}
+                  transform={`translate(${x}, ${y})`}
+                  className="unit-slide"
+                  pointerEvents="none"
+                >
+                  {/* Grounded oval contact shadow */}
+                  <ellipse cx={0} cy={feetY - 1} rx={spriteSize * 0.28} ry={7.5} fill="#000" opacity="0.52" />
+                  {isHighlighted && (
+                    <ellipse
+                      cx={0}
+                      cy={3}
+                      rx={28}
+                      ry={13}
+                      fill="none"
+                      stroke="#FDE047"
+                      strokeWidth="3"
+                    />
+                  )}
+                  <g
+                    key={isHitUnit && fx ? `${unit.uid}_${fx.id}` : 'idle'}
+                    className={isHitUnit ? 'animate-hit-shake' : ''}
+                  >
+                    <SvgSprite
+                      spriteKey={unit.creatureId}
+                      x={-spriteSize / 2}
+                      y={feetY - spriteSize}
+                      width={spriteSize}
+                      height={spriteSize}
+                      flipX={unit.side === 'defender'}
+                    />
+
+                    {/* Classic HoMM3 Stack Count Ribbon tucked at feet */}
+                    <rect
+                      x={-16}
+                      y={6}
+                      width="32"
+                      height="13.5"
+                      rx="2"
+                      fill={unit.side === 'attacker' ? '#1E3A8A' : '#7F1D1D'}
+                      stroke="#F0CE68"
+                      strokeWidth="1"
+                    />
+                    <text
+                      x={0}
+                      y={16}
+                      textAnchor="middle"
+                      fontSize="9.8"
+                      fontWeight="700"
+                      fill="#FFFFFF"
+                    >
+                      {unit.count}
+                    </text>
+
+                    {/* Compact HP Bar above unit head */}
+                    <rect x={-16} y={feetY - spriteSize - 4} width="32" height="3.5" fill="#0F0A06" />
+                    <rect
+                      x={-16}
+                      y={feetY - spriteSize - 4}
+                      width={Math.max(2, (32 * unit.currentHp) / unit.maxHp)}
+                      height="3.5"
+                      fill={unit.side === 'attacker' ? '#4ADE80' : '#F87171'}
+                    />
+
+                    {/* Active Buff/Debuff Dots */}
+                    {activeTags.slice(0, 3).map((tag, ti) => (
+                      <circle
+                        key={tag.label}
+                        cx={16 - ti * 7}
+                        cy={feetY - spriteSize + 4}
+                        r="3.2"
+                        fill={tag.positive ? '#FACC15' : '#C084FC'}
+                        stroke="#000"
+                        strokeWidth="0.7"
+                      />
+                    ))}
+                  </g>
+                </g>
+              );
+            })}
+
+            {/* Layer 4: Dynamic Spell, Siege, Ranged, Morale & Luck FX */}
+            {fx && fxPos && (
+              <g key={fx.id} pointerEvents="none">
+                {/* Chain Lightning jagged polyline */}
+                {fx.kind === 'chain' && chainPoints && (
+                  <g className="animate-lightning-flash">
+                    <polyline
+                      points={chainPoints}
+                      fill="none"
+                      stroke="#38BDF8"
+                      strokeWidth="7"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      opacity="0.65"
+                    />
+                    <polyline
+                      points={chainPoints}
+                      fill="none"
+                      stroke="#FFFFFF"
+                      strokeWidth="2.8"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                    {(fx.chainHexes || []).map((ch, idx) => {
+                      const pt = combatHexPos(ch.q, ch.r);
+                      return (
+                        <circle
+                          key={idx}
+                          cx={pt.x}
+                          cy={pt.y}
+                          r="16"
+                          fill="#BAE6FD"
+                          opacity="0.45"
+                        />
+                      );
+                    })}
+                  </g>
+                )}
+
+                {/* Fireball expanding shockwave */}
+                {fx.kind === 'fireball' && (
+                  <g>
+                    <circle
+                      cx={fxPos.x}
+                      cy={fxPos.y}
+                      r="52"
+                      fill="rgba(249, 115, 22, 0.35)"
+                      stroke="#FDE047"
+                      strokeWidth="4"
+                      className="animate-aura-expand"
+                    />
+                    <circle
+                      cx={fxPos.x}
+                      cy={fxPos.y}
+                      r="26"
+                      fill="#FEF08A"
+                      opacity="0.7"
+                      className="animate-spell-flash"
+                    />
+                  </g>
+                )}
+
+                {/* Siege Catapult flaming boulder arc */}
+                {fx.kind === 'siege_wall' && siegeStart && (
+                  <g>
+                    <path
+                      d={`M ${siegeStart.x} ${siegeStart.y} Q ${(siegeStart.x + fxPos.x) / 2} ${Math.min(siegeStart.y, fxPos.y) - 95} ${fxPos.x} ${fxPos.y}`}
+                      fill="none"
+                      stroke="#FB923C"
+                      strokeWidth="3.2"
+                      strokeDasharray="8 5"
+                      className="animate-lightning-flash"
+                    />
+                    <circle
+                      cx={fxPos.x}
+                      cy={fxPos.y}
+                      r="28"
+                      fill="rgba(251, 146, 60, 0.45)"
+                      stroke="#FDE047"
+                      strokeWidth="2.5"
+                      className="animate-aura-expand"
+                    />
+                  </g>
+                )}
+
+                {/* Buff / Heal emerald/cyan aura ring */}
+                {(fx.kind === 'buff' || fx.kind === 'heal') && (
+                  <circle
+                    cx={fxPos.x}
+                    cy={fxPos.y}
+                    r="28"
+                    fill="none"
+                    stroke={fx.kind === 'heal' ? '#4ADE80' : '#38BDF8'}
+                    strokeWidth="4"
+                    className="animate-aura-expand"
+                  />
+                )}
+
+                {/* Debuff purple ring */}
+                {fx.kind === 'debuff' && (
+                  <circle
+                    cx={fxPos.x}
+                    cy={fxPos.y}
+                    r="28"
+                    fill="none"
+                    stroke="#C084FC"
+                    strokeWidth="4"
+                    className="animate-aura-expand"
+                  />
+                )}
+
+                {/* Morale / Luck radiant golden burst */}
+                {(fx.kind === 'morale' || fx.kind === 'luck') && (
+                  <circle
+                    cx={fxPos.x}
+                    cy={fxPos.y}
+                    r="34"
+                    fill="rgba(250, 204, 21, 0.2)"
+                    stroke="#FEF08A"
+                    strokeWidth="4.5"
+                    className="animate-aura-expand"
+                  />
+                )}
+
+                {/* Ranged / Guard Tower glowing tracer */}
+                {(fx.kind === 'ranged' || fx.kind === 'tower') &&
+                  fx.fromQ !== undefined &&
+                  fx.fromR !== undefined && (
+                    <g>
+                      <line
+                        x1={combatHexPos(fx.fromQ, fx.fromR).x}
+                        y1={combatHexPos(fx.fromQ, fx.fromR).y - 18}
+                        x2={fxPos.x}
+                        y2={fxPos.y - 18}
+                        stroke={fx.kind === 'tower' ? '#FB923C' : '#FDE047'}
+                        strokeWidth={fx.kind === 'tower' ? '3.2' : '2.5'}
+                        strokeDasharray="6 4"
+                        opacity="0.92"
+                      />
+                      <circle
+                        cx={fxPos.x}
+                        cy={fxPos.y}
+                        r="14"
+                        fill="none"
+                        stroke={fx.kind === 'tower' ? '#FB923C' : '#FDE047'}
+                        strokeWidth="2.5"
+                        className="animate-aura-expand"
+                      />
+                    </g>
+                  )}
+
+                {/* Floating Label */}
+                <g className="animate-damage-float">
+                  <text
+                    x={fxPos.x}
+                    y={fxPos.y - 48}
+                    textAnchor="middle"
+                    fontSize="13.5"
+                    fontWeight="800"
+                    fill={
+                      fx.kind === 'heal'
+                        ? '#86EFAC'
+                        : fx.kind === 'spell' || fx.kind === 'chain'
+                        ? '#7DD3FC'
+                        : fx.kind === 'fireball' || fx.kind === 'siege_wall' || fx.kind === 'tower'
+                        ? '#FDBA74'
+                        : fx.kind === 'debuff'
+                        ? '#D8B4FE'
+                        : fx.kind === 'buff'
+                        ? '#67E8F9'
+                        : fx.kind === 'morale' || fx.kind === 'luck'
+                        ? '#FEF08A'
+                        : '#FDE047'
+                    }
+                    stroke="#000000"
+                    strokeWidth="3"
+                    paintOrder="stroke"
+                  >
+                    {fx.label}
+                  </text>
+                </g>
+              </g>
+            )}
+          </svg>
+
+          {/* Spellbook Drawer (All 12 Spells) */}
+          {spellDrawerOpen && activeHero && (
+            <div className="absolute bottom-3 left-3 right-3 z-20 homm-parchment p-4 shadow-2xl max-w-4xl mx-auto max-h-[60%] overflow-y-auto">
+              <div className="flex items-center justify-between mb-2.5 border-b border-[#8C6D2E]/50 pb-1.5">
+                <span className="font-display font-bold text-sm text-[#3B2310]">
+                  Grimório de {activeHero.name} · Mana: {activeHero.mana}/{activeHero.maxMana} ({activeHero.spells.length} magias)
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSpellDrawerOpen(false);
+                    setSelectedSpell(null);
+                  }}
+                  className="text-xs font-bold text-[#6E4014] hover:text-black cursor-pointer"
+                >
+                  Fechar
+                </button>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2">
+                {activeHero.spells.map((spId) => {
+                  const sp = SPELLS[spId];
+                  const enoughMana = activeHero.mana >= sp.manaCost;
+                  return (
+                    <button
+                      key={spId}
+                      type="button"
+                      disabled={!enoughMana}
+                      onClick={() => setSelectedSpell(spId)}
+                      className={`p-2 text-left border rounded-xs cursor-pointer disabled:opacity-40 ${
+                        selectedSpell === spId
+                          ? 'bg-[#C99B3B]/35 border-[#5A3A0E] ring-2 ring-[#9C6C1E]'
+                          : 'bg-[#F5E6C4]/75 border-[#9B7B47] hover:bg-[#FFF3D1]'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between text-xs font-display font-bold text-[#2D1A0B]">
+                        <span className="truncate">{sp.name}</span>
+                        <span className="font-mono-nums text-[#1D4ED8] ml-1 shrink-0">
+                          {sp.manaCost}
+                        </span>
+                      </div>
+                      <div className="text-[9.5px] text-[#7A5122] font-medium">
+                        Nv.{sp.level} · {sp.element} ·{' '}
+                        {sp.school === 'heal'
+                          ? 'Cura/Aliado'
+                          : sp.school === 'buff'
+                          ? 'Aliado'
+                          : sp.id === 'fireball'
+                          ? 'Área'
+                          : 'Inimigo'}
+                      </div>
+                      <p className="text-[10px] text-[#594023] line-clamp-2 mt-0.5">
+                        {sp.description}
+                      </p>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* Combat Result Overlay */}
+          {combat.status !== 'active' && (
+            <div className="absolute inset-0 z-30 bg-black/75 flex items-center justify-center p-4">
+              <div className="max-w-md w-full homm-panel p-6 text-center space-y-4">
+                <h3 className="text-2xl font-display font-bold text-[#F5D677]">
+                  {combat.status === 'attacker_won' ? 'Vitória Gloriosa!' : 'Derrota em Batalha'}
+                </h3>
+                <p className="text-sm text-[#E5D3AD]">
+                  {combat.status === 'attacker_won'
+                    ? 'As forças inimigas foram dizimadas no campo hexagonal.'
+                    : 'Seu exército não conseguiu romper as linhas inimigas.'}
+                </p>
+                {combat.rewards && (
+                  <div className="flex items-center justify-center gap-6 py-2.5 border-y border-[#6E5225] text-sm font-mono-nums text-[#F8E08A]">
+                    <span>+{combat.rewards.xp} XP</span>
+                    {combat.rewards.gold > 0 && <span>+{combat.rewards.gold} Ouro</span>}
+                  </div>
+                )}
+                <button
+                  type="button"
+                  onClick={onCloseCombat}
+                  className="homm-btn-gold w-full py-2.5 text-sm whitespace-nowrap cursor-pointer"
+                >
+                  Retornar ao Mapa
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Action Controls Bar */}
+        <div className="px-3 py-2 bg-[#1A120B] border-t-2 border-[#8C6D2E] flex flex-wrap items-center justify-between gap-2.5 shrink-0">
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              disabled={!isPlayerTurn || activeUnit?.side !== 'attacker'}
+              onClick={() => onCombatAction({ type: 'retreat' })}
+              className="homm-btn px-2.5 py-1.5 text-xs flex items-center gap-1 whitespace-nowrap cursor-pointer"
+            >
+              <Flag className="w-3.5 h-3.5 text-rose-400" />
+              Retirar
+            </button>
+            <button
+              type="button"
+              disabled={!isPlayerTurn}
+              onClick={onAutoCombat}
+              className="homm-btn px-2.5 py-1.5 text-xs flex items-center gap-1 whitespace-nowrap cursor-pointer"
+            >
+              <Zap className="w-3.5 h-3.5 text-[#F4CE52]" />
+              Auto
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowInspector((v) => !v)}
+              className="hidden lg:flex homm-btn px-2 py-1.5 text-xs items-center gap-1 whitespace-nowrap cursor-pointer"
+              title="Mostrar/Ocultar Inspetor de Tropa"
+            >
+              <Eye className={`w-3.5 h-3.5 ${showInspector ? 'text-[#F4CE52]' : 'text-[#8C7A5B]'}`} />
+            </button>
+            <button
+              type="button"
+              onClick={() => setBattleLogOpen((v) => !v)}
+              className={`homm-btn px-2 py-1.5 text-xs flex items-center gap-1 whitespace-nowrap cursor-pointer ${
+                battleLogOpen ? 'border-[#F5D677]' : ''
+              }`}
+              title="Registro da Batalha"
+            >
+              <ScrollText className={`w-3.5 h-3.5 ${battleLogOpen ? 'text-[#F4CE52]' : 'text-[#C8B288]'}`} />
+            </button>
+          </div>
+
+          <div className="flex-1 min-w-[200px] homm-inset px-3 py-1.5 text-center text-xs">
+            {hoverDamagePreview && hoveredUnit ? (
+              <span className="font-semibold text-[#FDE047] inline-flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5">
+                <span className="inline-flex items-center gap-1">
+                  <Crosshair className="w-3.5 h-3.5" />
+                  {CREATURES[hoveredUnit.creatureId].name}: {hoverDamagePreview.min}–{hoverDamagePreview.max} (~{hoverDamagePreview.minKills}–{hoverDamagePreview.maxKills})
+                </span>
+                {hoverDamagePreview.rangedPenalty && (
+                  <span className="text-rose-300 font-normal">½ Dano (Alcance/Muralha)</span>
+                )}
+                {hoverDamagePreview.joustBonus > 0 && (
+                  <span className="text-emerald-300 font-normal">
+                    +{Math.round(hoverDamagePreview.joustBonus * 100)}% Investida
+                  </span>
+                )}
+                {!isActiveRangedShot && (
+                  <span className={targetWillRetaliate ? 'text-amber-300 font-normal' : 'text-emerald-300 font-normal'}>
+                    {targetWillRetaliate ? 'Contra-ataca' : 'Sem retaliação'}
+                  </span>
+                )}
+              </span>
+            ) : (
+              <span className="text-[#E5D3AD] truncate block">
+                {combat.log[0]?.text || 'Aguardando ordem tática...'}
+              </span>
+            )}
+          </div>
+
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              disabled={!canCastSpell}
+              onClick={() => setSpellDrawerOpen((v) => !v)}
+              className="homm-btn px-3 py-1.5 text-xs flex items-center gap-1 whitespace-nowrap cursor-pointer"
+            >
+              <Sparkles className="w-3.5 h-3.5 text-sky-300" />
+              Magia
+            </button>
+            <button
+              type="button"
+              disabled={!isPlayerTurn}
+              onClick={() => onCombatAction({ type: 'wait' })}
+              className="homm-btn px-3 py-1.5 text-xs flex items-center gap-1 whitespace-nowrap cursor-pointer"
+            >
+              <Clock className="w-3.5 h-3.5 text-amber-300" />
+              Esperar
+            </button>
+            <button
+              type="button"
+              disabled={!isPlayerTurn}
+              onClick={() => onCombatAction({ type: 'defend' })}
+              className="homm-btn-gold px-3 py-1.5 text-xs flex items-center gap-1 whitespace-nowrap cursor-pointer"
+            >
+              <Shield className="w-3.5 h-3.5" />
+              Defender
+            </button>
+          </div>
+        </div>
+
+        {/* Interactive Initiative Turn Order Strip */}
+        <div className="px-3 py-1.5 bg-[#120C07] border-t border-[#5D4721] flex items-center gap-2 overflow-x-auto shrink-0">
+          <span className="text-[11px] font-display text-[#C9B38A] shrink-0">Iniciativa:</span>
+          {combat.turnQueue.slice(0, 12).map((uId, idx) => {
+            const u = combat.units.find((x) => x.uid === uId);
+            if (!u) return null;
+            return (
+              <div
+                key={uId}
+                onMouseEnter={() => setHighlightedUnitUid(uId)}
+                onMouseLeave={() => setHighlightedUnitUid(null)}
+                className={`homm-slot flex items-center gap-1 px-1.5 py-0.5 shrink-0 transition-colors ${
+                  idx === 0 ? 'homm-slot-selected' : ''
+                }`}
+                style={{
+                  borderBottomWidth: 2,
+                  borderBottomColor: u.side === 'attacker' ? '#3B82F6' : '#DC2626',
+                }}
+                title={`${CREATURES[u.creatureId].name} (${u.count})${u.waitedThisRound ? ' — Esperou' : ''}`}
+              >
+                <CreatureArt creatureId={u.creatureId} size={22} />
+                <div className="flex flex-col leading-none">
+                  <span className="text-[10px] font-mono-nums font-bold text-[#F6E6BE]">
+                    {u.count}
+                  </span>
+                  {u.waitedThisRound && (
+                    <span className="text-[8px] text-amber-300 font-semibold">Esp</span>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+};

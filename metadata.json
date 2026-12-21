@@ -1,0 +1,8 @@
+{
+  "name": "Remix Crônicas de Eldoria",
+  "description": "RPG tático de estratégia em turnos inspirado em Heroes of Might and Magic III, com castelos, criaturas míticas e lendárias, exploração hexagonal, multiplayer local e online e editor de mapas.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

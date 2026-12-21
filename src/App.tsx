@@ -1,0 +1,1682 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  BookOpen,
+  Castle as CastleIcon,
+  Crown,
+  Globe,
+  Grid3x3,
+  Hourglass,
+  Home,
+  Map as MapIcon,
+  Moon,
+  Shield,
+  SkipForward,
+  Swords,
+  User,
+  Users,
+  Volume2,
+  VolumeX,
+} from 'lucide-react';
+import { AdventureMap, type MapViewportRect } from './components/AdventureMap.tsx';
+import { CastleScreen } from './components/CastleScreen.tsx';
+import { CombatArena } from './components/CombatArena.tsx';
+import { CreatureArt, HeroPortrait } from './components/CreatureArt.tsx';
+import { HeroScreen } from './components/HeroScreen.tsx';
+import { MapEditor } from './components/MapEditor.tsx';
+import { Minimap } from './components/Minimap.tsx';
+import { MultiplayerLobby } from './components/MultiplayerLobby.tsx';
+import { ResourceBar } from './components/ResourceBar.tsx';
+import {
+  BUILT_IN_MAPS,
+  CREATURES,
+  FACTION_CREATURES,
+  FACTIONS,
+  GAME_BRAND,
+  SECONDARY_SKILLS,
+} from './shared/gameData.ts';
+import {
+  autoResolveEntireCombat,
+  buildCastleBuilding,
+  buyWarMachine,
+  closeFinishedCombat,
+  createGameFromMap,
+  dismissTurnTransition,
+  dismissWeekAnnouncement,
+  endPlayerTurn,
+  equipArtifactFromBackpack,
+  getBlockedAdventureHexKeys,
+  getCastleDailyIncome,
+  isCombatTurnAiControlled,
+  isUnitAdjacentToEnemy,
+  moveHeroArmySlot,
+  moveHeroOnMap,
+  performCombatAction,
+  recruitCastleCreature,
+  recruitHeroFromTavern,
+  resolveArenaChoice,
+  resolveChestChoice,
+  resolveLevelUpChoice,
+  splitHeroArmySlot,
+  stepCombatAi,
+  toggleHeroSleep,
+  tradeResourceAtMarket,
+  transferArmySlot,
+  unequipArtifact,
+} from './shared/gameEngine.ts';
+import type {
+  BuildingId,
+  CustomMapDefinition,
+  FactionId,
+  GameMode,
+  GameState,
+  OnlineRoomLobby,
+  ResourceType,
+  SkillLevel,
+  WarMachineId,
+} from './shared/gameTypes.ts';
+import { findAdventurePath } from './shared/hexMath.ts';
+import { soundFx } from './utils/soundFx.ts';
+import { preloadAllSprites } from './utils/spriteLoader.ts';
+
+type AppScreen = 'menu' | 'setup' | 'bestiary' | 'online_lobby' | 'editor' | 'playing';
+
+function getOrCreateClientId(): string {
+  const key = 'homm3_client_id';
+  try {
+    const existing = localStorage.getItem(key);
+    if (existing) return existing;
+    const next = `cli_${Math.random().toString(36).slice(2, 10)}`;
+    localStorage.setItem(key, next);
+    return next;
+  } catch {
+    return `cli_${Math.random().toString(36).slice(2, 10)}`;
+  }
+}
+
+export default function App() {
+  // Start on classic HoMM3 Title Menu so users get the authentic experience immediately
+  const [screen, setScreen] = useState<AppScreen>('menu');
+  const [maps, setMaps] = useState<CustomMapDefinition[]>(BUILT_IN_MAPS);
+  const [setupMode, setSetupMode] = useState<'solo' | 'hotseat'>('solo');
+  const [selectedMapId, setSelectedMapId] = useState<string>(BUILT_IN_MAPS[0].id);
+  const [p1Name, setP1Name] = useState('Christian');
+  const [p1Faction, setP1Faction] = useState<FactionId>('order');
+  const [p2Name, setP2Name] = useState('Sandro');
+  const [p2Faction, setP2Faction] = useState<FactionId>('necropolis');
+  const [bestiaryFaction, setBestiaryFaction] = useState<FactionId>('order');
+
+  const [gameState, setGameState] = useState<GameState | null>(null);
+  const [openCastleId, setOpenCastleId] = useState<string | null>(null);
+  const [openHeroId, setOpenHeroId] = useState<string | null>(null);
+  const [showGrid, setShowGrid] = useState(false);
+  const [muted, setMuted] = useState(false);
+  const [menuBgErr, setMenuBgErr] = useState(false);
+  const [viewportRect, setViewportRect] = useState<MapViewportRect | null>(null);
+  const [focusHex, setFocusHex] = useState<{ q: number; r: number; nonce: number } | null>(null);
+  const [marchState, setMarchState] = useState<{
+    heroId: string;
+    route: { q: number; r: number }[];
+  } | null>(null);
+  const prevInCombatRef = useRef(false);
+  const prevCombatFxIdRef = useRef<string | null>(null);
+  const prevEventIdRef = useRef<string | null>(null);
+
+  // Online WebSocket State
+  const clientIdRef = useRef<string>(getOrCreateClientId());
+  const wsRef = useRef<WebSocket | null>(null);
+  const [wsConnected, setWsConnected] = useState(false);
+  const [onlineLobby, setOnlineLobby] = useState<OnlineRoomLobby | null>(null);
+  const [wsError, setWsError] = useState<string | null>(null);
+
+  const refreshMaps = useCallback(async () => {
+    try {
+      const res = await fetch('/api/maps');
+      if (res.ok) {
+        const data = (await res.json()) as { maps: CustomMapDefinition[] };
+        if (Array.isArray(data.maps) && data.maps.length > 0) setMaps(data.maps);
+      }
+    } catch {
+      // fallback to built-in maps
+    }
+  }, []);
+
+  useEffect(() => {
+    refreshMaps();
+    preloadAllSprites();
+  }, [refreshMaps]);
+
+  const ensureWebSocket = useCallback(() => {
+    if (
+      wsRef.current &&
+      (wsRef.current.readyState === WebSocket.OPEN ||
+        wsRef.current.readyState === WebSocket.CONNECTING)
+    ) {
+      return;
+    }
+    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const ws = new WebSocket(`${protocol}//${window.location.host}/ws`);
+    wsRef.current = ws;
+    ws.onopen = () => {
+      setWsConnected(true);
+      setWsError(null);
+    };
+    ws.onclose = () => setWsConnected(false);
+    ws.onmessage = (ev) => {
+      try {
+        const msg = JSON.parse(ev.data) as {
+          type: string;
+          lobby?: OnlineRoomLobby;
+          state?: GameState;
+          error?: string;
+        };
+        if (msg.type === 'room:joined' || msg.type === 'room:lobby') {
+          if (msg.lobby) setOnlineLobby(msg.lobby);
+          setWsError(null);
+        } else if (msg.type === 'room:error') {
+          setWsError(msg.error || 'Erro de conexão.');
+        } else if (msg.type === 'game:state' && msg.state) {
+          setGameState(msg.state);
+          setScreen('playing');
+        }
+      } catch {
+        // ignore
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (screen === 'online_lobby') ensureWebSocket();
+  }, [screen, ensureWebSocket]);
+
+  // Auto-step AI units in combat during Solo/Hotseat
+  useEffect(() => {
+    if (!gameState || gameState.mode === 'online') return;
+    if (!gameState.combat || gameState.combat.status !== 'active') return;
+    if (!isCombatTurnAiControlled(gameState)) return;
+
+    const timer = setTimeout(() => {
+      setGameState((prev) => (prev ? stepCombatAi(prev) : prev));
+    }, 520);
+    return () => clearTimeout(timer);
+  }, [gameState]);
+
+  const sendWs = (payload: unknown) => {
+    if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+      wsRef.current.send(JSON.stringify(payload));
+    }
+  };
+
+  const toggleMute = () => {
+    const next = !muted;
+    soundFx.muted = next;
+    setMuted(next);
+  };
+
+  const startLocalGame = (mode: GameMode, mapObj?: CustomMapDefinition) => {
+    const map = mapObj || maps.find((m) => m.id === selectedMapId) || maps[0];
+    const state = createGameFromMap(map, mode, [
+      {
+        slot: 0,
+        name: p1Name.trim() || FACTIONS[p1Faction].defaultHeroName,
+        faction: p1Faction,
+        control: 'human',
+      },
+      {
+        slot: 1,
+        name:
+          mode === 'solo'
+            ? 'Sandro (IA)'
+            : p2Name.trim() || FACTIONS[p2Faction].defaultHeroName,
+        faction: p2Faction,
+        control: mode === 'solo' ? 'ai' : 'human',
+      },
+    ]);
+    setGameState(state);
+    setOpenCastleId(null);
+    setOpenHeroId(null);
+    setMarchState(null);
+    const firstHero = state.heroes.find((h) => h.ownerId === state.players[0].id);
+    if (firstHero) setFocusHex({ q: firstHero.q, r: firstHero.r, nonce: Date.now() });
+    setScreen('playing');
+    soundFx.playTurnStart();
+  };
+
+  const handleSaveCustomMap = async (map: CustomMapDefinition) => {
+    try {
+      const res = await fetch('/api/maps', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(map),
+      });
+      if (res.ok) {
+        const data = (await res.json()) as { maps: CustomMapDefinition[]; map: CustomMapDefinition };
+        setMaps(data.maps);
+        setSelectedMapId(data.map.id);
+      }
+    } catch {
+      setMaps((prev) => [map, ...prev.filter((m) => m.id !== map.id)]);
+    }
+  };
+
+  const handleDeleteCustomMap = async (mapId: string) => {
+    try {
+      const res = await fetch(`/api/maps/${mapId}`, { method: 'DELETE' });
+      if (res.ok) {
+        const data = (await res.json()) as { maps: CustomMapDefinition[] };
+        setMaps(data.maps);
+      }
+    } catch {
+      // ignore
+    }
+  };
+
+  const activePlayer = gameState ? gameState.players[gameState.activePlayerIndex] : null;
+  const viewingPlayerId = useMemo(() => {
+    if (!gameState) return '';
+    if (gameState.mode === 'online') return clientIdRef.current;
+    if (gameState.mode === 'hotseat') return activePlayer?.id || gameState.players[0].id;
+    return gameState.players[0].id;
+  }, [gameState, activePlayer]);
+
+  const viewingPlayer =
+    gameState?.players.find((p) => p.id === viewingPlayerId) || gameState?.players[0] || null;
+
+  const canControlActiveTurn = Boolean(
+    gameState &&
+      activePlayer &&
+      !gameState.winnerId &&
+      !gameState.turnTransitionPlayerId &&
+      activePlayer.id === viewingPlayerId &&
+      activePlayer.control === 'human'
+  );
+
+  const dispatchGameAction = (
+    localUpdater: (prev: GameState) => GameState,
+    wsActionPayload: Record<string, unknown>
+  ) => {
+    if (!gameState) return;
+    if (gameState.mode === 'online') {
+      sendWs({ type: 'game:action', action: wsActionPayload });
+    } else {
+      setGameState((prev) => (prev ? localUpdater(prev) : prev));
+    }
+  };
+
+  const selectedHero = useMemo(
+    () => gameState?.heroes.find((h) => h.id === gameState.selectedHeroId) || null,
+    [gameState]
+  );
+
+  const openCastle = useMemo(
+    () => gameState?.castles.find((c) => c.id === openCastleId) || null,
+    [gameState, openCastleId]
+  );
+
+  const openHero = useMemo(
+    () => gameState?.heroes.find((h) => h.id === openHeroId) || null,
+    [gameState, openHeroId]
+  );
+
+  const visitingHeroAtOpenCastle = useMemo(() => {
+    if (!gameState || !openCastle) return null;
+    return (
+      gameState.heroes.find(
+        (h) => h.q === openCastle.q && h.r === openCastle.r && h.ownerId === openCastle.ownerId
+      ) || null
+    );
+  }, [gameState, openCastle]);
+
+  // Trigger battle fanfare & stop marching when entering combat
+  useEffect(() => {
+    const inCombat = Boolean(gameState?.combat);
+    if (inCombat && !prevInCombatRef.current) {
+      setMarchState(null);
+      soundFx.playBattleStart();
+    }
+    prevInCombatRef.current = inCombat;
+  }, [gameState?.combat]);
+
+  // Trigger reactive combat sound effects for AI & special events (morale/luck/siege/chain/fireball)
+  useEffect(() => {
+    const fx = gameState?.combat?.lastVisualEvent;
+    if (!fx) {
+      prevCombatFxIdRef.current = null;
+      return;
+    }
+    if (prevCombatFxIdRef.current === fx.id) return;
+    prevCombatFxIdRef.current = fx.id;
+
+    if (fx.kind === 'morale') soundFx.playMorale();
+    else if (fx.kind === 'luck') soundFx.playLuck();
+    else if (fx.kind === 'siege_wall') soundFx.playSiegeHit();
+    else if (fx.kind === 'chain') soundFx.playLightning();
+    else if (fx.kind === 'fireball') soundFx.playFireball();
+    else if (fx.kind === 'tower') soundFx.playBowShot();
+    else if (fx.kind === 'ranged' && gameState?.combat && isCombatTurnAiControlled(gameState)) {
+      soundFx.playBowShot();
+    }
+  }, [gameState?.combat?.lastVisualEvent, gameState]);
+
+  // Trigger pickup / mine capture sounds from latest event log entry
+  useEffect(() => {
+    const latest = gameState?.eventLog[0];
+    if (!latest) return;
+    if (prevEventIdRef.current === null) {
+      prevEventIdRef.current = latest.id;
+      return;
+    }
+    if (prevEventIdRef.current === latest.id) return;
+    prevEventIdRef.current = latest.id;
+    const text = latest.text.toLowerCase();
+    if (text.includes('capturou') || text.includes('reivindicou') || text.includes('mina')) {
+      soundFx.playMineCapture();
+    } else if (text.includes('coletou') || text.includes('encontrou') || text.includes('baú')) {
+      soundFx.playGold();
+    }
+  }, [gameState?.eventLog]);
+
+  // Animated step-by-step Hero Gallop on local Adventure Map
+  useEffect(() => {
+    if (!marchState || !gameState || gameState.mode === 'online') return;
+    if (
+      gameState.combat ||
+      gameState.pendingChest ||
+      gameState.pendingArena ||
+      gameState.pendingLevelUp ||
+      gameState.winnerId ||
+      gameState.turnTransitionPlayerId ||
+      gameState.weekAnnouncement ||
+      openCastleId ||
+      openHeroId ||
+      marchState.route.length === 0
+    ) {
+      setMarchState(null);
+      return;
+    }
+
+    const timer = setTimeout(() => {
+      const [nextStep, ...rest] = marchState.route;
+      const beforeHero = gameState.heroes.find((h) => h.id === marchState.heroId);
+      if (!beforeHero) {
+        setMarchState(null);
+        return;
+      }
+
+      soundFx.playGallop();
+      const updated = moveHeroOnMap(
+        gameState,
+        viewingPlayerId,
+        marchState.heroId,
+        nextStep.q,
+        nextStep.r
+      );
+      setGameState(updated);
+
+      const afterHero = updated.heroes.find((h) => h.id === marchState.heroId);
+      const moved =
+        afterHero && (afterHero.q !== beforeHero.q || afterHero.r !== beforeHero.r);
+      const interrupted = Boolean(
+        updated.combat ||
+          updated.pendingChest ||
+          updated.pendingArena ||
+          updated.pendingLevelUp ||
+          updated.winnerId
+      );
+
+      if (!moved || interrupted || rest.length === 0 || (afterHero && afterHero.movement <= 0.05)) {
+        setMarchState(null);
+      } else {
+        setMarchState({ heroId: marchState.heroId, route: rest });
+      }
+    }, 195);
+
+    return () => clearTimeout(timer);
+  }, [marchState, gameState, viewingPlayerId, openCastleId, openHeroId]);
+
+  // Keyboard WASD / Arrow walking + Space for End Turn
+  useEffect(() => {
+    if (
+      screen !== 'playing' ||
+      !gameState ||
+      gameState.combat ||
+      gameState.pendingChest ||
+      gameState.pendingArena ||
+      gameState.pendingLevelUp ||
+      gameState.turnTransitionPlayerId ||
+      gameState.weekAnnouncement ||
+      openCastleId ||
+      openHeroId
+    ) {
+      return;
+    }
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (
+        e.target instanceof HTMLInputElement ||
+        e.target instanceof HTMLTextAreaElement ||
+        e.target instanceof HTMLSelectElement
+      ) {
+        return;
+      }
+
+      if (e.key === 'e' || e.key === 'E') {
+        if (canControlActiveTurn) {
+          soundFx.playTurnStart();
+          dispatchGameAction((prev) => endPlayerTurn(prev, viewingPlayerId), { kind: 'endTurn' });
+        }
+        return;
+      }
+
+      const hero = gameState.heroes.find((h) => h.id === gameState.selectedHeroId);
+      if (!hero || hero.ownerId !== viewingPlayerId) return;
+
+      let dq = 0;
+      let dr = 0;
+      if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') dq = 1;
+      else if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') dq = -1;
+      else if (e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W') dr = -1;
+      else if (e.key === 'ArrowDown' || e.key === 's' || e.key === 'S') dr = 1;
+      else return;
+
+      e.preventDefault();
+      const targetQ = Math.max(0, Math.min(gameState.width - 1, hero.q + dq));
+      const targetR = Math.max(0, Math.min(gameState.height - 1, hero.r + dr));
+      if (targetQ === hero.q && targetR === hero.r) return;
+
+      soundFx.playStep();
+      dispatchGameAction(
+        (prev) => moveHeroOnMap(prev, viewingPlayerId, hero.id, targetQ, targetR),
+        { kind: 'moveHero', heroId: hero.id, q: targetQ, r: targetR }
+      );
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [screen, gameState, openCastleId, openHeroId, viewingPlayerId, canControlActiveTurn]);
+
+  // ============================================================================
+  // RENDER: CLASSIC HoMM3 ADVENTURE MAP PLAYING SCREEN
+  // ============================================================================
+  if (screen === 'playing' && gameState && viewingPlayer) {
+    const ownedCastles = gameState.castles.filter((c) => c.ownerId === viewingPlayer.id);
+    const ownedHeroes = gameState.heroes.filter((h) => h.ownerId === viewingPlayer.id);
+    const dailyIncome = ownedCastles.reduce((sum, c) => sum + getCastleDailyIncome(c), 0);
+
+    const cycleNextHero = () => {
+      if (ownedHeroes.length === 0) return;
+      const idx = ownedHeroes.findIndex((h) => h.id === selectedHero?.id);
+      const next = ownedHeroes[(idx + 1) % ownedHeroes.length];
+      setFocusHex({ q: next.q, r: next.r, nonce: Date.now() });
+      dispatchGameAction(
+        (prev) => ({ ...prev, selectedHeroId: next.id }),
+        { kind: 'selectHero', heroId: next.id }
+      );
+    };
+
+    return (
+      <div className="h-screen w-screen flex bg-[#120C07] text-[#F2E6C9] overflow-hidden p-1.5 gap-1.5">
+        {/* LEFT COLUMN: Framed Adventure Map + Classic 7-Resource Bottom Bar */}
+        <div className="flex-1 min-w-0 flex flex-col homm-frame-border overflow-hidden">
+          <div className="flex-1 min-h-0">
+            <AdventureMap
+              state={gameState}
+              viewingPlayerId={viewingPlayerId}
+              canControlActiveTurn={canControlActiveTurn}
+              showGrid={showGrid}
+              isMarching={Boolean(marchState)}
+              plannedRoute={marchState?.route}
+              focusHex={focusHex}
+              onViewportChange={setViewportRect}
+              onSelectHero={(heroId) => {
+                const targetHero = gameState.heroes.find((h) => h.id === heroId);
+                if (targetHero) setFocusHex({ q: targetHero.q, r: targetHero.r, nonce: Date.now() });
+                dispatchGameAction(
+                  (prev) => ({ ...prev, selectedHeroId: heroId }),
+                  { kind: 'selectHero', heroId }
+                );
+              }}
+              onMoveHero={(heroId, q, r) => {
+                if (gameState.mode === 'online') {
+                  soundFx.playGallop();
+                  dispatchGameAction(
+                    (prev) => moveHeroOnMap(prev, viewingPlayerId, heroId, q, r),
+                    { kind: 'moveHero', heroId, q, r }
+                  );
+                  return;
+                }
+                const hero = gameState.heroes.find((h) => h.id === heroId);
+                if (!hero || hero.ownerId !== viewingPlayerId || !canControlActiveTurn) return;
+                const blocked = getBlockedAdventureHexKeys(gameState, heroId);
+                const result = findAdventurePath(
+                  hero.q,
+                  hero.r,
+                  q,
+                  r,
+                  gameState.width,
+                  gameState.height,
+                  gameState.tiles,
+                  blocked,
+                  true
+                );
+                if (!result || result.path.length === 0) return;
+                if (result.path.length === 1) {
+                  setMarchState(null);
+                  soundFx.playGallop();
+                  setGameState((prev) =>
+                    prev ? moveHeroOnMap(prev, viewingPlayerId, heroId, q, r) : prev
+                  );
+                } else {
+                  setMarchState({
+                    heroId,
+                    route: result.path.map((s) => ({ q: s.q, r: s.r })),
+                  });
+                }
+              }}
+              onOpenCastle={(castleId) => {
+                setMarchState(null);
+                setOpenCastleId(castleId);
+              }}
+              onOpenHero={(heroId) => {
+                setMarchState(null);
+                setOpenHeroId(heroId);
+              }}
+            />
+          </div>
+
+          <ResourceBar
+            resources={viewingPlayer.resources}
+            day={gameState.day}
+            week={gameState.week}
+            month={gameState.month}
+            income={dailyIncome}
+          />
+        </div>
+
+        {/* RIGHT SIDEBAR: Authentic HoMM3 Bronze/Wood Command Column */}
+        <aside className="w-[264px] shrink-0 homm-frame-border homm-panel flex flex-col overflow-hidden">
+          {/* 1. Minimap */}
+          <div className="p-2 border-b border-[#6E5225]">
+            <Minimap
+              state={gameState}
+              viewingPlayerId={viewingPlayerId}
+              viewportRect={viewportRect}
+              onPanToHex={(q, r) => setFocusHex({ q, r, nonce: Date.now() })}
+              onSelectCastle={(id) => {
+                if (ownedCastles.some((c) => c.id === id)) setOpenCastleId(id);
+              }}
+              onSelectHero={(id) => {
+                const targetHero = ownedHeroes.find((h) => h.id === id);
+                if (targetHero) {
+                  setFocusHex({ q: targetHero.q, r: targetHero.r, nonce: Date.now() });
+                  dispatchGameAction(
+                    (prev) => ({ ...prev, selectedHeroId: id }),
+                    { kind: 'selectHero', heroId: id }
+                  );
+                }
+              }}
+            />
+          </div>
+
+          {/* 2. Date / Turn Banner */}
+          <div className="px-2.5 py-1.5 bg-[#1B120B] border-b border-[#6E5225] flex items-center justify-between text-[11px]">
+            <span className="font-display font-bold truncate" style={{ color: activePlayer?.color }}>
+              {activePlayer?.name}
+            </span>
+            <span className="font-mono-nums text-[#E5C25C] shrink-0">
+              M{gameState.month}·S{gameState.week}·D{gameState.day}
+            </span>
+          </div>
+
+          {/* 3. Side-by-side Heroes & Towns Lists (Classic HoMM3!) */}
+          <div className="grid grid-cols-2 gap-1.5 p-2 border-b border-[#6E5225] max-h-40 overflow-y-auto">
+            {/* Heroes Column */}
+            <div className="space-y-1">
+              <div className="text-[10px] font-display text-[#D8C190] text-center">
+                Heróis ({ownedHeroes.length})
+              </div>
+              {ownedHeroes.map((h) => {
+                const sel = h.id === selectedHero?.id;
+                const movePct = Math.max(0, Math.min(100, (h.movement / h.maxMovement) * 100));
+                const manaPct = Math.max(0, Math.min(100, (h.mana / h.maxMana) * 100));
+                return (
+                  <button
+                    key={h.id}
+                    type="button"
+                    onClick={() => {
+                      setFocusHex({ q: h.q, r: h.r, nonce: Date.now() });
+                      if (sel) setOpenHeroId(h.id);
+                      else
+                        dispatchGameAction(
+                          (prev) => ({ ...prev, selectedHeroId: h.id }),
+                          { kind: 'selectHero', heroId: h.id }
+                        );
+                    }}
+                    className={`w-full p-1 flex items-center gap-1 homm-slot cursor-pointer ${
+                      sel ? 'homm-slot-selected' : ''
+                    }`}
+                    title={`${h.name} — Clique de novo para abrir a ficha`}
+                  >
+                    <div className="w-1.5 h-8 bg-[#0E0A07] flex flex-col justify-end overflow-hidden shrink-0">
+                      <div className="w-full bg-emerald-400" style={{ height: `${movePct}%` }} />
+                    </div>
+                    <HeroPortrait portrait={h.portrait} name={h.name} sizeClass="w-8 h-8" />
+                    <div className="w-1.5 h-8 bg-[#0E0A07] flex flex-col justify-end overflow-hidden shrink-0">
+                      <div className="w-full bg-sky-400" style={{ height: `${manaPct}%` }} />
+                    </div>
+                    <span className="text-[10px] text-[#F2E2B2] truncate font-medium flex-1 text-left">
+                      {h.name.split(' ')[0]}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Castles Column */}
+            <div className="space-y-1">
+              <div className="text-[10px] font-display text-[#D8C190] text-center">
+                Cidades ({ownedCastles.length})
+              </div>
+              {ownedCastles.map((c) => (
+                <button
+                  key={c.id}
+                  type="button"
+                  onClick={() => setOpenCastleId(c.id)}
+                  className="w-full p-1.5 homm-slot hover:border-[#F0CE68] flex items-center gap-1.5 cursor-pointer"
+                  title={`Abrir ${c.name}`}
+                >
+                  <CastleIcon className="w-4 h-4 text-[#F0CE68] shrink-0" />
+                  <span className="text-[10px] text-[#F2E2B2] truncate font-medium">
+                    {c.name}
+                  </span>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* 4. Classic HoMM3 Action Icon Strip */}
+          <div className="p-2 border-b border-[#6E5225] space-y-1.5">
+            <div className="grid grid-cols-4 gap-1">
+              <button
+                type="button"
+                disabled={!selectedHero}
+                onClick={() => selectedHero && setOpenHeroId(selectedHero.id)}
+                className="homm-btn h-9 flex items-center justify-center cursor-pointer"
+                title="Abrir Ficha do Herói"
+              >
+                <User className="w-4 h-4 text-[#F4CE52]" />
+              </button>
+              <button
+                type="button"
+                disabled={ownedHeroes.length < 2}
+                onClick={cycleNextHero}
+                className="homm-btn h-9 flex items-center justify-center cursor-pointer"
+                title="Próximo Herói"
+              >
+                <SkipForward className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                disabled={!selectedHero}
+                onClick={() =>
+                  selectedHero &&
+                  dispatchGameAction(
+                    (prev) => toggleHeroSleep(prev, viewingPlayerId, selectedHero.id),
+                    { kind: 'toggleSleep', heroId: selectedHero.id }
+                  )
+                }
+                className="homm-btn h-9 flex items-center justify-center cursor-pointer"
+                title="Dormir / Acordar Herói"
+              >
+                <Moon className={`w-4 h-4 ${selectedHero?.sleeping ? 'text-sky-300' : ''}`} />
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowGrid((g) => !g)}
+                className="homm-btn h-9 flex items-center justify-center cursor-pointer"
+                title="Alternar Grade Hexagonal"
+              >
+                <Grid3x3 className={`w-4 h-4 ${showGrid ? 'text-[#F4CE52]' : 'text-[#8C7A5B]'}`} />
+              </button>
+              <button
+                type="button"
+                onClick={() => setScreen('editor')}
+                className="homm-btn h-9 flex items-center justify-center cursor-pointer"
+                title="Editor de Mapas"
+              >
+                <MapIcon className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setScreen('online_lobby')}
+                className="homm-btn h-9 flex items-center justify-center cursor-pointer"
+                title="Multiplayer Online"
+              >
+                <Globe className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={toggleMute}
+                className="homm-btn h-9 flex items-center justify-center cursor-pointer"
+                title={muted ? 'Ativar Som' : 'Silenciar'}
+              >
+                {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+              </button>
+              <button
+                type="button"
+                onClick={() => setScreen('menu')}
+                className="homm-btn h-9 flex items-center justify-center cursor-pointer"
+                title="Menu Principal"
+              >
+                <Home className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Iconic Golden End Turn Hourglass Button */}
+            <button
+              type="button"
+              disabled={!canControlActiveTurn}
+              onClick={() => {
+                setMarchState(null);
+                soundFx.playTurnStart();
+                dispatchGameAction(
+                  (prev) => endPlayerTurn(prev, viewingPlayerId),
+                  { kind: 'endTurn' }
+                );
+              }}
+              className="homm-btn-gold w-full py-2.5 text-xs font-display flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <Hourglass className="w-4 h-4" />
+              {canControlActiveTurn ? 'Finalizar Turno (E)' : 'Turno do Oponente...'}
+            </button>
+          </div>
+
+          {/* 5. Selected Hero Card + 7-Slot Army Preview */}
+          <div className="p-2 border-b border-[#6E5225] space-y-2">
+            {selectedHero ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setOpenHeroId(selectedHero.id)}
+                  className="w-full flex items-center gap-2 text-left hover:brightness-110 cursor-pointer"
+                >
+                  <HeroPortrait portrait={selectedHero.portrait} name={selectedHero.name} sizeClass="w-11 h-11" />
+                  <div className="min-w-0 flex-1">
+                    <div className="text-xs font-display font-bold text-[#F6E2A2] truncate">
+                      {selectedHero.name}
+                    </div>
+                    <div className="text-[10px] text-[#C8B288]">
+                      {selectedHero.heroClass} · Nv.{selectedHero.level}
+                    </div>
+                    <div className="text-[10px] font-mono-nums text-[#8CE07A]">
+                      Mov {selectedHero.movement.toFixed(1)}/{selectedHero.maxMovement} · MP {selectedHero.mana}
+                    </div>
+                  </div>
+                </button>
+
+                <div className="grid grid-cols-4 gap-1 text-center text-[10px] font-mono-nums homm-inset p-1">
+                  <div>
+                    <span className="text-[#B8A17A] block">ATQ</span>
+                    <strong className="text-[#FFF3CD]">{selectedHero.attack}</strong>
+                  </div>
+                  <div>
+                    <span className="text-[#B8A17A] block">DEF</span>
+                    <strong className="text-[#FFF3CD]">{selectedHero.defense}</strong>
+                  </div>
+                  <div>
+                    <span className="text-[#B8A17A] block">POD</span>
+                    <strong className="text-sky-300">{selectedHero.spellPower}</strong>
+                  </div>
+                  <div>
+                    <span className="text-[#B8A17A] block">CON</span>
+                    <strong className="text-emerald-300">{selectedHero.knowledge}</strong>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-7 gap-0.5">
+                  {selectedHero.army.map((stack, idx) => (
+                    <div
+                      key={idx}
+                      title={stack ? `${CREATURES[stack.creatureId].name} (${stack.count})` : 'Vazio'}
+                      className="homm-slot h-11 flex flex-col items-center justify-center p-0.5"
+                    >
+                      {stack ? (
+                        <>
+                          <CreatureArt creatureId={stack.creatureId} size={22} />
+                          <span className="text-[9px] font-mono-nums font-bold text-[#FFF2CE] leading-none">
+                            {stack.count}
+                          </span>
+                        </>
+                      ) : (
+                        <span className="text-[8px] text-[#5C4B32]">—</span>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </>
+            ) : (
+              <div className="text-xs text-[#A99573] text-center py-3">
+                Nenhum herói selecionado.
+              </div>
+            )}
+          </div>
+
+          {/* 6. Compact Chronicle Log */}
+          <div className="flex-1 overflow-y-auto p-2 space-y-1.5 min-h-[70px] bg-[#160F09]">
+            <div className="text-[10px] font-display text-[#C9B38A]">Crônica</div>
+            {gameState.eventLog.slice(0, 10).map((ev) => (
+              <div key={ev.id} className="text-[10.5px] text-[#D8C59B] leading-snug">
+                <span className="font-mono-nums text-[#8C6D2E] mr-1">D{ev.day}</span>
+                {ev.text}
+              </div>
+            ))}
+          </div>
+        </aside>
+
+        {/* CASTLE TOWN SCREEN */}
+        {openCastle && (
+          <CastleScreen
+            castle={openCastle}
+            resources={viewingPlayer.resources}
+            visitingHero={visitingHeroAtOpenCastle}
+            canControl={canControlActiveTurn && openCastle.ownerId === viewingPlayerId}
+            onBuild={(castleId, buildingId: BuildingId) => {
+              soundFx.playGold();
+              dispatchGameAction(
+                (prev) => buildCastleBuilding(prev, viewingPlayerId, castleId, buildingId),
+                { kind: 'build', castleId, buildingId }
+              );
+            }}
+            onRecruit={(castleId, creatureId, amount) => {
+              soundFx.playGold();
+              dispatchGameAction(
+                (prev) => recruitCastleCreature(prev, viewingPlayerId, castleId, creatureId, amount),
+                { kind: 'recruit', castleId, creatureId, amount }
+              );
+            }}
+            onRecruitHero={(castleId, poolIndex) => {
+              soundFx.playTurnStart();
+              dispatchGameAction(
+                (prev) => recruitHeroFromTavern(prev, viewingPlayerId, castleId, poolIndex),
+                { kind: 'recruitHero', castleId, poolIndex }
+              );
+            }}
+            onBuyWarMachine={(castleId, machineId: WarMachineId) => {
+              soundFx.playGold();
+              dispatchGameAction(
+                (prev) => buyWarMachine(prev, viewingPlayerId, castleId, machineId),
+                { kind: 'buyWarMachine', castleId, machineId }
+              );
+            }}
+            onTradeMarket={(castleId, from: ResourceType, to: ResourceType, batches) => {
+              soundFx.playGold();
+              dispatchGameAction(
+                (prev) => tradeResourceAtMarket(prev, viewingPlayerId, castleId, from, to, batches),
+                { kind: 'tradeMarket', castleId, from, to, batches }
+              );
+            }}
+            onTransfer={(castleId, fromZone, fromSlot, toZone, toSlot) =>
+              dispatchGameAction(
+                (prev) =>
+                  transferArmySlot(
+                    prev,
+                    viewingPlayerId,
+                    castleId,
+                    fromZone,
+                    fromSlot,
+                    toZone,
+                    toSlot
+                  ),
+                { kind: 'transfer', castleId, fromZone, fromSlot, toZone, toSlot }
+              )
+            }
+            onClose={() => setOpenCastleId(null)}
+          />
+        )}
+
+        {/* HERO SHEET MODAL */}
+        {openHero && (
+          <HeroScreen
+            hero={openHero}
+            canControl={canControlActiveTurn && openHero.ownerId === viewingPlayerId}
+            onSwapSlot={(heroId, fromSlot, toSlot) =>
+              dispatchGameAction(
+                (prev) => moveHeroArmySlot(prev, viewingPlayerId, heroId, fromSlot, toSlot),
+                { kind: 'moveHeroSlot', heroId, fromSlot, toSlot }
+              )
+            }
+            onSplitSlot={(heroId, slot) =>
+              dispatchGameAction(
+                (prev) => splitHeroArmySlot(prev, viewingPlayerId, heroId, slot),
+                { kind: 'splitArmy', heroId, slot }
+              )
+            }
+            onEquipArtifact={(heroId, index) => {
+              soundFx.playGold();
+              dispatchGameAction(
+                (prev) => equipArtifactFromBackpack(prev, viewingPlayerId, heroId, index),
+                { kind: 'equipArtifact', heroId, index }
+              );
+            }}
+            onUnequipArtifact={(heroId, index) => {
+              dispatchGameAction(
+                (prev) => unequipArtifact(prev, viewingPlayerId, heroId, index),
+                { kind: 'unequipArtifact', heroId, index }
+              );
+            }}
+            onClose={() => setOpenHeroId(null)}
+          />
+        )}
+
+        {/* TACTICAL COMBAT ARENA */}
+        {gameState.combat && (
+          <CombatArena
+            state={gameState}
+            viewingPlayerId={viewingPlayerId}
+            onCombatAction={(combatAction) => {
+              if (combatAction.type === 'attack') {
+                const activeUnit = gameState.combat?.units.find(
+                  (u) => u.uid === gameState.combat?.activeUnitUid
+                );
+                const isRanged =
+                  activeUnit &&
+                  gameState.combat &&
+                  CREATURES[activeUnit.creatureId].abilities.includes('ranged') &&
+                  activeUnit.shotsLeft > 0 &&
+                  !isUnitAdjacentToEnemy(gameState.combat, activeUnit);
+                if (isRanged) soundFx.playBowShot();
+                else soundFx.playStrike();
+              } else if (combatAction.type === 'spell') {
+                if (
+                  combatAction.spellId === 'lightning' ||
+                  combatAction.spellId === 'chain_lightning'
+                ) {
+                  soundFx.playLightning();
+                } else if (combatAction.spellId === 'fireball') {
+                  soundFx.playFireball();
+                } else {
+                  soundFx.playSpell();
+                }
+              } else if (combatAction.type === 'defend') {
+                soundFx.playDefend();
+              } else if (combatAction.type === 'wait') {
+                soundFx.playWait();
+              } else if (combatAction.type === 'move') {
+                soundFx.playStep();
+              }
+              dispatchGameAction(
+                (prev) => performCombatAction(prev, viewingPlayerId, combatAction),
+                { kind: 'combatAction', combatAction }
+              );
+            }}
+            onAutoCombat={() => {
+              soundFx.playStrike();
+              dispatchGameAction(
+                (prev) => autoResolveEntireCombat(prev),
+                { kind: 'combatAuto' }
+              );
+            }}
+            onCloseCombat={() => {
+              soundFx.playVictory();
+              dispatchGameAction(
+                (prev) => closeFinishedCombat(prev),
+                { kind: 'combatClose' }
+              );
+            }}
+          />
+        )}
+
+        {/* TREASURE CHEST PARCHMENT MODAL */}
+        {gameState.pendingChest && gameState.pendingChest.playerId === viewingPlayerId && (
+          <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
+            <div className="max-w-md w-full homm-parchment p-6 space-y-4 text-center">
+              <h3 className="text-xl font-display font-bold text-[#3B2310]">Baú do Tesouro</h3>
+              <p className="text-sm text-[#4D341C]">
+                Após abrir o antigo baú, você encontra uma fortuna em moedas de ouro. Deseja guardá-las ou distribuí-las aos camponeses por experiência?
+              </p>
+              <div className="grid grid-cols-2 gap-3 pt-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundFx.playGold();
+                    dispatchGameAction(
+                      (prev) => resolveChestChoice(prev, viewingPlayerId, 'gold'),
+                      { kind: 'chestChoice', choice: 'gold' }
+                    );
+                  }}
+                  className="homm-btn-gold p-3.5 text-center cursor-pointer"
+                >
+                  <div className="font-mono-nums font-bold text-base">
+                    +{gameState.pendingChest.goldAmount} Ouro
+                  </div>
+                  <div className="text-[11px] opacity-85 mt-0.5">Para o tesouro</div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundFx.playSpell();
+                    dispatchGameAction(
+                      (prev) => resolveChestChoice(prev, viewingPlayerId, 'xp'),
+                      { kind: 'chestChoice', choice: 'xp' }
+                    );
+                  }}
+                  className="homm-btn p-3.5 text-center cursor-pointer"
+                >
+                  <div className="font-mono-nums font-bold text-base text-[#8FD0FF]">
+                    +{gameState.pendingChest.xpAmount} XP
+                  </div>
+                  <div className="text-[11px] opacity-85 mt-0.5">Para o herói</div>
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* ARENA CHOICE PARCHMENT MODAL */}
+        {gameState.pendingArena && gameState.pendingArena.playerId === viewingPlayerId && (
+          <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
+            <div className="max-w-md w-full homm-parchment p-6 space-y-4 text-center">
+              <Swords className="w-9 h-9 text-[#7A4A16] mx-auto" />
+              <h3 className="text-xl font-display font-bold text-[#3B2310]">Arena de Treinamento</h3>
+              <p className="text-sm text-[#4D341C]">
+                Você entra na arena e os mestres de armas oferecem um duelo de aprimoramento. Escolha qual atributo deseja treinar permanentemente:
+              </p>
+              <div className="grid grid-cols-2 gap-3 pt-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundFx.playStrike();
+                    dispatchGameAction(
+                      (prev) => resolveArenaChoice(prev, viewingPlayerId, 'attack'),
+                      { kind: 'arenaChoice', stat: 'attack' }
+                    );
+                  }}
+                  className="homm-btn-gold p-3.5 text-center cursor-pointer"
+                >
+                  <div className="font-mono-nums font-bold text-base">+2 Ataque</div>
+                  <div className="text-[11px] opacity-85 mt-0.5">Fúria ofensiva</div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundFx.playStrike();
+                    dispatchGameAction(
+                      (prev) => resolveArenaChoice(prev, viewingPlayerId, 'defense'),
+                      { kind: 'arenaChoice', stat: 'defense' }
+                    );
+                  }}
+                  className="homm-btn p-3.5 text-center cursor-pointer"
+                >
+                  <div className="font-mono-nums font-bold text-base text-[#8FD0FF]">+2 Defesa</div>
+                  <div className="text-[11px] opacity-85 mt-0.5">Postura firme</div>
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* LEVEL-UP SECONDARY SKILL CHOICE PARCHMENT MODAL */}
+        {gameState.pendingLevelUp &&
+          gameState.pendingLevelUp.playerId === viewingPlayerId &&
+          (() => {
+            const lvlUp = gameState.pendingLevelUp;
+            const hero = gameState.heroes.find((h) => h.id === lvlUp.heroId);
+            const statNames: Record<string, string> = {
+              attack: 'Ataque',
+              defense: 'Defesa',
+              spellPower: 'Poder Mágico',
+              knowledge: 'Conhecimento',
+            };
+            const skillLvlNames: Record<SkillLevel, string> = {
+              1: 'Básico',
+              2: 'Avançado',
+              3: 'Mestre',
+            };
+            return (
+              <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4">
+                <div className="max-w-lg w-full homm-parchment p-6 space-y-4 text-center">
+                  <Crown className="w-10 h-10 text-[#8C6214] mx-auto" />
+                  <div>
+                    <h3 className="text-xl font-display font-bold text-[#3B2310]">
+                      {hero?.name || 'Herói'} atingiu o Nível {lvlUp.newLevel}!
+                    </h3>
+                    <p className="text-sm text-[#4D341C] mt-1">
+                      Você ganhou <strong>+1 de {statNames[lvlUp.primaryStatGained]}</strong>. Escolha uma perícia secundária para aprimorar:
+                    </p>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
+                    {lvlUp.options.map((opt) => {
+                      const def = SECONDARY_SKILLS[opt.skillId];
+                      return (
+                        <button
+                          key={opt.skillId}
+                          type="button"
+                          onClick={() => {
+                            soundFx.playVictory();
+                            dispatchGameAction(
+                              (prev) => resolveLevelUpChoice(prev, viewingPlayerId, opt.skillId),
+                              { kind: 'levelUpChoice', skillId: opt.skillId }
+                            );
+                          }}
+                          className="homm-btn-gold p-3.5 text-left cursor-pointer space-y-1"
+                        >
+                          <div className="font-display font-bold text-sm">
+                            {skillLvlNames[opt.nextLevel]} — {def.name}
+                          </div>
+                          <div className="text-[11px] opacity-90 leading-snug">
+                            {def.description}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
+
+        {/* WEEKLY ASTROLOGERS ANNOUNCEMENT */}
+        {gameState.weekAnnouncement && !gameState.turnTransitionPlayerId && (
+          <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
+            <div className="max-w-md w-full homm-parchment p-6 text-center space-y-4">
+              <Crown className="w-9 h-9 text-[#8C6214] mx-auto" />
+              <h3 className="text-xl font-display font-bold text-[#3B2310]">
+                Mês {gameState.month}, Semana {gameState.week}
+              </h3>
+              <p className="text-sm text-[#4D341C]">{gameState.weekAnnouncement}</p>
+              <button
+                type="button"
+                onClick={() =>
+                  dispatchGameAction(
+                    (prev) => dismissWeekAnnouncement(prev),
+                    { kind: 'dismissWeek' }
+                  )
+                }
+                className="homm-btn-gold px-6 py-2 text-sm cursor-pointer"
+              >
+                OK
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* HOTSEAT HANDOFF */}
+        {gameState.turnTransitionPlayerId && (
+          <div className="fixed inset-0 z-50 bg-[#0F0A06]/95 flex items-center justify-center p-4">
+            <div className="max-w-md w-full homm-panel p-6 text-center space-y-4">
+              <Users className="w-10 h-10 text-[#F4CE52] mx-auto" />
+              <h3 className="text-xl font-display font-bold text-[#FFF2CE]">
+                Passagem de Turno (Hotseat)
+              </h3>
+              <p className="text-sm text-[#D8C59B]">
+                Entregue o controle para{' '}
+                <strong style={{ color: activePlayer?.color }}>{activePlayer?.name}</strong> antes de
+                revelar o mapa.
+              </p>
+              <button
+                type="button"
+                onClick={() => setGameState((prev) => (prev ? dismissTurnTransition(prev) : prev))}
+                className="homm-btn-gold w-full py-2.5 text-sm cursor-pointer"
+              >
+                Assumir Turno
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* VICTORY MODAL */}
+        {gameState.winnerId && (
+          <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4">
+            <div className="max-w-md w-full homm-panel p-6 text-center space-y-4">
+              <Crown className="w-12 h-12 text-[#F5D677] mx-auto" />
+              <h3 className="text-2xl font-display font-bold text-[#FFF2CE]">Campanha Concluída</h3>
+              <p className="text-sm text-[#E5D3AD]">
+                <strong>
+                  {gameState.players.find((p) => p.id === gameState.winnerId)?.name}
+                </strong>{' '}
+                conquistou todo o reino no Mês {gameState.month}, Semana {gameState.week}, Dia{' '}
+                {gameState.day}.
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  setGameState(null);
+                  setScreen('menu');
+                }}
+                className="homm-btn-gold w-full py-2.5 text-sm cursor-pointer"
+              >
+                Voltar ao Menu Principal
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  // ============================================================================
+  // RENDER: CLASSIC HoMM3 FULL-BLEED MAIN MENU
+  // ============================================================================
+  if (screen === 'menu') {
+    return (
+      <div className="relative h-screen w-screen overflow-hidden bg-[#120C07] flex">
+        {!menuBgErr ? (
+          <img
+            src="/src/assets/images/homm_menu_backdrop_1797627974900.jpg"
+            alt={GAME_BRAND.title}
+            referrerPolicy="no-referrer"
+            onError={() => setMenuBgErr(true)}
+            className="absolute inset-0 w-full h-full object-cover"
+          />
+        ) : (
+          <div className="absolute inset-0 bg-gradient-to-br from-[#2B3E22] via-[#1B120B] to-[#0E0905]" />
+        )}
+        {/* Smooth scrim blending the painted landscape cleanly into the right command column */}
+        <div className="absolute inset-0 bg-gradient-to-r from-black/25 via-black/15 to-[#120C07]/90" />
+
+        {/* Left: Classic Engraved Crest Title */}
+        <div className="relative z-10 flex-1 flex flex-col justify-between p-8 lg:p-12">
+          <div className="max-w-xl">
+            <p className="text-xs font-display tracking-widest text-[#F5D677] homm-text-shadow mb-2">
+              {GAME_BRAND.subtitle}
+            </p>
+            <h1 className="text-4xl sm:text-5xl lg:text-6xl font-display font-bold text-[#FFF3D1] homm-text-shadow leading-tight [text-wrap:balance]">
+              {GAME_BRAND.title}
+            </h1>
+          </div>
+
+          <div className="text-xs text-[#E8D5B0]/90 homm-text-shadow max-w-md">
+            3 Cidades clássicas (Castle, Necropolis, Tower) · 7 Recursos · 21 Criaturas · Taverna · Mercado · Cerco Hexagonal · Editor de Mapas · Online
+          </div>
+        </div>
+
+        {/* Right: Classic HoMM3 Floating Vertical Bronze/Wood Menu Column */}
+        <aside className="relative z-10 w-80 lg:w-96 p-6 lg:p-8 flex flex-col justify-center">
+          <div className="homm-frame-border homm-panel p-5 space-y-2.5">
+            <div className="text-center font-display font-bold text-sm text-[#F5D677] pb-2 border-b border-[#6E5225]">
+              Menu Principal
+            </div>
+
+            {gameState && (
+              <button
+                type="button"
+                onClick={() => setScreen('playing')}
+                className="homm-btn-gold w-full py-3 px-4 text-sm font-display flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <Swords className="w-4 h-4" />
+                Continuar Partida
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => {
+                setSetupMode('solo');
+                setScreen('setup');
+              }}
+              className={`${gameState ? 'homm-btn' : 'homm-btn-gold'} w-full py-3 px-4 text-sm font-display flex items-center justify-center gap-2 cursor-pointer`}
+            >
+              <Swords className="w-4 h-4" />
+              Novo Jogo (vs IA)
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setSetupMode('hotseat');
+                setScreen('setup');
+              }}
+              className="homm-btn w-full py-3 px-4 text-sm font-display flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <Users className="w-4 h-4" />
+              Multiplayer Local (Hotseat)
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setScreen('online_lobby')}
+              className="homm-btn w-full py-3 px-4 text-sm font-display flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <Globe className="w-4 h-4" />
+              Multiplayer Online
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setScreen('editor')}
+              className="homm-btn w-full py-3 px-4 text-sm font-display flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <MapIcon className="w-4 h-4" />
+              Editor de Mapas
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setScreen('bestiary')}
+              className="homm-btn w-full py-3 px-4 text-sm font-display flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <BookOpen className="w-4 h-4" />
+              Bestiário & Cidades
+            </button>
+          </div>
+        </aside>
+      </div>
+    );
+  }
+
+  // ============================================================================
+  // RENDER: SUB-SCREENS (SETUP / BESTIARY / ONLINE / EDITOR)
+  // ============================================================================
+  return (
+    <div className="min-h-screen bg-[#120C07] text-[#F2E6C9] flex flex-col">
+      <header className="h-14 px-5 bg-[#1B120B] border-b-2 border-[#8C6D2E] flex items-center justify-between gap-8 shrink-0">
+        <button
+          type="button"
+          onClick={() => setScreen('menu')}
+          className="font-display text-base font-bold text-[#F5D677] whitespace-nowrap shrink-0 cursor-pointer"
+        >
+          {GAME_BRAND.title}
+        </button>
+
+        <nav className="hidden md:flex items-center gap-6 text-xs font-medium text-[#D8C59B]">
+          <button
+            type="button"
+            onClick={() => {
+              setSetupMode('solo');
+              setScreen('setup');
+            }}
+            className="hover:text-[#F5D677] whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            Novo Jogo
+          </button>
+          <button
+            type="button"
+            onClick={() => setScreen('online_lobby')}
+            className="hover:text-[#F5D677] whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            Online
+          </button>
+          <button
+            type="button"
+            onClick={() => setScreen('editor')}
+            className="hover:text-[#F5D677] whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            Editor
+          </button>
+          <button
+            type="button"
+            onClick={() => setScreen('bestiary')}
+            className="hover:text-[#F5D677] whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            Bestiário
+          </button>
+        </nav>
+
+        <button
+          type="button"
+          onClick={() => (gameState ? setScreen('playing') : setScreen('menu'))}
+          className="homm-btn-gold px-4 py-1.5 text-xs whitespace-nowrap shrink-0 cursor-pointer"
+        >
+          {gameState ? 'Voltar ao Mapa' : 'Menu Principal'}
+        </button>
+      </header>
+
+      {screen === 'online_lobby' && (
+        <MultiplayerLobby
+          clientId={clientIdRef.current}
+          maps={maps}
+          lobby={onlineLobby}
+          connected={wsConnected}
+          errorMsg={wsError}
+          onCreateRoom={(playerName, roomName, mapId, faction) =>
+            sendWs({
+              type: 'room:create',
+              clientId: clientIdRef.current,
+              playerName,
+              roomName,
+              mapId,
+              faction,
+            })
+          }
+          onJoinRoom={(playerName, roomId, faction) =>
+            sendWs({
+              type: 'room:join',
+              clientId: clientIdRef.current,
+              playerName,
+              roomId,
+              faction,
+            })
+          }
+          onUpdateFaction={(faction) => sendWs({ type: 'room:update_faction', faction })}
+          onToggleReady={() => sendWs({ type: 'room:toggle_ready' })}
+          onSendChat={(text) => sendWs({ type: 'room:chat', text })}
+          onStartGame={() => sendWs({ type: 'room:start' })}
+          onLeaveLobby={() => {
+            setOnlineLobby(null);
+            wsRef.current?.close();
+            setScreen('menu');
+          }}
+          onBack={() => setScreen('menu')}
+        />
+      )}
+
+      {screen === 'editor' && (
+        <MapEditor
+          existingMaps={maps}
+          onSaveMap={handleSaveCustomMap}
+          onDeleteMap={handleDeleteCustomMap}
+          onPlayMap={(customMap) => {
+            handleSaveCustomMap(customMap);
+            startLocalGame('solo', customMap);
+          }}
+          onBack={() => setScreen('menu')}
+        />
+      )}
+
+      {screen === 'setup' && (
+        <div className="max-w-4xl mx-auto w-full px-4 py-8 space-y-5">
+          <div className="flex items-center justify-between pb-3 border-b border-[#6E5225]">
+            <div>
+              <h2 className="text-2xl font-display font-bold text-[#F5D677]">
+                {setupMode === 'solo' ? 'Novo Cenário vs IA' : 'Partida Local (Hotseat)'}
+              </h2>
+              <p className="text-xs text-[#C8B288] mt-1">
+                Escolha o mapa, as cidades e os heróis iniciais.
+              </p>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setSetupMode('solo')}
+                className={`px-3 py-1.5 text-xs cursor-pointer ${
+                  setupMode === 'solo' ? 'homm-btn-gold' : 'homm-btn'
+                }`}
+              >
+                Solo vs IA
+              </button>
+              <button
+                type="button"
+                onClick={() => setSetupMode('hotseat')}
+                className={`px-3 py-1.5 text-xs cursor-pointer ${
+                  setupMode === 'hotseat' ? 'homm-btn-gold' : 'homm-btn'
+                }`}
+              >
+                Hotseat Local
+              </button>
+            </div>
+          </div>
+
+          <div className="homm-panel p-5 space-y-3">
+            <label className="block text-xs font-display font-bold text-[#F0CE68]">
+              Selecionar Cenário
+            </label>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              {maps.map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  onClick={() => setSelectedMapId(m.id)}
+                  className={`p-3.5 text-left cursor-pointer homm-inset ${
+                    selectedMapId === m.id ? 'border-[#F0CE68] bg-[#2D2013]' : ''
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-sm font-display font-bold text-[#FFF2CE]">{m.name}</span>
+                    <span className="text-xs font-mono-nums text-[#C9B38A]">
+                      {m.width}×{m.height}
+                    </span>
+                  </div>
+                  <p className="text-xs text-[#BFA982] mt-1 line-clamp-2">{m.description}</p>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="homm-panel p-5 space-y-3">
+              <div className="text-xs font-display font-bold text-[#75B2FF]">Jogador 1</div>
+              <input
+                type="text"
+                value={p1Name}
+                onChange={(e) => setP1Name(e.target.value)}
+                className="w-full bg-[#120C07] border border-[#7A5C28] px-3 py-2 text-sm text-[#FFF2CE]"
+              />
+              <select
+                value={p1Faction}
+                onChange={(e) => setP1Faction(e.target.value as FactionId)}
+                className="w-full bg-[#120C07] border border-[#7A5C28] px-3 py-2 text-sm text-[#FFF2CE]"
+              >
+                {Object.values(FACTIONS).map((f) => (
+                  <option key={f.id} value={f.id}>
+                    {f.name} — {f.heroClass}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="homm-panel p-5 space-y-3">
+              <div className="text-xs font-display font-bold text-[#FF8C8C]">
+                {setupMode === 'solo' ? 'Oponente IA' : 'Jogador 2'}
+              </div>
+              <input
+                type="text"
+                value={setupMode === 'solo' ? 'Sandro (IA)' : p2Name}
+                disabled={setupMode === 'solo'}
+                onChange={(e) => setP2Name(e.target.value)}
+                className="w-full bg-[#120C07] border border-[#7A5C28] px-3 py-2 text-sm text-[#FFF2CE] disabled:opacity-60"
+              />
+              <select
+                value={p2Faction}
+                onChange={(e) => setP2Faction(e.target.value as FactionId)}
+                className="w-full bg-[#120C07] border border-[#7A5C28] px-3 py-2 text-sm text-[#FFF2CE]"
+              >
+                {Object.values(FACTIONS).map((f) => (
+                  <option key={f.id} value={f.id}>
+                    {f.name} — {f.heroClass}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div className="flex items-center justify-end gap-3">
+            <button
+              type="button"
+              onClick={() => setScreen('menu')}
+              className="homm-btn px-5 py-2.5 text-xs cursor-pointer"
+            >
+              Cancelar
+            </button>
+            <button
+              type="button"
+              onClick={() => startLocalGame(setupMode)}
+              className="homm-btn-gold px-6 py-2.5 text-sm font-display cursor-pointer"
+            >
+              Iniciar Cenário
+            </button>
+          </div>
+        </div>
+      )}
+
+      {screen === 'bestiary' && (
+        <div className="max-w-6xl mx-auto w-full px-4 py-8 space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#6E5225] pb-3">
+            <div>
+              <h2 className="text-2xl font-display font-bold text-[#F5D677]">
+                Bestiário das Três Cidades (21 Criaturas)
+              </h2>
+              <p className="text-xs text-[#C8B288] mt-1">
+                Todos os dados podem ser alterados depois diretamente em src/shared/gameData.ts.
+              </p>
+            </div>
+            <div className="flex gap-1.5">
+              {(Object.keys(FACTIONS) as FactionId[]).map((fid) => (
+                <button
+                  key={fid}
+                  type="button"
+                  onClick={() => setBestiaryFaction(fid)}
+                  className={`px-3 py-1.5 text-xs font-display cursor-pointer ${
+                    bestiaryFaction === fid ? 'homm-btn-gold' : 'homm-btn'
+                  }`}
+                >
+                  {FACTIONS[fid].name}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3.5">
+            {FACTION_CREATURES[bestiaryFaction].map((cId) => {
+              const c = CREATURES[cId];
+              return (
+                <div key={cId} className="homm-panel p-4 space-y-2.5">
+                  <div className="flex items-center gap-3">
+                    <div className="homm-slot w-16 h-16 flex items-center justify-center shrink-0">
+                      <CreatureArt creatureId={cId} size={52} />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-[11px] text-[#E5C25C] font-mono-nums">
+                        Tier {c.tier} {c.isLegendary ? '· Campeão' : ''}
+                      </div>
+                      <h3 className="font-display font-bold text-sm text-[#FFF2CE] truncate">
+                        {c.name}
+                      </h3>
+                      <div className="text-[11px] font-mono-nums text-[#C9B38A]">
+                        {c.cost.gold.toLocaleString('pt-BR')} Ouro
+                      </div>
+                    </div>
+                  </div>
+                  <p className="text-xs text-[#D0BB95] leading-relaxed">{c.description}</p>
+                  <div className="grid grid-cols-4 gap-1 text-center text-[10px] font-mono-nums homm-inset p-1.5">
+                    <div>
+                      <span className="text-[#9E8A68] block">ATQ</span>
+                      <strong className="text-white">{c.attack}</strong>
+                    </div>
+                    <div>
+                      <span className="text-[#9E8A68] block">DEF</span>
+                      <strong className="text-white">{c.defense}</strong>
+                    </div>
+                    <div>
+                      <span className="text-[#9E8A68] block">PV</span>
+                      <strong className="text-emerald-300">{c.hp}</strong>
+                    </div>
+                    <div>
+                      <span className="text-[#9E8A68] block">VEL</span>
+                      <strong className="text-sky-300">{c.speed}</strong>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          <div className="flex items-center justify-center pt-2">
+            <Shield className="w-4 h-4 text-[#8C6D2E] mr-2" />
+            <span className="text-xs text-[#BBA57E]">
+              Dano: calculado com base em Ataque − Defesa, Habilidades Secundárias, Sorte e Bênção.
+            </span>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

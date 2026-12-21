@@ -1,0 +1,301 @@
+import { useEffect, useState } from 'react';
+
+const SHEET_CASTLE = '/src/assets/images/sheet_castle_units_1797863018828.jpg';
+const SHEET_NECRO = '/src/assets/images/sheet_necro_units_1797863019639.jpg';
+const SHEET_TOWER = '/src/assets/images/sheet_tower_units_1797863020914.jpg';
+const SHEET_CASTLES = '/src/assets/images/sheet_map_castles_1797863022880.jpg';
+const SHEET_PROPS = '/src/assets/images/sheet_map_props_1797863022654.jpg';
+const SHEET_EXTRAS = '/src/assets/images/sheet_neutral_extras_1797863022449.jpg';
+const SHEET_RESOURCES_A = '/src/assets/images/sheet_map_resources_a_1797863770685.jpg';
+const SHEET_LANDMARKS_B = '/src/assets/images/sheet_map_landmarks_b_1797863771042.jpg';
+const SHEET_RESOURCES_C = '/src/assets/images/sheet_map_resources_c_1797863771768.jpg';
+
+export type SpriteSpec = {
+  sheet: string;
+  cols: number;
+  rows: number;
+  col: number;
+  row: number;
+  /** Optional fractional cell padding tweaks (positive expands inward, negative bleeds out) */
+  padX?: number;
+  padY?: number;
+  /** Bottom alignment inside output square canvas (0 = fill/center, 1 = grounded bottom) */
+  ground?: boolean;
+};
+
+export const SPRITE_REGISTRY: Record<string, SpriteSpec> = {
+  // Castle (Order) Units + Mounted Hero
+  pikeman: { sheet: SHEET_CASTLE, cols: 4, rows: 2, col: 0, row: 0, ground: true },
+  marksman: { sheet: SHEET_CASTLE, cols: 4, rows: 2, col: 1, row: 0, ground: true },
+  griffin: { sheet: SHEET_CASTLE, cols: 4, rows: 2, col: 2, row: 0, ground: true },
+  crusader: { sheet: SHEET_CASTLE, cols: 4, rows: 2, col: 3, row: 0, ground: true },
+  monk: { sheet: SHEET_CASTLE, cols: 4, rows: 2, col: 0, row: 1, ground: true },
+  cavalier: { sheet: SHEET_CASTLE, cols: 4, rows: 2, col: 1, row: 1, ground: true },
+  archangel: { sheet: SHEET_CASTLE, cols: 4, rows: 2, col: 2, row: 1, ground: true },
+  hero_order: { sheet: SHEET_CASTLE, cols: 4, rows: 2, col: 3, row: 1, ground: true },
+
+  // Necropolis Units + Mounted Hero
+  skeleton: { sheet: SHEET_NECRO, cols: 4, rows: 2, col: 0, row: 0, ground: true },
+  zombie: { sheet: SHEET_NECRO, cols: 4, rows: 2, col: 1, row: 0, ground: true },
+  wraith: { sheet: SHEET_NECRO, cols: 4, rows: 2, col: 2, row: 0, ground: true },
+  vampire_lord: { sheet: SHEET_NECRO, cols: 4, rows: 2, col: 3, row: 0, ground: true },
+  lich: { sheet: SHEET_NECRO, cols: 4, rows: 2, col: 0, row: 1, ground: true },
+  dread_knight: { sheet: SHEET_NECRO, cols: 4, rows: 2, col: 1, row: 1, ground: true },
+  bone_dragon: { sheet: SHEET_NECRO, cols: 4, rows: 2, col: 2, row: 1, ground: true },
+  hero_necropolis: { sheet: SHEET_NECRO, cols: 4, rows: 2, col: 3, row: 1, ground: true },
+
+  // Tower (Arcane) Units + Mounted Hero
+  gremlin: { sheet: SHEET_TOWER, cols: 4, rows: 2, col: 0, row: 0, ground: true },
+  gargoyle: { sheet: SHEET_TOWER, cols: 4, rows: 2, col: 1, row: 0, ground: true },
+  iron_golem: { sheet: SHEET_TOWER, cols: 4, rows: 2, col: 2, row: 0, ground: true },
+  mage: { sheet: SHEET_TOWER, cols: 4, rows: 2, col: 3, row: 0, ground: true },
+  genie: { sheet: SHEET_TOWER, cols: 4, rows: 2, col: 0, row: 1, ground: true },
+  naga_queen: { sheet: SHEET_TOWER, cols: 4, rows: 2, col: 1, row: 1, ground: true },
+  titan: { sheet: SHEET_TOWER, cols: 4, rows: 2, col: 2, row: 1, ground: true },
+  hero_arcane: { sheet: SHEET_TOWER, cols: 4, rows: 2, col: 3, row: 1, ground: true },
+
+  // Neutral Creatures + Map Landmarks
+  minotaur_king: { sheet: SHEET_EXTRAS, cols: 2, rows: 2, col: 0, row: 0, ground: true },
+  ruby_dragon: { sheet: SHEET_EXTRAS, cols: 2, rows: 2, col: 1, row: 0, ground: true },
+  prop_arena: { sheet: SHEET_EXTRAS, cols: 2, rows: 2, col: 0, row: 1, ground: false },
+  prop_fountain: { sheet: SHEET_EXTRAS, cols: 2, rows: 2, col: 1, row: 1, ground: false },
+
+  // Castles & Windmill
+  castle_order: { sheet: SHEET_CASTLES, cols: 2, rows: 2, col: 0, row: 0, ground: true },
+  castle_necropolis: { sheet: SHEET_CASTLES, cols: 2, rows: 2, col: 1, row: 0, ground: true },
+  castle_arcane: { sheet: SHEET_CASTLES, cols: 2, rows: 2, col: 0, row: 1, ground: true },
+  prop_windmill: { sheet: SHEET_CASTLES, cols: 2, rows: 2, col: 1, row: 1, ground: true },
+
+  // Forests, Mountains, Mines & Chest
+  prop_forest: { sheet: SHEET_PROPS, cols: 2, rows: 2, col: 0, row: 0, ground: true },
+  prop_mountain: { sheet: SHEET_PROPS, cols: 2, rows: 2, col: 1, row: 0, ground: true },
+  prop_mine: { sheet: SHEET_PROPS, cols: 2, rows: 2, col: 0, row: 1, ground: true },
+  prop_chest: { sheet: SHEET_PROPS, cols: 2, rows: 2, col: 1, row: 1, ground: true },
+
+  // Painted Resource Pickups (Sheet A & C)
+  prop_gold_pile: { sheet: SHEET_RESOURCES_A, cols: 2, rows: 2, col: 0, row: 0, ground: true },
+  prop_wood_pile: { sheet: SHEET_RESOURCES_A, cols: 2, rows: 2, col: 1, row: 0, ground: true },
+  prop_ore_pile: { sheet: SHEET_RESOURCES_A, cols: 2, rows: 2, col: 0, row: 1, ground: true },
+  prop_gems_pile: { sheet: SHEET_RESOURCES_A, cols: 2, rows: 2, col: 1, row: 1, ground: true },
+  prop_mercury_pile: { sheet: SHEET_RESOURCES_C, cols: 2, rows: 2, col: 0, row: 0, ground: true },
+  prop_sulfur_pile: { sheet: SHEET_RESOURCES_C, cols: 2, rows: 2, col: 1, row: 0, ground: true },
+  prop_crystal_pile: { sheet: SHEET_RESOURCES_C, cols: 2, rows: 2, col: 0, row: 1, ground: true },
+  prop_artifact_relic: { sheet: SHEET_RESOURCES_C, cols: 2, rows: 2, col: 1, row: 1, ground: true },
+
+  // Painted Landmarks (Sheet B)
+  prop_waterwheel: { sheet: SHEET_LANDMARKS_B, cols: 2, rows: 2, col: 0, row: 0, ground: true },
+  prop_campfire: { sheet: SHEET_LANDMARKS_B, cols: 2, rows: 2, col: 1, row: 0, ground: true },
+  prop_learning_stone: { sheet: SHEET_LANDMARKS_B, cols: 2, rows: 2, col: 0, row: 1, ground: true },
+  prop_shrine: { sheet: SHEET_LANDMARKS_B, cols: 2, rows: 2, col: 1, row: 1, ground: true },
+};
+
+const sheetImageCache = new Map<string, Promise<HTMLImageElement>>();
+const spriteUrlCache = new Map<string, string>();
+const spritePromiseCache = new Map<string, Promise<string | null>>();
+
+function loadSheet(url: string): Promise<HTMLImageElement> {
+  const existing = sheetImageCache.get(url);
+  if (existing) return existing;
+  const p = new Promise<HTMLImageElement>((resolve, reject) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => resolve(img);
+    img.onerror = (err) => reject(err);
+    img.src = url;
+  });
+  sheetImageCache.set(url, p);
+  return p;
+}
+
+function isBgWhite(r: number, g: number, b: number): boolean {
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  // Crisp tolerance for pure flat white #FFFFFF JPEGs
+  return min >= 224 && max - min <= 26;
+}
+
+function isSoftFringeWhite(r: number, g: number, b: number): boolean {
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  return min >= 186 && max - min <= 34;
+}
+
+function extractTransparentSprite(img: HTMLImageElement, spec: SpriteSpec): string | null {
+  try {
+    const cellW = img.naturalWidth / spec.cols;
+    const cellH = img.naturalHeight / spec.rows;
+    const sx = Math.max(0, Math.floor(spec.col * cellW + (spec.padX || 0) * cellW));
+    const sy = Math.max(0, Math.floor(spec.row * cellH + (spec.padY || 0) * cellH));
+    const sw = Math.min(img.naturalWidth - sx, Math.floor(cellW - (spec.padX || 0) * cellW * 2));
+    const sh = Math.min(img.naturalHeight - sy, Math.floor(cellH - (spec.padY || 0) * cellH * 2));
+    if (sw <= 4 || sh <= 4) return null;
+
+    const work = document.createElement('canvas');
+    work.width = sw;
+    work.height = sh;
+    const wctx = work.getContext('2d', { willReadFrequently: true });
+    if (!wctx) return null;
+    wctx.drawImage(img, sx, sy, sw, sh, 0, 0, sw, sh);
+
+    const imgData = wctx.getImageData(0, 0, sw, sh);
+    const data = imgData.data;
+    const total = sw * sh;
+    const visited = new Uint8Array(total);
+    const stack = new Int32Array(total);
+    let sp = 0;
+
+    const pushIfBg = (x: number, y: number) => {
+      const idx = y * sw + x;
+      if (visited[idx]) return;
+      const off = idx * 4;
+      if (isBgWhite(data[off], data[off + 1], data[off + 2])) {
+        visited[idx] = 1;
+        stack[sp++] = idx;
+      }
+    };
+
+    // Seed flood fill from all 4 outer edges of the cell
+    for (let x = 0; x < sw; x++) {
+      pushIfBg(x, 0);
+      pushIfBg(x, sh - 1);
+    }
+    for (let y = 0; y < sh; y++) {
+      pushIfBg(0, y);
+      pushIfBg(sw - 1, y);
+    }
+
+    // BFS remove exterior white background
+    while (sp > 0) {
+      const idx = stack[--sp];
+      const off = idx * 4;
+      data[off + 3] = 0;
+      const x = idx % sw;
+      const y = (idx - x) / sw;
+      if (x > 0) pushIfBg(x - 1, y);
+      if (x < sw - 1) pushIfBg(x + 1, y);
+      if (y > 0) pushIfBg(x, y - 1);
+      if (y < sh - 1) pushIfBg(x, y + 1);
+    }
+
+    // Subtle 1px fringe de-halo along removed white boundaries
+    const alphaCopy = new Uint8Array(total);
+    for (let i = 0; i < total; i++) alphaCopy[i] = data[i * 4 + 3];
+
+    for (let y = 1; y < sh - 1; y++) {
+      for (let x = 1; x < sw - 1; x++) {
+        const idx = y * sw + x;
+        if (alphaCopy[idx] === 0) continue;
+        const nearZero =
+          alphaCopy[idx - 1] === 0 ||
+          alphaCopy[idx + 1] === 0 ||
+          alphaCopy[idx - sw] === 0 ||
+          alphaCopy[idx + sw] === 0;
+        if (!nearZero) continue;
+        const off = idx * 4;
+        const r = data[off];
+        const g = data[off + 1];
+        const b = data[off + 2];
+        if (isSoftFringeWhite(r, g, b)) {
+          data[off + 3] = Math.round(data[off + 3] * 0.25);
+        }
+      }
+    }
+
+    wctx.putImageData(imgData, 0, 0);
+
+    // Find tight bounding box of non-transparent pixels
+    let minX = sw;
+    let minY = sh;
+    let maxX = -1;
+    let maxY = -1;
+    for (let y = 0; y < sh; y++) {
+      for (let x = 0; x < sw; x++) {
+        if (data[(y * sw + x) * 4 + 3] > 28) {
+          if (x < minX) minX = x;
+          if (x > maxX) maxX = x;
+          if (y < minY) minY = y;
+          if (y > maxY) maxY = y;
+        }
+      }
+    }
+
+    if (maxX <= minX || maxY <= minY) return null;
+
+    const cropW = maxX - minX + 1;
+    const cropH = maxY - minY + 1;
+
+    // Output crisp normalized transparent sprite canvas (384x384 for sharp 2x-3x zoom)
+    const outSize = 384;
+    const out = document.createElement('canvas');
+    out.width = outSize;
+    out.height = outSize;
+    const octx = out.getContext('2d');
+    if (!octx) return null;
+
+    const maxDraw = outSize * 0.92;
+    const scale = Math.min(maxDraw / cropW, maxDraw / cropH);
+    const dw = cropW * scale;
+    const dh = cropH * scale;
+    const dx = (outSize - dw) / 2;
+    const dy = spec.ground ? outSize * 0.96 - dh : (outSize - dh) / 2;
+
+    octx.imageSmoothingEnabled = true;
+    octx.imageSmoothingQuality = 'high';
+    octx.drawImage(work, minX, minY, cropW, cropH, dx, dy, dw, dh);
+
+    return out.toDataURL('image/png');
+  } catch {
+    return null;
+  }
+}
+
+export function getCachedSpriteUrl(key: string): string | null {
+  return spriteUrlCache.get(key) || null;
+}
+
+export function loadSpriteUrl(key: string): Promise<string | null> {
+  const cached = spriteUrlCache.get(key);
+  if (cached) return Promise.resolve(cached);
+  const existing = spritePromiseCache.get(key);
+  if (existing) return existing;
+  const spec = SPRITE_REGISTRY[key];
+  if (!spec) return Promise.resolve(null);
+
+  const p = loadSheet(spec.sheet)
+    .then((img) => {
+      const url = extractTransparentSprite(img, spec);
+      if (url) spriteUrlCache.set(key, url);
+      return url;
+    })
+    .catch(() => null);
+
+  spritePromiseCache.set(key, p);
+  return p;
+}
+
+export function preloadAllSprites(): void {
+  Object.keys(SPRITE_REGISTRY).forEach((k) => {
+    void loadSpriteUrl(k);
+  });
+}
+
+export function useSpriteUrl(key: string): string | null {
+  const [url, setUrl] = useState<string | null>(() => getCachedSpriteUrl(key));
+
+  useEffect(() => {
+    const cached = getCachedSpriteUrl(key);
+    if (cached) {
+      setUrl(cached);
+      return;
+    }
+    let cancelled = false;
+    loadSpriteUrl(key).then((result) => {
+      if (!cancelled && result) setUrl(result);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [key]);
+
+  return url;
+}
