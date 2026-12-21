@@ -16,6 +16,8 @@ import {
   Plus,
   Check,
   Lock,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react';
 import {
   CREATURES,
@@ -158,6 +160,7 @@ export const CastleScreen: React.FC<CastleScreenProps> = ({
   } | null>(null);
   const [recruitModalCreatureId, setRecruitModalCreatureId] = useState<string | null>(null);
   const [recruitQty, setRecruitQty] = useState<number>(1);
+  const [garrisonOpen, setGarrisonOpen] = useState<boolean>(false);
   const [rumorIdx, setRumorIdx] = useState<number>(() =>
     Math.floor(castle.name.length % TAVERN_RUMORS.length)
   );
@@ -348,11 +351,16 @@ export const CastleScreen: React.FC<CastleScreenProps> = ({
     ? castle.availableRecruits[recruitModalCreatureId] || 0
     : 0;
 
+  const totalGarrisonTroops = castle.garrison.reduce((acc, s) => acc + (s?.count || 0), 0);
+  const totalHeroTroops = visitingHero
+    ? visitingHero.army.reduce((acc, s) => acc + (s?.count || 0), 0)
+    : 0;
+
   return (
-    <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4">
-      <div className="w-full max-w-6xl h-[95vh] homm-frame-border homm-panel flex flex-col overflow-hidden">
+    <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-xs flex items-center justify-center p-1.5 sm:p-3">
+      <div className="w-full max-w-7xl h-[96vh] homm-frame-border homm-panel flex flex-col overflow-hidden">
         {/* Interactive HoMM3 Town Panorama Stage */}
-        <div className="relative h-56 sm:h-64 md:h-72 w-full bg-[#120C07] shrink-0 overflow-hidden border-b-2 border-[#8C6D2E]">
+        <div className="relative h-48 sm:h-56 md:h-64 w-full bg-[#120C07] shrink-0 overflow-hidden border-b-2 border-[#8C6D2E]">
           {!imgError ? (
             <img
               src={factionMeta.townBackdrop}
@@ -488,7 +496,7 @@ export const CastleScreen: React.FC<CastleScreenProps> = ({
         </div>
 
         {/* Center Content Area */}
-        <div className="flex-1 overflow-y-auto p-4 bg-[#1F150C]">
+        <div className="flex-1 overflow-y-auto p-3 sm:p-4 bg-[#1F150C]">
           {/* RECRUIT (ALL 7 TIERS) */}
           {tab === 'recruit' && (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
@@ -986,86 +994,148 @@ export const CastleScreen: React.FC<CastleScreenProps> = ({
           )}
         </div>
 
-        {/* Classic HoMM3 Garrison & Visiting Hero 2-Row Army Transfer */}
-        <div className="px-4 py-2.5 bg-[#1B120B] border-t-2 border-[#8C6D2E] space-y-2 shrink-0">
-          <div className="flex items-center justify-between text-[11px] text-[#C9B38A]">
-            <span className="font-display font-semibold text-[#F0D379] flex items-center gap-1.5">
-              <CastleIcon className="w-3.5 h-3.5" />
-              Guarnição {visitingHero ? `& Herói Visitante: ${visitingHero.name}` : '(sem herói na porta)'}
-            </span>
-            {visitingHero && (
-              <span className="flex items-center gap-1">
-                <ArrowLeftRight className="w-3 h-3" />
-                Clique em 2 espaços para trocar ou unir
+        {/* Compact Collapsible Garrison & Visiting Hero Dock */}
+        <div className="bg-[#1B120B] border-t-2 border-[#8C6D2E] shrink-0">
+          <div className="px-3 py-1.5 flex items-center justify-between gap-2 text-[11px] text-[#C9B38A]">
+            <button
+              type="button"
+              onClick={() => setGarrisonOpen((v) => !v)}
+              className="flex items-center gap-2 min-w-0 cursor-pointer hover:text-[#FFF2CE] transition-colors"
+            >
+              <span className="font-display font-semibold text-[#F0D379] flex items-center gap-1.5 whitespace-nowrap">
+                <CastleIcon className="w-3.5 h-3.5" />
+                Guarnição
               </span>
-            )}
+              <span className="font-mono-nums text-[#D8C59B] whitespace-nowrap">
+                ({totalGarrisonTroops})
+              </span>
+              {visitingHero && (
+                <>
+                  <span className="text-[#6E5225]">·</span>
+                  <span className="flex items-center gap-1.5 min-w-0 truncate">
+                    <HeroPortrait
+                      portrait={visitingHero.portrait}
+                      name={visitingHero.name}
+                      sizeClass="w-5 h-5"
+                    />
+                    <span className="truncate text-[#EED9A8] font-medium">
+                      {visitingHero.name}
+                    </span>
+                    <span className="font-mono-nums text-[#F5D677] shrink-0">
+                      ({totalHeroTroops})
+                    </span>
+                  </span>
+                </>
+              )}
+            </button>
+
+            <div className="flex items-center gap-2 shrink-0">
+              {garrisonOpen && visitingHero && (
+                <span className="hidden md:flex items-center gap-1 text-[10px] text-[#BDA880]">
+                  <ArrowLeftRight className="w-3 h-3" />
+                  Clique em 2 espaços para trocar ou unir
+                </span>
+              )}
+              <button
+                type="button"
+                onClick={() => setGarrisonOpen((v) => !v)}
+                className="homm-btn px-2 py-0.5 text-[10.5px] flex items-center gap-1 whitespace-nowrap cursor-pointer"
+              >
+                {garrisonOpen ? (
+                  <>
+                    <ChevronDown className="w-3.5 h-3.5" />
+                    Ocultar
+                  </>
+                ) : (
+                  <>
+                    <ChevronUp className="w-3.5 h-3.5" />
+                    Gerenciar Tropas
+                  </>
+                )}
+              </button>
+            </div>
           </div>
 
-          <div className="grid grid-cols-[52px_1fr] gap-2 items-center">
-            <div className="homm-slot h-14 flex items-center justify-center">
-              <CastleIcon className="w-6 h-6 text-[#D4AF37]" />
-            </div>
-            <div className="grid grid-cols-7 gap-1.5">
-              {castle.garrison.map((stack, i) => {
-                const sel = selectedTransfer?.zone === 'garrison' && selectedTransfer.slot === i;
-                return (
-                  <button
-                    key={`g_${i}`}
-                    type="button"
-                    onClick={() => handleSlotClick('garrison', i)}
-                    className={`homm-slot h-14 flex flex-col items-center justify-center p-0.5 cursor-pointer ${
-                      sel ? 'homm-slot-selected' : ''
-                    }`}
-                  >
-                    {stack ? (
-                      <>
-                        <CreatureArt creatureId={stack.creatureId} size={32} />
-                        <span className="text-[10px] font-mono-nums font-bold text-[#F6E6BE] leading-none">
-                          {stack.count}
-                        </span>
-                      </>
-                    ) : (
-                      <span className="text-[9px] text-[#5C4B32]">—</span>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {visitingHero && (
-            <div className="grid grid-cols-[52px_1fr] gap-2 items-center">
-              <HeroPortrait
-                portrait={visitingHero.portrait}
-                name={visitingHero.name}
-                sizeClass="w-[52px] h-14"
-              />
-              <div className="grid grid-cols-7 gap-1.5">
-                {visitingHero.army.map((stack, i) => {
-                  const sel = selectedTransfer?.zone === 'hero' && selectedTransfer.slot === i;
-                  return (
-                    <button
-                      key={`h_${i}`}
-                      type="button"
-                      onClick={() => handleSlotClick('hero', i)}
-                      className={`homm-slot h-14 flex flex-col items-center justify-center p-0.5 cursor-pointer ${
-                        sel ? 'homm-slot-selected' : ''
-                      }`}
-                    >
-                      {stack ? (
-                        <>
-                          <CreatureArt creatureId={stack.creatureId} size={32} />
-                          <span className="text-[10px] font-mono-nums font-bold text-[#F5D677] leading-none">
-                            {stack.count}
-                          </span>
-                        </>
-                      ) : (
-                        <span className="text-[9px] text-[#5C4B32]">—</span>
-                      )}
-                    </button>
-                  );
-                })}
+          {garrisonOpen && (
+            <div
+              className={`px-3 pb-2 pt-0.5 grid gap-2 ${
+                visitingHero ? 'grid-cols-1 lg:grid-cols-2' : 'grid-cols-1'
+              }`}
+            >
+              {/* Garrison Row (Compact) */}
+              <div className="grid grid-cols-[36px_1fr] gap-1.5 items-center">
+                <div
+                  className="homm-slot h-11 flex items-center justify-center"
+                  title="Guarnição do Castelo"
+                >
+                  <CastleIcon className="w-4 h-4 text-[#D4AF37]" />
+                </div>
+                <div className="grid grid-cols-7 gap-1">
+                  {castle.garrison.map((stack, i) => {
+                    const sel = selectedTransfer?.zone === 'garrison' && selectedTransfer.slot === i;
+                    return (
+                      <button
+                        key={`g_${i}`}
+                        type="button"
+                        onClick={() => handleSlotClick('garrison', i)}
+                        className={`homm-slot h-11 flex flex-col items-center justify-center p-0.5 cursor-pointer ${
+                          sel ? 'homm-slot-selected' : ''
+                        }`}
+                      >
+                        {stack ? (
+                          <>
+                            <CreatureArt creatureId={stack.creatureId} size={24} />
+                            <span className="text-[9.5px] font-mono-nums font-bold text-[#F6E6BE] leading-none">
+                              {stack.count}
+                            </span>
+                          </>
+                        ) : (
+                          <span className="text-[9px] text-[#5C4B32]">—</span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
+
+              {/* Visiting Hero Row (Compact, side-by-side on desktop) */}
+              {visitingHero && (
+                <div className="grid grid-cols-[36px_1fr] gap-1.5 items-center">
+                  <div title={visitingHero.name} className="flex items-center justify-center">
+                    <HeroPortrait
+                      portrait={visitingHero.portrait}
+                      name={visitingHero.name}
+                      sizeClass="w-9 h-11"
+                    />
+                  </div>
+                  <div className="grid grid-cols-7 gap-1">
+                    {visitingHero.army.map((stack, i) => {
+                      const sel = selectedTransfer?.zone === 'hero' && selectedTransfer.slot === i;
+                      return (
+                        <button
+                          key={`h_${i}`}
+                          type="button"
+                          onClick={() => handleSlotClick('hero', i)}
+                          className={`homm-slot h-11 flex flex-col items-center justify-center p-0.5 cursor-pointer ${
+                            sel ? 'homm-slot-selected' : ''
+                          }`}
+                        >
+                          {stack ? (
+                            <>
+                              <CreatureArt creatureId={stack.creatureId} size={24} />
+                              <span className="text-[9.5px] font-mono-nums font-bold text-[#F5D677] leading-none">
+                                {stack.count}
+                              </span>
+                            </>
+                          ) : (
+                            <span className="text-[9px] text-[#5C4B32]">—</span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </div>
