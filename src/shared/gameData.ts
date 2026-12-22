@@ -1594,7 +1594,7 @@ export function generateStrategicMap(
         const ny = ry + oy;
         if (nx >= 2 && nx < width - 2 && ny >= 2 && ny < height - 2) {
           const cell = tiles[ny * width + nx];
-          if (cell.terrain === 'mountain' || cell.terrain === 'water') {
+          if (cell.terrain === 'mountain' || cell.terrain === 'water' || cell.terrain === 'forest') {
             cell.terrain = theme === 'desert_oasis' ? 'sand' : 'grass';
           }
         }
@@ -1695,7 +1695,11 @@ export function generateStrategicMap(
   const addObj = (obj: Omit<MapObject, 'id'>) => {
     const idx = obj.r * width + obj.q;
     if (used.has(idx)) return;
-    if (tiles[idx].terrain === 'mountain' || tiles[idx].terrain === 'water') {
+    if (
+      tiles[idx].terrain === 'mountain' ||
+      tiles[idx].terrain === 'water' ||
+      tiles[idx].terrain === 'forest'
+    ) {
       tiles[idx].terrain = homeGround;
     }
     markUsed(obj.q, obj.r);
@@ -1730,10 +1734,12 @@ export function generateStrategicMap(
   for (const s of starterSpecs) {
     const q1 = Math.max(4, Math.min(width - 5, p1X + s.dx));
     const r1 = Math.max(4, Math.min(height - 5, p1Y + s.dy));
+    clearDisc(q1, r1, 1, homeGround);
     addObj({ ...s.spec, q: q1, r: r1 });
 
     const q2 = Math.max(4, Math.min(width - 5, p2X - s.dx));
     const r2 = Math.max(4, Math.min(height - 5, p2Y - s.dy));
+    clearDisc(q2, r2, 1, homeGround);
     addObj({ ...s.spec, q: q2, r: r2 });
   }
 

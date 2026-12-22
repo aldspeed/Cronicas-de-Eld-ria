@@ -83,7 +83,7 @@ export function getTerrainMoveCost(terrain: TerrainType): number {
     case 'sand':
       return 1.5;
     case 'forest':
-      return 1.5;
+      return Infinity;
     case 'swamp':
       return 2;
     case 'mountain':
@@ -93,7 +93,7 @@ export function getTerrainMoveCost(terrain: TerrainType): number {
 }
 
 export function isTerrainPassable(terrain: TerrainType): boolean {
-  return terrain !== 'mountain' && terrain !== 'water';
+  return terrain !== 'mountain' && terrain !== 'water' && terrain !== 'forest';
 }
 
 export type MicroPropKey =
