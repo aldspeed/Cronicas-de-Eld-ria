@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Globe, Plus, RefreshCw, Send, Users, Check, ArrowLeft } from 'lucide-react';
-import { FACTIONS } from '../shared/gameData.ts';
+import { FACTIONS, SCENARIO_CATALOG } from '../shared/gameData.ts';
 import type {
   CustomMapDefinition,
   FactionId,
@@ -41,7 +41,7 @@ export const MultiplayerLobby: React.FC<MultiplayerLobbyProps> = ({
 }) => {
   const [playerName, setPlayerName] = useState('Soberano');
   const [roomName, setRoomName] = useState('Duelo em Erathia');
-  const [selectedMapId, setSelectedMapId] = useState(maps[0]?.id || 'map_valley_thrones');
+  const [selectedMapId, setSelectedMapId] = useState(SCENARIO_CATALOG[0].id);
   const [faction, setFaction] = useState<FactionId>('order');
   const [joinCode, setJoinCode] = useState('');
   const [rooms, setRooms] = useState<OnlineRoomSummary[]>([]);
@@ -321,11 +321,24 @@ export const MultiplayerLobby: React.FC<MultiplayerLobbyProps> = ({
                 onChange={(e) => setSelectedMapId(e.target.value)}
                 className="w-full homm-inset rounded px-3 py-2 text-sm text-[#f7ebd1] focus:outline-none focus:border-[#d4a948]"
               >
-                {maps.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.name} ({m.width}×{m.height}) {m.isBuiltIn ? '' : '[Customizado]'}
-                  </option>
-                ))}
+                <optgroup label="Mapas Oficiais (120×120 a 600×600)">
+                  {SCENARIO_CATALOG.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name} ({s.width}×{s.height}) — {s.themeLabel}
+                    </option>
+                  ))}
+                </optgroup>
+                {maps.filter((m) => !m.isBuiltIn).length > 0 && (
+                  <optgroup label="Mapas Customizados">
+                    {maps
+                      .filter((m) => !m.isBuiltIn)
+                      .map((m) => (
+                        <option key={m.id} value={m.id}>
+                          {m.name} ({m.width}×{m.height}) [Customizado]
+                        </option>
+                      ))}
+                  </optgroup>
+                )}
               </select>
             </div>
             <button

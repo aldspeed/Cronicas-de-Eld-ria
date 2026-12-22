@@ -1133,121 +1133,8 @@ function createGridTiles(
   return tiles;
 }
 
-// Built-in Map 1: Restauração de Erathia (18x12)
-const valleyTiles = createGridTiles(18, 12, (q, r) => {
-  if ((q === 8 || q === 9) && (r <= 1 || r >= 10)) return 'mountain';
-  if ((q === 8 || q === 9) && (r === 4 || r === 7)) return 'water';
-  if (r === 5 && q >= 2 && q <= 15) return 'road';
-  if (r === 6 && q >= 2 && q <= 15) return 'road';
-  if ((q >= 4 && q <= 6 && r >= 2 && r <= 3) || (q >= 11 && q <= 13 && r >= 8 && r <= 9)) {
-    return 'forest';
-  }
-  if (q >= 7 && q <= 10 && (r === 3 || r === 8)) return 'swamp';
-  if ((q === 1 || q === 16) && (r === 1 || r === 10)) return 'mountain';
-  if (q >= 12 && r <= 3) return 'sand';
-  if (q <= 3 && r >= 9) return 'forest';
-  return 'grass';
-});
-
-const valleyObjects: MapObject[] = [
-  { id: 'obj_w1', type: 'mine_wood', q: 3, r: 2, ownerId: null, label: 'Serraria Real' },
-  { id: 'obj_o1', type: 'mine_ore', q: 2, r: 8, ownerId: null, label: 'Pedreira do Oeste' },
-  { id: 'obj_mer1', type: 'mine_mercury', q: 4, r: 9, ownerId: null, guardedBy: [{ creatureId: 'skeleton', count: 14 }], label: 'Laboratório de Mercúrio' },
-  { id: 'obj_c1', type: 'mine_crystal', q: 6, r: 9, ownerId: null, guardedBy: [{ creatureId: 'gargoyle', count: 8 }], label: 'Caverna de Cristal' },
-  { id: 'obj_g_mid', type: 'mine_gold', q: 8, r: 5, ownerId: null, guardedBy: [{ creatureId: 'crusader', count: 5 }], label: 'Mina de Ouro Central' },
-  { id: 'obj_sul1', type: 'mine_sulfur', q: 11, r: 4, ownerId: null, guardedBy: [{ creatureId: 'zombie', count: 12 }], label: 'Duna de Enxofre' },
-  { id: 'obj_gem1', type: 'mine_gems', q: 6, r: 2, ownerId: null, guardedBy: [{ creatureId: 'marksman', count: 10 }], label: 'Lagoa de Gemas' },
-  { id: 'obj_w2', type: 'mine_wood', q: 14, r: 9, ownerId: null, label: 'Serraria Oriental' },
-  { id: 'obj_o2', type: 'mine_ore', q: 15, r: 3, ownerId: null, label: 'Pedreira do Sul' },
-  { id: 'obj_c2', type: 'mine_crystal', q: 11, r: 2, ownerId: null, guardedBy: [{ creatureId: 'wraith', count: 7 }], label: 'Caverna de Cristal Leste' },
-  { id: 'obj_chest_1', type: 'treasure_chest', q: 4, r: 5, goldValue: 1500, xpValue: 1000, label: 'Baú do Tesouro' },
-  { id: 'obj_chest_2', type: 'treasure_chest', q: 13, r: 6, goldValue: 1500, xpValue: 1000, label: 'Baú Antigo' },
-  { id: 'obj_chest_3', type: 'treasure_chest', q: 9, r: 6, goldValue: 2000, xpValue: 1500, guardedBy: [{ creatureId: 'griffin', count: 7 }], label: 'Baú do Vale' },
-  { id: 'obj_camp_1', type: 'campfire', q: 5, r: 6, goldValue: 600, label: 'Acampamento' },
-  { id: 'obj_stone_1', type: 'learning_stone', q: 3, r: 7, xpValue: 1000, label: 'Pedra do Saber' },
-  { id: 'obj_shrine_1', type: 'shrine_power', q: 5, r: 8, statBonus: { spellPower: 2, knowledge: 1 }, label: 'Santuário Arcano' },
-  { id: 'obj_art_1', type: 'artifact_relic', q: 12, r: 3, artifactId: 'blade_of_erathia', statBonus: { attack: 3, defense: 1 }, guardedBy: [{ creatureId: 'iron_golem', count: 6 }], label: 'Espada do Julgamento' },
-  { id: 'obj_art_2', type: 'artifact_relic', q: 7, r: 9, artifactId: 'boots_speed', statBonus: { attack: 0 }, guardedBy: [{ creatureId: 'vampire_lord', count: 4 }], label: 'Capa da Velocidade' },
-  { id: 'obj_mill_1', type: 'windmill', q: 4, r: 4, label: 'Moinho de Vento (Semanal)' },
-  { id: 'obj_wheel_1', type: 'water_wheel', q: 10, r: 7, label: 'Roda d\'Água (+1.000 Ouro/sem)' },
-  { id: 'obj_arena_1', type: 'arena', q: 7, r: 6, label: 'Arena de Treino (+2 ATQ ou DEF)' },
-  { id: 'obj_fount_1', type: 'fountain_youth', q: 6, r: 5, label: 'Fonte da Juventude (+Moral/+Mov)' },
-  { id: 'obj_pile_wood', type: 'resource_pile', q: 1, r: 4, resourceType: 'wood', resourceAmount: 8, label: 'Pilha de Madeira' },
-  { id: 'obj_pile_ore', type: 'resource_pile', q: 2, r: 6, resourceType: 'ore', resourceAmount: 8, label: 'Pilha de Minério' },
-  { id: 'obj_pile_gems', type: 'resource_pile', q: 7, r: 4, resourceType: 'gems', resourceAmount: 5, label: 'Gemas Preciosas' },
-  { id: 'obj_pile_gold', type: 'resource_pile', q: 14, r: 5, resourceType: 'gold', resourceAmount: 1000, label: 'Bolsa de Ouro' },
-];
-
-// Built-in Map 2: Arquipélago das Runas (18x12)
-const archipelagoTiles = createGridTiles(18, 12, (q, r) => {
-  if (r === 5 && (q === 6 || q === 7 || q === 10 || q === 11)) return 'road';
-  if ((q === 6 || q === 11) && r !== 5 && r !== 6) return 'water';
-  if (r === 6 && (q === 6 || q === 11)) return 'road';
-  if (q >= 7 && q <= 10 && (r === 0 || r === 11)) return 'water';
-  if (q >= 7 && q <= 10 && r >= 2 && r <= 9) return 'sand';
-  if ((q <= 3 && r >= 8) || (q >= 14 && r <= 3)) return 'forest';
-  if ((q === 4 && r === 2) || (q === 13 && r === 9)) return 'mountain';
-  return 'grass';
-});
-
-const archipelagoObjects: MapObject[] = [
-  { id: 'a_w1', type: 'mine_wood', q: 2, r: 3, ownerId: null, label: 'Serraria da Costa' },
-  { id: 'a_o1', type: 'mine_ore', q: 3, r: 9, ownerId: null, label: 'Pedreira da Ilha' },
-  { id: 'a_gem', type: 'mine_gems', q: 1, r: 6, ownerId: null, label: 'Mina de Gemas' },
-  { id: 'a_w2', type: 'mine_wood', q: 15, r: 8, ownerId: null, label: 'Serraria Oriental' },
-  { id: 'a_o2', type: 'mine_ore', q: 14, r: 2, ownerId: null, label: 'Pedreira do Rochedo' },
-  { id: 'a_g1', type: 'mine_gold', q: 8, r: 3, ownerId: null, guardedBy: [{ creatureId: 'minotaur_king', count: 5 }], label: 'Cofre das Runas' },
-  { id: 'a_c1', type: 'mine_crystal', q: 9, r: 8, ownerId: null, guardedBy: [{ creatureId: 'vampire_lord', count: 4 }], label: 'Cristal Abissal' },
-  { id: 'a_ch1', type: 'treasure_chest', q: 5, r: 5, goldValue: 1800, xpValue: 1200, label: 'Baú da Ponte' },
-  { id: 'a_ch2', type: 'treasure_chest', q: 12, r: 6, goldValue: 1800, xpValue: 1200, label: 'Baú do Farol' },
-  { id: 'a_art', type: 'artifact_relic', q: 8, r: 6, artifactId: 'helm_of_chaos', statBonus: { knowledge: 3 }, guardedBy: [{ creatureId: 'ruby_dragon', count: 1 }], label: 'Elmo de Alabastro' },
-  { id: 'a_arena', type: 'arena', q: 4, r: 5, label: 'Arena de Treino (+2 ATQ ou DEF)' },
-  { id: 'a_mill', type: 'windmill', q: 3, r: 4, label: 'Moinho da Costa' },
-  { id: 'a_fount', type: 'fountain_youth', q: 10, r: 5, label: 'Fonte da Juventude' },
-  { id: 'a_pile_s', type: 'resource_pile', q: 4, r: 6, resourceType: 'sulfur', resourceAmount: 6, label: 'Enxofre' },
-];
-
-export const BUILT_IN_MAPS: CustomMapDefinition[] = [
-  {
-    id: 'map_valley_thrones',
-    name: 'Restauração de Erathia',
-    description: 'Cenário clássico de dois reinos com 7 recursos, artefatos guardados, minas estratégicas e uma cidade Tower neutra ao norte.',
-    width: 18,
-    height: 12,
-    tiles: valleyTiles,
-    castles: [
-      { id: 'castle_p1', name: 'Steadwick', faction: 'order', ownerSlot: 0, q: 2, r: 5 },
-      { id: 'castle_p2', name: 'Deyja Keep', faction: 'necropolis', ownerSlot: 1, q: 15, r: 6 },
-      { id: 'castle_neutral', name: 'Bracada', faction: 'arcane', ownerSlot: null, q: 8, r: 2 },
-    ],
-    heroSpawns: [
-      { ownerSlot: 0, name: 'Christian', faction: 'order', q: 3, r: 5 },
-      { ownerSlot: 1, name: 'Sandro', faction: 'necropolis', q: 14, r: 6 },
-    ],
-    objects: valleyObjects,
-    createdAt: '2026-01-01T00:00:00.000Z',
-    isBuiltIn: true,
-  },
-  {
-    id: 'map_rune_archipelago',
-    name: 'Arquipélago das Runas',
-    description: 'Duas ilhas ligadas por pontes levando ao santuário do Dragão Negro e ao Elmo de Alabastro.',
-    width: 18,
-    height: 12,
-    tiles: archipelagoTiles,
-    castles: [
-      { id: 'castle_arch_1', name: 'Steadwick', faction: 'order', ownerSlot: 0, q: 2, r: 5 },
-      { id: 'castle_arch_2', name: 'Bracada', faction: 'arcane', ownerSlot: 1, q: 15, r: 6 },
-    ],
-    heroSpawns: [
-      { ownerSlot: 0, name: 'Christian', faction: 'order', q: 3, r: 5 },
-      { ownerSlot: 1, name: 'Solmyr', faction: 'arcane', q: 14, r: 6 },
-    ],
-    objects: archipelagoObjects,
-    createdAt: '2026-01-01T00:00:00.000Z',
-    isBuiltIn: true,
-  },
-];
+// Classic 18×12 maps removed per user request — all scenarios now live in SCENARIO_CATALOG (120×120 to 600×600).
+export const BUILT_IN_MAPS: CustomMapDefinition[] = [];
 
 export function createBlankCustomMap(name: string, width: number, height: number): CustomMapDefinition {
   const tiles = createGridTiles(width, height, () => 'grass');
@@ -1271,6 +1158,751 @@ export function createBlankCustomMap(name: string, width: number, height: number
   };
 }
 
+export type MapSizePresetId = 'small' | 'medium' | 'large' | 'super';
+
+export interface MapSizePreset {
+  id: MapSizePresetId;
+  label: string;
+  width: number;
+  height: number;
+  description: string;
+}
+
+export const MAP_SIZE_PRESETS: MapSizePreset[] = [
+  {
+    id: 'small',
+    label: 'Pequeno',
+    width: 120,
+    height: 120,
+    description: '120×120 · Escaramuça tática com desfiladeiros, rios e rotas sinuosas',
+  },
+  {
+    id: 'medium',
+    label: 'Médio',
+    width: 250,
+    height: 250,
+    description: '250×250 · Campanha equilibrada com cordilheiras e cidadelas centrais',
+  },
+  {
+    id: 'large',
+    label: 'Grande',
+    width: 400,
+    height: 400,
+    description: '400×400 · Grande reino com múltiplas fronteiras, lagos e fortalezas',
+  },
+  {
+    id: 'super',
+    label: 'Super Grande',
+    width: 600,
+    height: 600,
+    description: '600×600 · Continente épico com vastos corredores e barreiras naturais',
+  },
+];
+
+export type ScenarioTheme =
+  | 'mountain_pass'
+  | 'swamp_basin'
+  | 'desert_oasis'
+  | 'twin_rivers'
+  | 'forest_maze';
+
+export interface ScenarioCatalogEntry {
+  id: string;
+  name: string;
+  sizeId: MapSizePresetId;
+  width: number;
+  height: number;
+  theme: ScenarioTheme;
+  themeLabel: string;
+  seed: number;
+  castlesCount: number;
+  description: string;
+}
+
+export const SCENARIO_CATALOG: ScenarioCatalogEntry[] = [
+  // PEQUENO (120×120) — 3 Mapas
+  {
+    id: 'scn_s_muralhas',
+    name: 'Passo das Muralhas',
+    sizeId: 'small',
+    width: 120,
+    height: 120,
+    theme: 'mountain_pass',
+    themeLabel: 'Cordilheiras & Desfiladeiros',
+    seed: 1201,
+    castlesCount: 4,
+    description: 'Cadeias rochosas dividem o vale em desfiladeiros estreitos com passagens guardadas e minas raras.',
+  },
+  {
+    id: 'scn_s_deyja',
+    name: 'Pântanos de Deyja',
+    sizeId: 'small',
+    width: 120,
+    height: 120,
+    theme: 'swamp_basin',
+    themeLabel: 'Brejos & Bosques Densos',
+    seed: 1202,
+    castlesCount: 4,
+    description: 'Terras úmidas repletas de trilhas sinuosas, arbustos densos, pontes de pedra e ruínas antigas.',
+  },
+  {
+    id: 'scn_s_dunas',
+    name: 'Dunas de Bracada',
+    sizeId: 'small',
+    width: 120,
+    height: 120,
+    theme: 'desert_oasis',
+    themeLabel: 'Deserto & Oásis',
+    seed: 1203,
+    castlesCount: 4,
+    description: 'Deserto dourado com oásis centrais cercados por barreiras de pedra, baús e artefatos disputados.',
+  },
+
+  // MÉDIO (250×250) — 3 Mapas
+  {
+    id: 'scn_m_dois_rios',
+    name: 'Vale dos Dois Rios',
+    sizeId: 'medium',
+    width: 250,
+    height: 250,
+    theme: 'twin_rivers',
+    themeLabel: 'Dois Rios & Pontes',
+    seed: 2501,
+    castlesCount: 6,
+    description: 'Dois grandes rios cortam o reino inteiro obrigando cercos táticos em pontes e vaus estratégicos.',
+  },
+  {
+    id: 'scn_m_fronteira',
+    name: 'Fronteira Selvagem',
+    sizeId: 'medium',
+    width: 250,
+    height: 250,
+    theme: 'forest_maze',
+    themeLabel: 'Labirinto Florestal',
+    seed: 2502,
+    castlesCount: 6,
+    description: 'Muralhas vivas de pinheiros criam clareiras conectadas por estradas curvas e guardiões neutros.',
+  },
+  {
+    id: 'scn_m_obeliscos',
+    name: 'Sertão dos Obeliscos',
+    sizeId: 'medium',
+    width: 250,
+    height: 250,
+    theme: 'desert_oasis',
+    themeLabel: 'Cânions & Relíquias',
+    seed: 2503,
+    castlesCount: 6,
+    description: 'Planícies áridas com espinhaços montanhosos, ruínas de mármore e fortalezas neutras nos oásis.',
+  },
+
+  // GRANDE (400×400) — 3 Mapas
+  {
+    id: 'scn_l_imperio',
+    name: 'Império Fragmentado',
+    sizeId: 'large',
+    width: 400,
+    height: 400,
+    theme: 'mountain_pass',
+    themeLabel: 'Províncias Montanhosas',
+    seed: 4001,
+    castlesCount: 8,
+    description: 'Quatro vastas províncias separadas por cordilheiras altas com estradas reais e oito cidadelas.',
+  },
+  {
+    id: 'scn_l_sombras',
+    name: 'Bacia das Sombras',
+    sizeId: 'large',
+    width: 400,
+    height: 400,
+    theme: 'swamp_basin',
+    themeLabel: 'Pântanos & Rios',
+    seed: 4002,
+    castlesCount: 8,
+    description: 'Região pantanosa imensa com meandros de rios, brejos traiçoeiros e rotas secretas para o centro.',
+  },
+  {
+    id: 'scn_l_corredores',
+    name: 'Corredores de Erathia',
+    sizeId: 'large',
+    width: 400,
+    height: 400,
+    theme: 'forest_maze',
+    themeLabel: 'Bosques & Muralhas',
+    seed: 4003,
+    castlesCount: 8,
+    description: 'Grandes corredores naturais de florestas fechadas e rochedos que premiam exploração planejada.',
+  },
+
+  // SUPER GRANDE (600×600) — 3 Mapas
+  {
+    id: 'scn_xl_antagarich',
+    name: 'Continente de Antagarich',
+    sizeId: 'super',
+    width: 600,
+    height: 600,
+    theme: 'twin_rivers',
+    themeLabel: 'Continente Épico',
+    seed: 6001,
+    castlesCount: 8,
+    description: 'Mapa colossal com múltiplos rios, cordilheiras continentais, florestas antigas e vastos tesouros.',
+  },
+  {
+    id: 'scn_xl_esquecidas',
+    name: 'Terras Esquecidas',
+    sizeId: 'super',
+    width: 600,
+    height: 600,
+    theme: 'desert_oasis',
+    themeLabel: 'Império das Dunas',
+    seed: 6002,
+    castlesCount: 8,
+    description: 'Um oceano de dunas, cânions e ruínas perdidas exigindo longas expedições entre oásis fortificados.',
+  },
+  {
+    id: 'scn_xl_trevas',
+    name: 'Coração das Trevas',
+    sizeId: 'super',
+    width: 600,
+    height: 600,
+    theme: 'swamp_basin',
+    themeLabel: 'Fronteira Sombria',
+    seed: 6003,
+    castlesCount: 8,
+    description: 'Fronteira gigantesca de pântanos fechados, florestas densas e passagens guardadas por hordas.',
+  },
+];
+
+function hash2D(x: number, y: number, seed: number): number {
+  let n = Math.imul(x, 374761393) + Math.imul(y, 668265263) + Math.imul(seed, 1442695041);
+  n = (n ^ (n >>> 13)) >>> 0;
+  n = Math.imul(n, 1274126177) >>> 0;
+  return ((n ^ (n >>> 16)) >>> 0) / 4294967296;
+}
+
+function smoothNoise(x: number, y: number, scale: number, seed: number): number {
+  const sx = x / scale;
+  const sy = y / scale;
+  const x0 = Math.floor(sx);
+  const y0 = Math.floor(sy);
+  const fx = sx - x0;
+  const fy = sy - y0;
+  const u = fx * fx * (3 - 2 * fx);
+  const v = fy * fy * (3 - 2 * fy);
+  const a = hash2D(x0, y0, seed);
+  const b = hash2D(x0 + 1, y0, seed);
+  const c = hash2D(x0, y0 + 1, seed);
+  const d = hash2D(x0 + 1, y0 + 1, seed);
+  return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
+}
+
+/**
+ * Gera mapas estratégicos de grande porte (120×120 até 600×600) com:
+ * - Cordilheiras, rios e bosques no INTERIOR criando barreiras e caminhos que precisam ser contornados
+ * - Estradas de pedra contornando os obstáculos naturais e ligando as cidadelas
+ * - Minas, recursos, baús, estruturas semanais, relíquias e guardiões distribuídos pelo reino
+ */
+export function generateStrategicMap(
+  sizeId: MapSizePresetId,
+  customName?: string,
+  seed = 1337,
+  theme: ScenarioTheme = 'mountain_pass'
+): CustomMapDefinition {
+  const preset = MAP_SIZE_PRESETS.find((p) => p.id === sizeId) || MAP_SIZE_PRESETS[0];
+  const width = preset.width;
+  const height = preset.height;
+  const total = width * height;
+
+  const tiles: HexTile[] = new Array(total);
+  const invW = 1 / width;
+  const invH = 1 / height;
+
+  for (let r = 0; r < height; r++) {
+    const ny = r * invH;
+    const rowOffset = r * width;
+    for (let q = 0; q < width; q++) {
+      const nx = q * invW;
+      let terrain: TerrainType = 'grass';
+
+      // Thin natural ocean rim so interior stays rich and playable
+      const edgeDist = Math.min(q, r, width - 1 - q, height - 1 - r);
+      const coastNoise = smoothNoise(q, r, 11, seed + 5) * 2.4;
+      if (edgeDist < coastNoise) {
+        terrain = 'water';
+      } else {
+        const nMacro = smoothNoise(q, r, 26, seed + 11);
+        const nRidge = smoothNoise(q, r, 18, seed + 29);
+        const nDetail = smoothNoise(q, r, 7, seed + 47);
+
+        // Theme-specific dominant biomes
+        if (theme === 'desert_oasis') {
+          terrain = nMacro > 0.25 ? 'sand' : 'grass';
+          if (ny > 0.72 && nDetail > 0.65) terrain = 'swamp';
+        } else if (theme === 'swamp_basin') {
+          terrain = nMacro > 0.34 ? 'swamp' : 'grass';
+          if (ny < 0.22 && nMacro < 0.42) terrain = 'sand';
+        } else if (theme === 'forest_maze') {
+          terrain = nMacro > 0.76 && nx > 0.42 && nx < 0.85 ? 'sand' : 'grass';
+        } else {
+          if (ny < 0.34 + (nMacro - 0.5) * 0.22 && nx > 0.4 && nx < 0.88) {
+            terrain = 'sand';
+          } else if (ny > 0.64 + (nMacro - 0.5) * 0.22 && nx > 0.14 && nx < 0.6) {
+            terrain = 'swamp';
+          }
+        }
+
+        // Curved interior mountain spine dividing West/East with deliberate pass openings
+        const spineThickness = theme === 'mountain_pass' ? 0.025 : 0.017;
+        const spineX = 0.5 + Math.sin(ny * Math.PI * 2.6 + seed * 0.01) * 0.09;
+        const distSpine = Math.abs(nx - spineX);
+        const isPass =
+          Math.abs(ny - 0.24) < 0.034 ||
+          Math.abs(ny - 0.5) < 0.04 ||
+          Math.abs(ny - 0.78) < 0.034;
+        if (!isPass && distSpine < spineThickness + (nDetail - 0.5) * 0.016 && ny > 0.08 && ny < 0.92) {
+          terrain = 'mountain';
+        }
+
+        // Secondary diagonal mountain ridges inside quadrants forming tactical chokepoints
+        const ridgeBandA = Math.abs((nx - 0.28) * 1.15 + (ny - 0.34) * 0.85);
+        const ridgeBandB = Math.abs((nx - 0.72) * 1.1 + (ny - 0.66) * 0.9);
+        const gapA = Math.abs(nx - 0.29) < 0.038 && Math.abs(ny - 0.33) < 0.042;
+        const gapB = Math.abs(nx - 0.71) < 0.038 && Math.abs(ny - 0.67) < 0.042;
+        if (
+          terrain !== 'mountain' &&
+          ((ridgeBandA < (theme === 'mountain_pass' ? 0.024 : 0.018) &&
+            nx > 0.12 &&
+            nx < 0.42 &&
+            ny > 0.14 &&
+            ny < 0.54 &&
+            !gapA) ||
+            (ridgeBandB < (theme === 'mountain_pass' ? 0.024 : 0.018) &&
+              nx > 0.56 &&
+              nx < 0.88 &&
+              ny > 0.46 &&
+              ny < 0.86 &&
+              !gapB))
+        ) {
+          terrain = 'mountain';
+        }
+
+        // Winding interior river(s) with bridges/fords
+        const riverY = 0.52 + Math.sin(nx * Math.PI * 3.1 + seed * 0.02) * 0.16;
+        const distRiver = Math.abs(ny - riverY);
+        const isBridge =
+          Math.abs(nx - 0.25) < 0.024 ||
+          Math.abs(nx - 0.5) < 0.027 ||
+          Math.abs(nx - 0.75) < 0.024;
+        if (
+          terrain !== 'mountain' &&
+          !isBridge &&
+          distRiver < (theme === 'twin_rivers' ? 0.016 : 0.011) + (nDetail - 0.5) * 0.005 &&
+          nx > 0.09 &&
+          nx < 0.91
+        ) {
+          terrain = 'water';
+        }
+
+        if (theme === 'twin_rivers') {
+          const river2X = 0.32 + Math.cos(ny * Math.PI * 2.4 + 0.6) * 0.12;
+          const distR2 = Math.abs(nx - river2X);
+          const isBridge2 =
+            Math.abs(ny - 0.26) < 0.026 ||
+            Math.abs(ny - 0.5) < 0.028 ||
+            Math.abs(ny - 0.76) < 0.026;
+          if (
+            terrain !== 'mountain' &&
+            !isBridge2 &&
+            distR2 < 0.013 &&
+            ny > 0.08 &&
+            ny < 0.92
+          ) {
+            terrain = 'water';
+          }
+        }
+
+        // Interior sculpted forest barriers & boulder pockets (never glued to corners)
+        if (terrain !== 'mountain' && terrain !== 'water') {
+          const ridgeWall = Math.abs(nRidge - 0.5);
+          const forestThreshold = theme === 'forest_maze' ? 0.095 : theme === 'desert_oasis' ? 0.028 : 0.056;
+          const forestBelt =
+            (ridgeWall < forestThreshold && nDetail > (theme === 'forest_maze' ? 0.28 : 0.36) && terrain !== 'sand') ||
+            (nMacro > (theme === 'forest_maze' ? 0.54 : 0.63) && nDetail > 0.44 && terrain === 'grass') ||
+            (nMacro < 0.33 && nDetail > 0.52 && terrain === 'swamp');
+          const boulderPocket =
+            nRidge > (theme === 'desert_oasis' ? 0.74 : 0.79) &&
+            nDetail > 0.56 &&
+            ny > 0.13 &&
+            ny < 0.87 &&
+            nx > 0.13 &&
+            nx < 0.87;
+          if (boulderPocket) {
+            terrain = 'mountain';
+          } else if (forestBelt) {
+            terrain = 'forest';
+          }
+        }
+      }
+
+      tiles[rowOffset + q] = { q, r, terrain };
+    }
+  }
+
+  const setTile = (q: number, r: number, terrain: TerrainType) => {
+    if (q < 0 || q >= width || r < 0 || r >= height) return;
+    tiles[r * width + q].terrain = terrain;
+  };
+
+  const clearDisc = (cx: number, cy: number, radius: number, terrain: TerrainType = 'grass') => {
+    const r2 = radius * radius;
+    for (let dy = -radius; dy <= radius; dy++) {
+      for (let dx = -radius; dx <= radius; dx++) {
+        if (dx * dx + dy * dy <= r2) {
+          const tx = cx + dx;
+          const ty = cy + dy;
+          if (tx >= 2 && tx < width - 2 && ty >= 2 && ty < height - 2) {
+            const idx = ty * width + tx;
+            if (tiles[idx].terrain !== 'road') {
+              tiles[idx].terrain = terrain;
+            }
+          }
+        }
+      }
+    }
+  };
+
+  const carveRoad = (x0: number, y0: number, x1: number, y1: number, bend: number) => {
+    const steps = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0)) * 2;
+    const dx = x1 - x0;
+    const dy = y1 - y0;
+    const len = Math.max(1, Math.hypot(dx, dy));
+    const px = -dy / len;
+    const py = dx / len;
+    for (let i = 0; i <= steps; i++) {
+      const t = i / Math.max(1, steps);
+      const wave = Math.sin(t * Math.PI) * bend + Math.sin(t * Math.PI * 3) * (bend * 0.28);
+      const rx = Math.round(x0 + dx * t + px * wave);
+      const ry = Math.round(y0 + dy * t + py * wave);
+      setTile(rx, ry, 'road');
+      for (const [ox, oy] of [
+        [1, 0],
+        [-1, 0],
+        [0, 1],
+        [0, -1],
+      ]) {
+        const nx = rx + ox;
+        const ny = ry + oy;
+        if (nx >= 2 && nx < width - 2 && ny >= 2 && ny < height - 2) {
+          const cell = tiles[ny * width + nx];
+          if (cell.terrain === 'mountain' || cell.terrain === 'water') {
+            cell.terrain = theme === 'desert_oasis' ? 'sand' : 'grass';
+          }
+        }
+      }
+    }
+  };
+
+  const p1X = Math.max(8, Math.round(width * 0.14));
+  const p1Y = Math.round(height * 0.5);
+  const p2X = Math.min(width - 9, Math.round(width * 0.86));
+  const p2Y = Math.round(height * 0.5);
+  const midX = Math.round(width * 0.5);
+  const midY = Math.round(height * 0.5);
+  const northX = Math.round(width * 0.5);
+  const northY = Math.max(9, Math.round(height * 0.23));
+  const southX = Math.round(width * 0.5);
+  const southY = Math.min(height - 10, Math.round(height * 0.77));
+
+  const homeGround: TerrainType = theme === 'desert_oasis' ? 'sand' : 'grass';
+  clearDisc(p1X, p1Y, 6, homeGround);
+  clearDisc(p2X, p2Y, 6, homeGround);
+  clearDisc(midX, midY, 5, 'grass');
+  clearDisc(northX, northY, 5, 'sand');
+  clearDisc(southX, southY, 5, 'grass');
+
+  const extraCastles: { id: string; name: string; faction: FactionId; q: number; r: number }[] = [];
+  if (width >= 250) {
+    extraCastles.push(
+      { id: 'c_nw', name: 'Silverhold', faction: 'arcane', q: Math.round(width * 0.26), r: Math.round(height * 0.24) },
+      { id: 'c_se', name: 'Gravewatch', faction: 'necropolis', q: Math.round(width * 0.74), r: Math.round(height * 0.76) }
+    );
+  }
+  if (width >= 400) {
+    extraCastles.push(
+      { id: 'c_sw', name: 'Highwatch', faction: 'order', q: Math.round(width * 0.24), r: Math.round(height * 0.78) },
+      { id: 'c_ne', name: 'Cloudspire', faction: 'arcane', q: Math.round(width * 0.76), r: Math.round(height * 0.22) }
+    );
+  }
+
+  for (const ec of extraCastles) {
+    clearDisc(ec.q, ec.r, 5, homeGround);
+  }
+
+  carveRoad(p1X, p1Y, midX, midY, Math.round(height * 0.08));
+  carveRoad(midX, midY, p2X, p2Y, -Math.round(height * 0.08));
+  carveRoad(p1X, p1Y, northX, northY, -Math.round(height * 0.06));
+  carveRoad(northX, northY, p2X, p2Y, Math.round(height * 0.05));
+  carveRoad(p1X, p1Y, southX, southY, Math.round(height * 0.06));
+  carveRoad(southX, southY, p2X, p2Y, -Math.round(height * 0.05));
+  carveRoad(northX, northY, southX, southY, Math.round(width * 0.03));
+
+  for (const ec of extraCastles) {
+    carveRoad(ec.q, ec.r, midX, midY, Math.round(width * 0.03));
+  }
+
+  const objects: MapObject[] = [];
+  const used = new Set<number>();
+  const markUsed = (q: number, r: number) => used.add(r * width + q);
+
+  const castles: CustomMapDefinition['castles'] = [
+    { id: 'castle_p1', name: 'Steadwick', faction: 'order', ownerSlot: 0, q: p1X, r: p1Y },
+    { id: 'castle_p2', name: 'Deyja Keep', faction: 'necropolis', ownerSlot: 1, q: p2X, r: p2Y },
+    { id: 'castle_north', name: 'Bracada', faction: 'arcane', ownerSlot: null, q: northX, r: northY },
+    { id: 'castle_south', name: 'Erathia', faction: 'order', ownerSlot: null, q: southX, r: southY },
+    ...extraCastles.map((ec) => ({ ...ec, ownerSlot: null })),
+  ];
+  for (const c of castles) {
+    setTile(c.q, c.r, 'road');
+    markUsed(c.q, c.r);
+  }
+
+  const p1HeroQ = p1X + 1;
+  const p1HeroR = p1Y;
+  const p2HeroQ = p2X - 1;
+  const p2HeroR = p2Y;
+  setTile(p1HeroQ, p1HeroR, 'road');
+  setTile(p2HeroQ, p2HeroR, 'road');
+  markUsed(p1HeroQ, p1HeroR);
+  markUsed(p2HeroQ, p2HeroR);
+
+  const findOpenNear = (cx: number, cy: number, minR: number, maxR: number, attemptSeed: number): { q: number; r: number } | null => {
+    for (let i = 0; i < 40; i++) {
+      const ang = hash2D(cx + i, cy, attemptSeed) * Math.PI * 2;
+      const rad = minR + hash2D(cx, cy + i, attemptSeed + 7) * (maxR - minR);
+      const q = Math.max(4, Math.min(width - 5, Math.round(cx + Math.cos(ang) * rad)));
+      const r = Math.max(4, Math.min(height - 5, Math.round(cy + Math.sin(ang) * rad)));
+      const idx = r * width + q;
+      if (used.has(idx)) continue;
+      const t = tiles[idx].terrain;
+      if (t !== 'mountain' && t !== 'water' && t !== 'forest') {
+        return { q, r };
+      }
+    }
+    return null;
+  };
+
+  let objSeq = 0;
+  const addObj = (obj: Omit<MapObject, 'id'>) => {
+    const idx = obj.r * width + obj.q;
+    if (used.has(idx)) return;
+    if (tiles[idx].terrain === 'mountain' || tiles[idx].terrain === 'water') {
+      tiles[idx].terrain = homeGround;
+    }
+    markUsed(obj.q, obj.r);
+    objects.push({ ...obj, id: `gen_obj_${++objSeq}` });
+  };
+
+  const starterSpecs: { dx: number; dy: number; spec: Omit<MapObject, 'id' | 'q' | 'r'> }[] = [
+    { dx: 3, dy: -1, spec: { type: 'resource_pile', resourceType: 'wood', resourceAmount: 8, label: 'Pilha de Madeira' } },
+    { dx: 4, dy: 1, spec: { type: 'resource_pile', resourceType: 'gold', resourceAmount: 1000, label: 'Bolsa de Ouro' } },
+    { dx: 2, dy: 2, spec: { type: 'treasure_chest', goldValue: 1500, xpValue: 1000, label: 'Baú do Tesouro' } },
+    { dx: 3, dy: -3, spec: { type: 'mine_wood', ownerId: null, label: 'Serraria Real' } },
+    { dx: -2, dy: 3, spec: { type: 'mine_ore', ownerId: null, label: 'Pedreira Local' } },
+    { dx: 5, dy: -1, spec: { type: 'campfire', goldValue: 600, label: 'Acampamento' } },
+    { dx: 6, dy: 1, spec: { type: 'windmill', label: 'Moinho de Vento' } },
+    { dx: 4, dy: 3, spec: { type: 'learning_stone', xpValue: 1000, label: 'Pedra do Saber' } },
+    { dx: 5, dy: -3, spec: { type: 'resource_pile', resourceType: 'gems', resourceAmount: 5, label: 'Gemas Preciosas' } },
+    {
+      dx: 7,
+      dy: 0,
+      spec: {
+        type: 'resource_pile',
+        resourceType: 'ore',
+        resourceAmount: 8,
+        guardedBy: [{ creatureId: 'skeleton', count: 14 }],
+        label: 'Pilha de Minério',
+      },
+    },
+    { dx: 3, dy: 4, spec: { type: 'arena', label: 'Arena de Treino (+2 ATQ ou DEF)' } },
+    { dx: 6, dy: -2, spec: { type: 'fountain_youth', label: 'Fonte da Juventude' } },
+  ];
+
+  for (const s of starterSpecs) {
+    const q1 = Math.max(4, Math.min(width - 5, p1X + s.dx));
+    const r1 = Math.max(4, Math.min(height - 5, p1Y + s.dy));
+    addObj({ ...s.spec, q: q1, r: r1 });
+
+    const q2 = Math.max(4, Math.min(width - 5, p2X - s.dx));
+    const r2 = Math.max(4, Math.min(height - 5, p2Y - s.dy));
+    addObj({ ...s.spec, q: q2, r: r2 });
+  }
+
+  const mineTypes: { type: MapObject['type']; label: string; guard: string; count: number }[] = [
+    { type: 'mine_gold', label: 'Mina de Ouro', guard: 'crusader', count: 8 },
+    { type: 'mine_wood', label: 'Serraria', guard: 'pikeman', count: 14 },
+    { type: 'mine_ore', label: 'Pedreira', guard: 'zombie', count: 14 },
+    { type: 'mine_mercury', label: 'Laboratório de Mercúrio', guard: 'gargoyle', count: 10 },
+    { type: 'mine_sulfur', label: 'Mina de Enxofre', guard: 'wraith', count: 8 },
+    { type: 'mine_crystal', label: 'Caverna de Cristal', guard: 'iron_golem', count: 8 },
+    { type: 'mine_gems', label: 'Mina de Gemas', guard: 'marksman', count: 12 },
+  ];
+
+  const resourceTypes: ResourceType[] = ['wood', 'ore', 'gold', 'mercury', 'sulfur', 'crystal', 'gems'];
+  const guardPool = [
+    { creatureId: 'pikeman', count: 16 },
+    { creatureId: 'skeleton', count: 22 },
+    { creatureId: 'zombie', count: 16 },
+    { creatureId: 'marksman', count: 12 },
+    { creatureId: 'griffin', count: 9 },
+    { creatureId: 'wraith', count: 9 },
+    { creatureId: 'iron_golem', count: 8 },
+    { creatureId: 'vampire_lord', count: 5 },
+    { creatureId: 'crusader', count: 7 },
+    { creatureId: 'minotaur_king', count: 5 },
+    { creatureId: 'dread_knight', count: 3 },
+  ];
+  const artifactIds = Object.keys(ARTIFACTS);
+
+  const scaleFactor = Math.min(4.2, Math.max(1, width / 120));
+  const mineCount = Math.round(18 * scaleFactor);
+  const landmarkCount = Math.round(28 * scaleFactor);
+  const pileCount = Math.round(65 * scaleFactor);
+  const guardCount = Math.round(36 * scaleFactor);
+
+  for (let i = 0; i < mineCount; i++) {
+    const cx = Math.round(6 + hash2D(i, 1, seed + 101) * (width - 12));
+    const cy = Math.round(6 + hash2D(i, 2, seed + 101) * (height - 12));
+    const pos = findOpenNear(cx, cy, 0, 10, seed + i * 3);
+    if (!pos) continue;
+    const m = mineTypes[i % mineTypes.length];
+    addObj({
+      type: m.type,
+      q: pos.q,
+      r: pos.r,
+      ownerId: null,
+      guardedBy: i % 3 === 0 ? [{ creatureId: m.guard, count: m.count }] : undefined,
+      label: m.label,
+    });
+  }
+
+  for (let i = 0; i < landmarkCount; i++) {
+    const cx = Math.round(6 + hash2D(i, 3, seed + 202) * (width - 12));
+    const cy = Math.round(6 + hash2D(i, 4, seed + 202) * (height - 12));
+    const pos = findOpenNear(cx, cy, 0, 8, seed + i * 5);
+    if (!pos) continue;
+    const kind = i % 7;
+    if (kind === 0) {
+      addObj({ type: 'windmill', q: pos.q, r: pos.r, label: 'Moinho de Vento' });
+    } else if (kind === 1) {
+      addObj({ type: 'water_wheel', q: pos.q, r: pos.r, label: "Roda d'Água (+1.000 Ouro/sem)" });
+    } else if (kind === 2) {
+      addObj({ type: 'arena', q: pos.q, r: pos.r, label: 'Arena de Treino (+2 ATQ ou DEF)' });
+    } else if (kind === 3) {
+      addObj({ type: 'fountain_youth', q: pos.q, r: pos.r, label: 'Fonte da Juventude' });
+    } else if (kind === 4) {
+      addObj({ type: 'learning_stone', q: pos.q, r: pos.r, xpValue: 1200, label: 'Pedra do Saber' });
+    } else if (kind === 5) {
+      addObj({
+        type: 'shrine_power',
+        q: pos.q,
+        r: pos.r,
+        statBonus: { spellPower: 2, knowledge: 1 },
+        label: 'Santuário Arcano',
+      });
+    } else {
+      const artId = artifactIds[i % artifactIds.length];
+      const g = guardPool[(i + 5) % guardPool.length];
+      addObj({
+        type: 'artifact_relic',
+        q: pos.q,
+        r: pos.r,
+        artifactId: artId,
+        statBonus: ARTIFACTS[artId].bonus,
+        guardedBy: [{ creatureId: g.creatureId, count: g.count }],
+        label: ARTIFACTS[artId].name,
+      });
+    }
+  }
+
+  for (let i = 0; i < pileCount; i++) {
+    const cx = Math.round(5 + hash2D(i, 5, seed + 303) * (width - 10));
+    const cy = Math.round(5 + hash2D(i, 6, seed + 303) * (height - 10));
+    const pos = findOpenNear(cx, cy, 0, 7, seed + i * 11);
+    if (!pos) continue;
+    const roll = i % 5;
+    if (roll === 0) {
+      addObj({
+        type: 'treasure_chest',
+        q: pos.q,
+        r: pos.r,
+        goldValue: 1500 + (i % 3) * 500,
+        xpValue: 1000 + (i % 3) * 500,
+        label: 'Baú do Tesouro',
+      });
+    } else if (roll === 1) {
+      addObj({
+        type: 'campfire',
+        q: pos.q,
+        r: pos.r,
+        goldValue: 600,
+        label: 'Acampamento',
+      });
+    } else {
+      const rType = resourceTypes[i % resourceTypes.length];
+      addObj({
+        type: 'resource_pile',
+        q: pos.q,
+        r: pos.r,
+        resourceType: rType,
+        resourceAmount: rType === 'gold' ? 750 + (i % 4) * 250 : 5 + (i % 6),
+        label: rType === 'gold' ? 'Bolsa de Ouro' : `Pilha de ${rType}`,
+      });
+    }
+  }
+
+  for (let i = 0; i < guardCount; i++) {
+    const cx = Math.round(8 + hash2D(i, 7, seed + 404) * (width - 16));
+    const cy = Math.round(8 + hash2D(i, 8, seed + 404) * (height - 16));
+    const pos = findOpenNear(cx, cy, 0, 9, seed + i * 13);
+    if (!pos) continue;
+    const g = guardPool[i % guardPool.length];
+    addObj({
+      type: 'resource_pile',
+      q: pos.q,
+      r: pos.r,
+      resourceType: 'gold',
+      resourceAmount: 1000,
+      guardedBy: [{ creatureId: g.creatureId, count: g.count }],
+    });
+  }
+
+  return {
+    id: `gen_${preset.id}_${seed}`,
+    name: customName || `Erathia · ${preset.label} (${width}×${height})`,
+    description: preset.description,
+    width,
+    height,
+    tiles,
+    castles,
+    heroSpawns: [
+      { ownerSlot: 0, name: 'Christian', faction: 'order', q: p1HeroQ, r: p1HeroR },
+      { ownerSlot: 1, name: 'Sandro', faction: 'necropolis', q: p2HeroQ, r: p2HeroR },
+    ],
+    objects,
+    createdAt: new Date().toISOString(),
+    isBuiltIn: true,
+  };
+}
+
+export function resolveScenarioById(id: string): CustomMapDefinition | null {
+  const entry = SCENARIO_CATALOG.find((s) => s.id === id);
+  if (!entry) return null;
+  const generated = generateStrategicMap(entry.sizeId, entry.name, entry.seed, entry.theme);
+  generated.id = entry.id;
+  generated.description = entry.description;
+  return generated;
+}
+
 export function sanitizeHexKeySet(keys: string[]): Set<string> {
   return new Set(keys);
 }
@@ -1284,3 +1916,4 @@ export function isValidTile(tiles: HexTile[], q: number, r: number): boolean {
 }
 
 export { hexKey };
+

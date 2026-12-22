@@ -3,7 +3,7 @@ import http from 'http';
 import fs from 'fs';
 import path from 'path';
 import { WebSocketServer, WebSocket } from 'ws';
-import { BUILT_IN_MAPS } from './src/shared/gameData.ts';
+import { BUILT_IN_MAPS, SCENARIO_CATALOG, resolveScenarioById } from './src/shared/gameData.ts';
 import {
   autoResolveEntireCombat,
   buildCastleBuilding,
@@ -235,7 +235,11 @@ async function startServer() {
         if (msg.type === 'room:create') {
           const clientId = msg.clientId || `c_${Date.now()}`;
           const allMaps = getAllMaps();
-          const map = allMaps.find((m) => m.id === msg.mapId) || allMaps[0];
+          const map =
+            resolveScenarioById(msg.mapId || '') ||
+            allMaps.find((m) => m.id === msg.mapId) ||
+            allMaps[0] ||
+            resolveScenarioById(SCENARIO_CATALOG[0].id)!;
           const roomId = makeRoomCode();
           const room: ServerRoom = {
             roomId,
@@ -356,7 +360,11 @@ async function startServer() {
             return;
           }
           const allMaps = getAllMaps();
-          const map = allMaps.find((m) => m.id === room.mapId) || allMaps[0];
+          const map =
+            resolveScenarioById(room.mapId) ||
+            allMaps.find((m) => m.id === room.mapId) ||
+            allMaps[0] ||
+            resolveScenarioById(SCENARIO_CATALOG[0].id)!;
           const configs = room.members.map((m) => ({
             id: m.clientId,
             slot: m.slot,

@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { Save, Play, Download, Upload, ArrowLeft, Trash2 } from 'lucide-react';
-import { CREATURES, createBlankCustomMap } from '../shared/gameData.ts';
+import { CREATURES, MAP_SIZE_PRESETS, createBlankCustomMap } from '../shared/gameData.ts';
 import type {
   CustomMapDefinition,
   FactionId,
@@ -40,7 +40,7 @@ export const MapEditor: React.FC<MapEditorProps> = ({
   onBack,
 }) => {
   const [map, setMap] = useState<CustomMapDefinition>(() =>
-    createBlankCustomMap('Fronteira de Erathia', 18, 12)
+    createBlankCustomMap('Fronteira de Erathia', 120, 120)
   );
   const [category, setCategory] = useState<BrushCategory>('terrain');
   const [selectedTerrain, setSelectedTerrain] = useState<TerrainType>('forest');
@@ -55,13 +55,14 @@ export const MapEditor: React.FC<MapEditorProps> = ({
   const [saving, setSaving] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
 
+  const [viewOffset, setViewOffset] = useState<{ q: number; r: number }>({ q: 0, r: 0 });
   const creatureList = useMemo(() => Object.values(CREATURES), []);
 
   const applyBrush = (q: number, r: number) => {
     setMap((prev) => {
       const next = {
         ...prev,
-        tiles: prev.tiles.map((t) => ({ ...t })),
+        tiles: prev.tiles,
         castles: prev.castles.map((c) => ({ ...c })),
         heroSpawns: prev.heroSpawns.map((h) => ({ ...h })),
         objects: prev.objects.map((o) => ({ ...o })),
@@ -72,12 +73,14 @@ export const MapEditor: React.FC<MapEditorProps> = ({
         if (brushSize === 2) {
           targets.push(...getHexNeighbors(q, r, next.width, next.height));
         }
-        const targetKeys = new Set(targets.map((p) => hexKey(p.q, p.r)));
-        for (const t of next.tiles) {
-          if (targetKeys.has(hexKey(t.q, t.r))) {
-            t.terrain = selectedTerrain;
+        const nextTiles = prev.tiles.slice();
+        for (const p of targets) {
+          const idx = p.r * next.width + p.q;
+          if (nextTiles[idx] && nextTiles[idx].q === p.q && nextTiles[idx].r === p.r) {
+            nextTiles[idx] = { ...nextTiles[idx], terrain: selectedTerrain };
           }
         }
+        next.tiles = nextTiles;
         return next;
       }
 
@@ -190,6 +193,7 @@ export const MapEditor: React.FC<MapEditorProps> = ({
   };
 
   const handleSizeChange = (w: number, h: number) => {
+    setViewOffset({ q: 0, r: 0 });
     setMap((prev) => createBlankCustomMap(prev.name, w, h));
   };
 
@@ -232,8 +236,26 @@ export const MapEditor: React.FC<MapEditorProps> = ({
     reader.readAsText(file);
   };
 
-  const svgWidth = Math.ceil(HEX_SIZE * Math.sqrt(3) * (map.width + 0.7) + 30);
-  const svgHeight = Math.ceil(HEX_SIZE * 1.5 * map.height + 40);
+  const isWindowed = map.width * map.height > 1200;
+  const winW = isWindowed ? Math.min(26, map.width) : map.width;
+  const winH = isWindowed ? Math.min(18, map.height) : map.height;
+  const qStart = Math.max(0, Math.min(map.width - winW, viewOffset.q));
+  const rStart = Math.max(0, Math.min(map.height - winH, viewOffset.r));
+  const visibleEditorTiles = useMemo(() => {
+    if (!isWindowed) return map.tiles;
+    const out = [];
+    for (let r = rStart; r < rStart + winH; r++) {
+      for (let q = qStart; q < qStart + winW; q++) {
+        const t = map.tiles[r * map.width + q];
+        if (t) out.push(t);
+      }
+    }
+    return out;
+  }, [isWindowed, map.tiles, map.width, qStart, rStart, winW, winH]);
+
+  const svgWidth = Math.ceil(HEX_SIZE * Math.sqrt(3) * (winW + 0.7) + 30);
+  const svgHeight = Math.ceil(HEX_SIZE * 1.5 * winH + 40);
+  const originPx = hexToPixel(qStart, rStart, HEX_SIZE);
 
   return (
     <div
@@ -266,9 +288,11 @@ export const MapEditor: React.FC<MapEditorProps> = ({
             }}
             className="homm-inset rounded px-2.5 py-1.5 text-xs text-[#f0e0bd]"
           >
-            <option value="14x10">Pequeno (14×10)</option>
-            <option value="18x12">Médio (18×12)</option>
-            <option value="22x14">Grande (22×14)</option>
+            {MAP_SIZE_PRESETS.map((p) => (
+              <option key={p.id} value={`${p.width}x${p.height}`}>
+                {p.label} ({p.width}×{p.height})
+              </option>
+            ))}
           </select>
         </div>
 
@@ -547,15 +571,30 @@ export const MapEditor: React.FC<MapEditorProps> = ({
           </div>
         </aside>
 
-        {/* Hex Canvas */}
-        <div className="flex-1 overflow-auto flex items-center justify-center p-4 bg-[#120c08]">
+        {/* Hex Canvas (window-culled automatically on large 120x120–600x600 maps) */}
+        <div className="flex-1 flex flex-col overflow-hidden bg-[#120c08]">
+          {isWindowed && (
+            <div className="px-4 py-1.5 bg-[#1B120B] border-b border-[#5a4128] flex flex-wrap items-center justify-between gap-2 text-xs text-[#E5D3AD]">
+              <span>
+                Região visível: Colunas {qStart}–{qStart + winW - 1} / Linhas {rStart}–{rStart + winH - 1} (de {map.width}×{map.height})
+              </span>
+              <div className="flex items-center gap-1.5">
+                <button type="button" onClick={() => setViewOffset((v) => ({ q: Math.max(0, v.q - 10), r: v.r }))} className="homm-btn px-2 py-0.5 cursor-pointer">←</button>
+                <button type="button" onClick={() => setViewOffset((v) => ({ q: Math.min(map.width - winW, v.q + 10), r: v.r }))} className="homm-btn px-2 py-0.5 cursor-pointer">→</button>
+                <button type="button" onClick={() => setViewOffset((v) => ({ q: v.q, r: Math.max(0, v.r - 8) }))} className="homm-btn px-2 py-0.5 cursor-pointer">↑</button>
+                <button type="button" onClick={() => setViewOffset((v) => ({ q: v.q, r: Math.min(map.height - winH, v.r + 8) }))} className="homm-btn px-2 py-0.5 cursor-pointer">↓</button>
+                <button type="button" onClick={() => setViewOffset({ q: Math.floor(map.width / 2 - winW / 2), r: Math.floor(map.height / 2 - winH / 2) })} className="homm-btn px-2.5 py-0.5 cursor-pointer">Centro</button>
+              </div>
+            </div>
+          )}
+          <div className="flex-1 overflow-auto flex items-center justify-center p-4">
           <svg
             width={svgWidth}
             height={svgHeight}
-            viewBox={`-25 -20 ${svgWidth} ${svgHeight}`}
+            viewBox={`${originPx.x - 40} ${originPx.y - 36} ${svgWidth} ${svgHeight}`}
             className="select-none"
           >
-            {map.tiles.map((tile) => {
+            {visibleEditorTiles.map((tile) => {
               const { x, y } = hexToPixel(tile.q, tile.r, HEX_SIZE);
               const fill = TERRAIN_OPTIONS.find((t) => t.id === tile.terrain)?.color || '#264428';
               const castle = map.castles.find((c) => c.q === tile.q && c.r === tile.r);
@@ -633,6 +672,7 @@ export const MapEditor: React.FC<MapEditorProps> = ({
               );
             })}
           </svg>
+          </div>
         </div>
       </div>
     </div>

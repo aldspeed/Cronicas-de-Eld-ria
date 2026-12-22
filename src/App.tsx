@@ -27,11 +27,14 @@ import { Minimap } from './components/Minimap.tsx';
 import { MultiplayerLobby } from './components/MultiplayerLobby.tsx';
 import { ResourceBar } from './components/ResourceBar.tsx';
 import {
-  BUILT_IN_MAPS,
   CREATURES,
   FACTION_CREATURES,
   FACTIONS,
   GAME_BRAND,
+  MAP_SIZE_PRESETS,
+  type MapSizePresetId,
+  resolveScenarioById,
+  SCENARIO_CATALOG,
   SECONDARY_SKILLS,
 } from './shared/gameData.ts';
 import {
@@ -96,9 +99,10 @@ function getOrCreateClientId(): string {
 export default function App() {
   // Start on classic HoMM3 Title Menu so users get the authentic experience immediately
   const [screen, setScreen] = useState<AppScreen>('menu');
-  const [maps, setMaps] = useState<CustomMapDefinition[]>(BUILT_IN_MAPS);
+  const [maps, setMaps] = useState<CustomMapDefinition[]>([]);
   const [setupMode, setSetupMode] = useState<'solo' | 'hotseat'>('solo');
-  const [selectedMapId, setSelectedMapId] = useState<string>(BUILT_IN_MAPS[0].id);
+  const [selectedMapId, setSelectedMapId] = useState<string>(SCENARIO_CATALOG[0].id);
+  const [sizeFilter, setSizeFilter] = useState<'all' | MapSizePresetId>('all');
   const [p1Name, setP1Name] = useState('Christian');
   const [p1Faction, setP1Faction] = useState<FactionId>('order');
   const [p2Name, setP2Name] = useState('Sandro');
@@ -112,7 +116,7 @@ export default function App() {
   const [muted, setMuted] = useState(false);
   const [menuBgErr, setMenuBgErr] = useState(false);
   const [viewportRect, setViewportRect] = useState<MapViewportRect | null>(null);
-  const [focusHex, setFocusHex] = useState<{ q: number; r: number; nonce: number } | null>(null);
+  const [focusHex, setFocusHex] = useState<{ q: number; r: number; nonce: number; instant?: boolean } | null>(null);
   const [marchState, setMarchState] = useState<{
     heroId: string;
     route: { q: number; r: number }[];
@@ -133,7 +137,7 @@ export default function App() {
       const res = await fetch('/api/maps');
       if (res.ok) {
         const data = (await res.json()) as { maps: CustomMapDefinition[] };
-        if (Array.isArray(data.maps) && data.maps.length > 0) setMaps(data.maps);
+        if (Array.isArray(data.maps)) setMaps(data.maps);
       }
     } catch {
       // fallback to built-in maps
@@ -213,7 +217,11 @@ export default function App() {
   };
 
   const startLocalGame = (mode: GameMode, mapObj?: CustomMapDefinition) => {
-    const map = mapObj || maps.find((m) => m.id === selectedMapId) || maps[0];
+    const map =
+      mapObj ||
+      resolveScenarioById(selectedMapId) ||
+      maps.find((m) => m.id === selectedMapId) ||
+      resolveScenarioById(SCENARIO_CATALOG[0].id)!;
     const state = createGameFromMap(map, mode, [
       {
         slot: 0,
@@ -236,7 +244,7 @@ export default function App() {
     setOpenHeroId(null);
     setMarchState(null);
     const firstHero = state.heroes.find((h) => h.ownerId === state.players[0].id);
-    if (firstHero) setFocusHex({ q: firstHero.q, r: firstHero.r, nonce: Date.now() });
+    if (firstHero) setFocusHex({ q: firstHero.q, r: firstHero.r, nonce: Date.now(), instant: true });
     setScreen('playing');
     soundFx.playTurnStart();
   };
@@ -1505,30 +1513,113 @@ export default function App() {
             </div>
           </div>
 
-          <div className="homm-panel p-5 space-y-3">
-            <label className="block text-xs font-display font-bold text-[#F0CE68]">
-              Selecionar Cenário
-            </label>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-              {maps.map((m) => (
+          <div className="homm-panel p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label className="block text-xs font-display font-bold text-[#F0CE68]">
+                Cenários Oficiais ({SCENARIO_CATALOG.length} mapas em 4 tamanhos)
+              </label>
+              <div className="flex flex-wrap items-center gap-1.5">
                 <button
-                  key={m.id}
                   type="button"
-                  onClick={() => setSelectedMapId(m.id)}
-                  className={`p-3.5 text-left cursor-pointer homm-inset ${
-                    selectedMapId === m.id ? 'border-[#F0CE68] bg-[#2D2013]' : ''
+                  onClick={() => setSizeFilter('all')}
+                  className={`px-2.5 py-1 text-[11px] whitespace-nowrap cursor-pointer ${
+                    sizeFilter === 'all' ? 'homm-btn-gold' : 'homm-btn'
                   }`}
                 >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-sm font-display font-bold text-[#FFF2CE]">{m.name}</span>
-                    <span className="text-xs font-mono-nums text-[#C9B38A]">
-                      {m.width}×{m.height}
-                    </span>
-                  </div>
-                  <p className="text-xs text-[#BFA982] mt-1 line-clamp-2">{m.description}</p>
+                  Todos ({SCENARIO_CATALOG.length})
                 </button>
-              ))}
+                {MAP_SIZE_PRESETS.map((preset) => {
+                  const active = sizeFilter === preset.id;
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      onClick={() => {
+                        setSizeFilter(preset.id);
+                        const firstInSize = SCENARIO_CATALOG.find((s) => s.sizeId === preset.id);
+                        const currentEntry = SCENARIO_CATALOG.find((s) => s.id === selectedMapId);
+                        if (firstInSize && currentEntry?.sizeId !== preset.id) {
+                          setSelectedMapId(firstInSize.id);
+                        }
+                      }}
+                      className={`px-2.5 py-1 text-[11px] whitespace-nowrap cursor-pointer ${
+                        active ? 'homm-btn-gold' : 'homm-btn'
+                      }`}
+                    >
+                      {preset.label} ({preset.width}×{preset.height})
+                    </button>
+                  );
+                })}
+              </div>
             </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5 max-h-[340px] overflow-y-auto pr-1">
+              {SCENARIO_CATALOG.filter((s) => sizeFilter === 'all' || s.sizeId === sizeFilter).map(
+                (scenario) => {
+                  const active = selectedMapId === scenario.id;
+                  return (
+                    <button
+                      key={scenario.id}
+                      type="button"
+                      onClick={() => setSelectedMapId(scenario.id)}
+                      className={`p-3 text-left cursor-pointer homm-inset transition-colors ${
+                        active ? 'border-[#F0CE68] bg-[#2D2013]' : ''
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <span className="text-sm font-display font-bold text-[#FFF2CE] leading-tight">
+                          {scenario.name}
+                        </span>
+                        <span className="text-[11px] font-mono-nums text-[#F0CE68] whitespace-nowrap shrink-0">
+                          {scenario.width}×{scenario.height}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between gap-2 mt-1 text-[11px] text-[#D7BA7A]">
+                        <span className="truncate">{scenario.themeLabel}</span>
+                        <span className="whitespace-nowrap shrink-0 text-[#BFA982]">
+                          {scenario.castlesCount} cidades
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-[#BFA982] mt-1.5 leading-snug line-clamp-2">
+                        {scenario.description}
+                      </p>
+                    </button>
+                  );
+                }
+              )}
+            </div>
+
+            {maps.some((m) => !m.isBuiltIn) && (
+              <div className="pt-3 border-t border-[#5A421E]">
+                <label className="block text-xs font-display font-bold text-[#C9B38A] mb-2">
+                  Mapas Customizados Salvos
+                </label>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  {maps
+                    .filter((m) => !m.isBuiltIn)
+                    .map((m) => (
+                      <button
+                        key={m.id}
+                        type="button"
+                        onClick={() => setSelectedMapId(m.id)}
+                        className={`p-3 text-left cursor-pointer homm-inset ${
+                          selectedMapId === m.id ? 'border-[#F0CE68] bg-[#2D2013]' : ''
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-sm font-display font-bold text-[#FFF2CE]">
+                            {m.name}
+                          </span>
+                          <span className="text-xs font-mono-nums text-[#C9B38A]">
+                            {m.width}×{m.height}
+                          </span>
+                        </div>
+                        <p className="text-xs text-[#BFA982] mt-1 line-clamp-2">{m.description}</p>
+                      </button>
+                    ))}
+                </div>
+              </div>
+            )}
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">

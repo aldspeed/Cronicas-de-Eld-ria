@@ -46,6 +46,13 @@ import {
 } from './hexMath.ts';
 
 function cloneState<T>(obj: T): T {
+  if (obj && typeof obj === 'object' && 'tiles' in obj && Array.isArray((obj as { tiles: unknown }).tiles)) {
+    const asRec = obj as Record<string, unknown>;
+    const savedTiles = asRec.tiles;
+    const copy = JSON.parse(JSON.stringify({ ...asRec, tiles: [] })) as Record<string, unknown>;
+    copy.tiles = savedTiles;
+    return copy as T;
+  }
   return JSON.parse(JSON.stringify(obj)) as T;
 }
 
@@ -260,7 +267,7 @@ export function createGameFromMap(
     players,
     activePlayerIndex: 0,
     selectedHeroId: firstHero ? firstHero.id : null,
-    tiles: cloneState(map.tiles),
+    tiles: map.tiles,
     castles,
     heroes,
     objects,
@@ -1414,7 +1421,11 @@ export function createCombatState(
   const height = 11;
   const units: CombatUnit[] = [];
 
-  const targetTile = state.tiles.find((t) => t.q === targetHex.q && t.r === targetHex.r);
+  const denseTile = state.tiles[targetHex.r * state.width + targetHex.q];
+  const targetTile =
+    denseTile && denseTile.q === targetHex.q && denseTile.r === targetHex.r
+      ? denseTile
+      : state.tiles.find((t) => t.q === targetHex.q && t.r === targetHex.r);
   const terrain: TerrainType = targetTile?.terrain || 'grass';
   const siegeLevel: CombatState['siegeLevel'] = targetCastle
     ? targetCastle.buildings.includes('castle')

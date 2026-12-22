@@ -9,6 +9,7 @@ const SHEET_EXTRAS = '/src/assets/images/sheet_neutral_extras_1797863022449.jpg'
 const SHEET_RESOURCES_A = '/src/assets/images/sheet_map_resources_a_1797863770685.jpg';
 const SHEET_LANDMARKS_B = '/src/assets/images/sheet_map_landmarks_b_1797863771042.jpg';
 const SHEET_RESOURCES_C = '/src/assets/images/sheet_map_resources_c_1797863771768.jpg';
+const SHEET_MICRO_PROPS = '/src/assets/images/sheet_map_micro_props_1797972911006.jpg';
 
 export type SpriteSpec = {
   sheet: string;
@@ -87,6 +88,12 @@ export const SPRITE_REGISTRY: Record<string, SpriteSpec> = {
   prop_campfire: { sheet: SHEET_LANDMARKS_B, cols: 2, rows: 2, col: 1, row: 0, ground: true },
   prop_learning_stone: { sheet: SHEET_LANDMARKS_B, cols: 2, rows: 2, col: 0, row: 1, ground: true },
   prop_shrine: { sheet: SHEET_LANDMARKS_B, cols: 2, rows: 2, col: 1, row: 1, ground: true },
+
+  // Small (50% scale) Decorative Terrain Props (Micro Props Sheet)
+  prop_boulder_cluster: { sheet: SHEET_MICRO_PROPS, cols: 2, rows: 2, col: 0, row: 0, ground: true },
+  prop_ruin_pillars: { sheet: SHEET_MICRO_PROPS, cols: 2, rows: 2, col: 1, row: 0, ground: true },
+  prop_thicket: { sheet: SHEET_MICRO_PROPS, cols: 2, rows: 2, col: 0, row: 1, ground: true },
+  prop_fallen_log: { sheet: SHEET_MICRO_PROPS, cols: 2, rows: 2, col: 1, row: 1, ground: true },
 };
 
 const sheetImageCache = new Map<string, Promise<HTMLImageElement>>();

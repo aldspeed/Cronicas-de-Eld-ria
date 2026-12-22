@@ -1,5 +1,5 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Lock, Unlock, Crosshair, X } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Castle as CastleIcon, Lock, Shield, Unlock, X } from 'lucide-react';
 import { ARTIFACTS, CREATURES, FACTIONS } from '../shared/gameData.ts';
 import { getBlockedAdventureHexKeys, getQuantityLabel } from '../shared/gameEngine.ts';
 import type { Castle, GameState, Hero, MapObject, ResourceType, TerrainType } from '../shared/gameTypes.ts';
@@ -28,7 +28,7 @@ interface AdventureMapProps {
   showGrid?: boolean;
   isMarching?: boolean;
   plannedRoute?: { q: number; r: number }[];
-  focusHex?: { q: number; r: number; nonce: number } | null;
+  focusHex?: { q: number; r: number; nonce: number; instant?: boolean } | null;
   onViewportChange?: (rect: MapViewportRect) => void;
   onMoveHero: (heroId: string, q: number, r: number) => void;
   onSelectHero: (heroId: string) => void;
@@ -37,6 +37,7 @@ interface AdventureMapProps {
 }
 
 const HEX_SIZE = 39;
+const SQRT3 = Math.sqrt(3);
 
 const TERRAIN_FILLS: Record<TerrainType, string> = {
   grass: 'url(#texGrass)',
@@ -57,6 +58,13 @@ const TERRAIN_LABELS: Record<TerrainType, string> = {
   mountain: 'Montanhas (Intransponível)',
   water: 'Oceano (Intransponível)',
 };
+
+const MICRO_PROPS = [
+  'prop_boulder_cluster',
+  'prop_ruin_pillars',
+  'prop_thicket',
+  'prop_fallen_log',
+] as const;
 
 interface MapPopup {
   id: string;
@@ -171,6 +179,12 @@ const ABILITY_PT: Record<string, string> = {
   death_stare: 'Olhar Mortal',
 };
 
+function propHash(q: number, r: number): number {
+  let n = Math.imul(q, 374761393) + Math.imul(r, 668265263);
+  n = (n ^ (n >>> 13)) >>> 0;
+  return (Math.imul(n, 1274126177) >>> 0) % 1000;
+}
+
 const InspectSpriteThumb: React.FC<{ spriteKey: string; alt: string }> = ({ spriteKey, alt }) => {
   const url = useSpriteUrl(spriteKey);
   if (!url) {
@@ -209,7 +223,13 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
   const [hoveredHex, setHoveredHex] = useState<{ q: number; r: number } | null>(null);
   const [zoom, setZoom] = useState(2);
   const [followHero, setFollowHero] = useState(true);
+  const [viewportSize, setViewportSize] = useState<{ w: number; h: number }>({ w: 960, h: 640 });
+  const [cam, setCam] = useState<{ x: number; y: number }>({ x: -54, y: -74 });
+  const camRef = useRef<{ x: number; y: number }>({ x: -54, y: -74 });
+
   const hasAutoCenteredRef = useRef<string>('');
+  const castleCycleRef = useRef<number>(0);
+  const heroCycleRef = useRef<number>(0);
   const [movingHeroIds, setMovingHeroIds] = useState<Set<string>>(() => new Set());
   const [dustParticles, setDustParticles] = useState<DustParticle[]>([]);
   const [inspectPopup, setInspectPopup] = useState<{
@@ -221,20 +241,31 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
   const [mapPopup, setMapPopup] = useState<MapPopup | null>(null);
 
   const wrapperRef = useRef<HTMLDivElement | null>(null);
-  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const stageRef = useRef<HTMLDivElement | null>(null);
   const camRafRef = useRef<number | null>(null);
-  const camTargetRef = useRef<{ left: number; top: number } | null>(null);
-  const dragRef = useRef<{ active: boolean; startX: number; startY: number; scrollL: number; scrollT: number; moved: boolean }>({
+  const camTargetRef = useRef<{ x: number; y: number } | null>(null);
+  const dragRef = useRef<{
+    active: boolean;
+    startX: number;
+    startY: number;
+    camX: number;
+    camY: number;
+    moved: boolean;
+  }>({
     active: false,
     startX: 0,
     startY: 0,
-    scrollL: 0,
-    scrollT: 0,
+    camX: 0,
+    camY: 0,
     moved: false,
   });
   const heroFacingRef = useRef<Map<string, { q: number; r: number; facing: 1 | -1 }>>(new Map());
   const heroMoveTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
-  const prevSelectedHeroRef = useRef<{ id: string | null; q: number; r: number }>({ id: null, q: -1, r: -1 });
+  const prevSelectedHeroRef = useRef<{ id: string | null; q: number; r: number }>({
+    id: null,
+    q: -1,
+    r: -1,
+  });
   const lastLogIdRef = useRef<string | null>(state.eventLog[0]?.id || null);
 
   const viewingPlayer = state.players.find((p) => p.id === viewingPlayerId) || state.players[0];
@@ -248,11 +279,33 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
     [state.heroes, state.selectedHeroId]
   );
 
-  const tileMap = useMemo(() => {
+  const ownedCastles = useMemo(
+    () => state.castles.filter((c) => c.ownerId === viewingPlayerId),
+    [state.castles, viewingPlayerId]
+  );
+
+  const ownedHeroes = useMemo(
+    () => state.heroes.filter((h) => h.ownerId === viewingPlayerId),
+    [state.heroes, viewingPlayerId]
+  );
+
+  // Fast O(1) dense terrain lookup for row-major maps (up to 600×600)
+  const denseMatch = state.tiles.length === state.width * state.height;
+  const tileFallbackMap = useMemo(() => {
+    if (denseMatch) return null;
     const m = new Map<string, TerrainType>();
     for (const t of state.tiles) m.set(hexKey(t.q, t.r), t.terrain);
     return m;
-  }, [state.tiles]);
+  }, [state.tiles, denseMatch]);
+
+  const getTerrainAt = useCallback(
+    (q: number, r: number): TerrainType | undefined => {
+      if (q < 0 || q >= state.width || r < 0 || r >= state.height) return undefined;
+      if (denseMatch) return state.tiles[r * state.width + q]?.terrain;
+      return tileFallbackMap?.get(hexKey(q, r));
+    },
+    [state.tiles, state.width, state.height, denseMatch, tileFallbackMap]
+  );
 
   const castleByHex = useMemo(() => {
     const m = new Map<string, Castle>();
@@ -274,12 +327,125 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
     return m;
   }, [state.objects]);
 
-  const svgWidth = Math.ceil(HEX_SIZE * Math.sqrt(3) * (state.width + 0.7) + 96);
-  const svgHeight = Math.ceil(HEX_SIZE * 1.5 * state.height + 124);
-  const viewMinX = -54;
-  const viewMinY = -74;
+  // World coordinate bounds
+  const worldMinX = -54;
+  const worldMinY = -74;
+  const worldW = Math.ceil(HEX_SIZE * SQRT3 * (state.width + 0.7) + 96);
+  const worldH = Math.ceil(HEX_SIZE * 1.5 * state.height + 124);
 
-  // Track hero facing direction, stride animation state, and hoof dust trail whenever any hero walks
+  const viewW = viewportSize.w / zoom;
+  const viewH = viewportSize.h / zoom;
+
+  const clampCamera = useCallback(
+    (rawX: number, rawY: number, z = zoom) => {
+      const vw = viewportSize.w / z;
+      const vh = viewportSize.h / z;
+      const maxX = worldMinX + worldW - vw;
+      const maxY = worldMinY + worldH - vh;
+      const x = vw >= worldW ? worldMinX - (vw - worldW) / 2 : Math.max(worldMinX, Math.min(maxX, rawX));
+      const y = vh >= worldH ? worldMinY - (vh - worldH) / 2 : Math.max(worldMinY, Math.min(maxY, rawY));
+      return { x, y };
+    },
+    [viewportSize.w, viewportSize.h, zoom, worldMinX, worldMinY, worldW, worldH]
+  );
+
+  const emitViewportFrom = useCallback(
+    (cx: number, cy: number, z = zoom) => {
+      if (!onViewportChange) return;
+      const vw = viewportSize.w / z;
+      const vh = viewportSize.h / z;
+      onViewportChange({
+        xPct: Math.max(0, Math.min(1, (cx - worldMinX) / Math.max(1, worldW))),
+        yPct: Math.max(0, Math.min(1, (cy - worldMinY) / Math.max(1, worldH))),
+        wPct: Math.max(0.03, Math.min(1, vw / Math.max(1, worldW))),
+        hPct: Math.max(0.03, Math.min(1, vh / Math.max(1, worldH))),
+      });
+    },
+    [onViewportChange, viewportSize.w, viewportSize.h, zoom, worldMinX, worldMinY, worldW, worldH]
+  );
+
+  const applyCameraImmediate = useCallback(
+    (rawX: number, rawY: number, z = zoom) => {
+      if (camRafRef.current !== null) {
+        cancelAnimationFrame(camRafRef.current);
+        camRafRef.current = null;
+      }
+      camTargetRef.current = null;
+      const clamped = clampCamera(rawX, rawY, z);
+      camRef.current = clamped;
+      setCam(clamped);
+      emitViewportFrom(clamped.x, clamped.y, z);
+    },
+    [clampCamera, emitViewportFrom, zoom]
+  );
+
+  const startSmoothCameraGlide = useCallback(
+    (rawTargetX: number, rawTargetY: number) => {
+      const target = clampCamera(rawTargetX, rawTargetY);
+      camTargetRef.current = target;
+      if (camRafRef.current !== null) return;
+
+      const tick = () => {
+        const tgt = camTargetRef.current;
+        if (!tgt) {
+          camRafRef.current = null;
+          return;
+        }
+        const curr = camRef.current;
+        const dx = tgt.x - curr.x;
+        const dy = tgt.y - curr.y;
+        if (Math.abs(dx) < 0.7 && Math.abs(dy) < 0.7) {
+          camRef.current = tgt;
+          setCam(tgt);
+          emitViewportFrom(tgt.x, tgt.y);
+          camRafRef.current = null;
+          camTargetRef.current = null;
+          return;
+        }
+        const next = { x: curr.x + dx * 0.22, y: curr.y + dy * 0.22 };
+        camRef.current = next;
+        setCam(next);
+        emitViewportFrom(next.x, next.y);
+        camRafRef.current = requestAnimationFrame(tick);
+      };
+      camRafRef.current = requestAnimationFrame(tick);
+    },
+    [clampCamera, emitViewportFrom]
+  );
+
+  const panToHexCoord = useCallback(
+    (q: number, r: number, behavior: 'auto' | 'smooth' = 'smooth', z = zoom) => {
+      const { x, y } = hexToPixel(q, r, HEX_SIZE);
+      const vw = viewportSize.w / z;
+      const vh = viewportSize.h / z;
+      const targetX = x - vw / 2;
+      const targetY = y - vh / 2;
+      if (behavior === 'auto') {
+        applyCameraImmediate(targetX, targetY, z);
+      } else {
+        startSmoothCameraGlide(targetX, targetY);
+      }
+    },
+    [viewportSize.w, viewportSize.h, zoom, applyCameraImmediate, startSmoothCameraGlide]
+  );
+
+  // Measure visible stage container via ResizeObserver
+  useEffect(() => {
+    const el = stageRef.current;
+    if (!el) return;
+    const update = () => {
+      const rect = el.getBoundingClientRect();
+      if (rect.width > 10 && rect.height > 10) {
+        setViewportSize({ w: rect.width, h: rect.height });
+      }
+    };
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  // Track hero facing direction, stride animation state, and hoof dust trail
   useEffect(() => {
     const newDust: DustParticle[] = [];
     const steppedHeroIds: string[] = [];
@@ -287,17 +453,30 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
     for (const h of state.heroes) {
       const prev = heroFacingRef.current.get(h.id);
       if (!prev) {
-        heroFacingRef.current.set(h.id, { q: h.q, r: h.r, facing: h.faction === 'necropolis' ? -1 : 1 });
+        heroFacingRef.current.set(h.id, {
+          q: h.q,
+          r: h.r,
+          facing: h.faction === 'necropolis' ? -1 : 1,
+        });
       } else if (h.q !== prev.q || h.r !== prev.r) {
         const nextFacing: 1 | -1 = h.q < prev.q ? -1 : h.q > prev.q ? 1 : prev.facing;
         const oldPos = hexToPixel(prev.q, prev.r, HEX_SIZE);
         heroFacingRef.current.set(h.id, { q: h.q, r: h.r, facing: nextFacing });
         steppedHeroIds.push(h.id);
-        // Spawn a couple of subtle hoof dust puffs behind the horse
         const stamp = `${h.id}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
         newDust.push(
-          { id: `${stamp}_a`, x: oldPos.x + (nextFacing === -1 ? 8 : -8), y: oldPos.y + 13, dx: nextFacing === -1 ? 14 : -14 },
-          { id: `${stamp}_b`, x: oldPos.x + (nextFacing === -1 ? 2 : -2), y: oldPos.y + 16, dx: nextFacing === -1 ? 9 : -9 }
+          {
+            id: `${stamp}_a`,
+            x: oldPos.x + (nextFacing === -1 ? 8 : -8),
+            y: oldPos.y + 13,
+            dx: nextFacing === -1 ? 14 : -14,
+          },
+          {
+            id: `${stamp}_b`,
+            x: oldPos.x + (nextFacing === -1 ? 2 : -2),
+            y: oldPos.y + 16,
+            dx: nextFacing === -1 ? 9 : -9,
+          }
         );
       }
     }
@@ -340,7 +519,7 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
     };
   }, []);
 
-  // Trigger floating pickup/event popup over the active hero when new events happen
+  // Floating pickup/event popup over active hero
   useEffect(() => {
     const latest = state.eventLog[0];
     if (!latest || latest.id === lastLogIdRef.current) return;
@@ -351,8 +530,7 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
       latest.text
     );
     if (!isImportant) return;
-    const shortText =
-      latest.text.length > 38 ? `${latest.text.slice(0, 36)}…` : latest.text;
+    const shortText = latest.text.length > 38 ? `${latest.text.slice(0, 36)}…` : latest.text;
     const color = /conquistou|bandeira/i.test(latest.text)
       ? '#7DD3FC'
       : /XP|Fonte|Arena/i.test(latest.text)
@@ -369,77 +547,7 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
     return () => clearTimeout(t);
   }, [state.eventLog, selectedHero, state.heroes, viewingPlayerId]);
 
-  const emitViewport = () => {
-    const el = scrollRef.current;
-    if (!el || !onViewportChange) return;
-    const sw = Math.max(1, el.scrollWidth);
-    const sh = Math.max(1, el.scrollHeight);
-    onViewportChange({
-      xPct: Math.max(0, Math.min(1, el.scrollLeft / sw)),
-      yPct: Math.max(0, Math.min(1, el.scrollTop / sh)),
-      wPct: Math.max(0.08, Math.min(1, el.clientWidth / sw)),
-      hPct: Math.max(0.08, Math.min(1, el.clientHeight / sh)),
-    });
-  };
-
-  const startSmoothCameraGlide = (targetLeft: number, targetTop: number) => {
-    const el = scrollRef.current;
-    if (!el) return;
-    const maxL = Math.max(0, el.scrollWidth - el.clientWidth);
-    const maxT = Math.max(0, el.scrollHeight - el.clientHeight);
-    camTargetRef.current = {
-      left: Math.max(0, Math.min(maxL, targetLeft)),
-      top: Math.max(0, Math.min(maxT, targetTop)),
-    };
-    if (camRafRef.current !== null) return;
-
-    const tick = () => {
-      const scroller = scrollRef.current;
-      const target = camTargetRef.current;
-      if (!scroller || !target) {
-        camRafRef.current = null;
-        return;
-      }
-      const dx = target.left - scroller.scrollLeft;
-      const dy = target.top - scroller.scrollTop;
-      if (Math.abs(dx) < 0.8 && Math.abs(dy) < 0.8) {
-        scroller.scrollLeft = target.left;
-        scroller.scrollTop = target.top;
-        emitViewport();
-        camRafRef.current = null;
-        camTargetRef.current = null;
-        return;
-      }
-      scroller.scrollLeft += dx * 0.22;
-      scroller.scrollTop += dy * 0.22;
-      emitViewport();
-      camRafRef.current = requestAnimationFrame(tick);
-    };
-    camRafRef.current = requestAnimationFrame(tick);
-  };
-
-  const scrollToHexCoord = (q: number, r: number, behavior: ScrollBehavior = 'smooth') => {
-    const el = scrollRef.current;
-    if (!el) return;
-    const { x, y } = hexToPixel(q, r, HEX_SIZE);
-    const normX = (x - viewMinX) / svgWidth;
-    const normY = (y - viewMinY) / svgHeight;
-    const targetLeft = Math.max(0, normX * el.scrollWidth - el.clientWidth / 2);
-    const targetTop = Math.max(0, normY * el.scrollHeight - el.clientHeight / 2);
-    if (behavior === 'auto') {
-      if (camRafRef.current !== null) {
-        cancelAnimationFrame(camRafRef.current);
-        camRafRef.current = null;
-      }
-      camTargetRef.current = null;
-      el.scrollTo({ left: targetLeft, top: targetTop, behavior: 'auto' });
-      emitViewport();
-    } else {
-      startSmoothCameraGlide(targetLeft, targetTop);
-    }
-  };
-
-  // Auto-center camera on the active hero once when a map/match opens at 2x zoom
+  // Auto-center camera on the active hero once when a map/match opens
   useEffect(() => {
     const mapSignature = `${state.mapName}_${state.width}x${state.height}_${viewingPlayerId}`;
     if (hasAutoCenteredRef.current === mapSignature) return;
@@ -454,21 +562,23 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
       q: anchor.q,
       r: anchor.r,
     };
-    const raf = requestAnimationFrame(() => {
-      scrollToHexCoord(anchor.q, anchor.r, 'auto');
-    });
-    return () => cancelAnimationFrame(raf);
-  }, [state.mapName, state.width, state.height, state.selectedHeroId, state.heroes, state.castles, viewingPlayerId]);
+    panToHexCoord(anchor.q, anchor.r, 'auto');
+  }, [
+    state.mapName,
+    state.width,
+    state.height,
+    state.selectedHeroId,
+    state.heroes,
+    state.castles,
+    viewingPlayerId,
+    panToHexCoord,
+  ]);
 
-  // Continuously keep the active hero smoothly centered as they walk or when switched
+  // Smoothly keep active hero centered as they walk
   useEffect(() => {
     if (!followHero || !selectedHero) return;
     const prev = prevSelectedHeroRef.current;
-    if (
-      prev.id === selectedHero.id &&
-      prev.q === selectedHero.q &&
-      prev.r === selectedHero.r
-    ) {
+    if (prev.id === selectedHero.id && prev.q === selectedHero.q && prev.r === selectedHero.r) {
       return;
     }
     prevSelectedHeroRef.current = {
@@ -476,28 +586,19 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
       q: selectedHero.q,
       r: selectedHero.r,
     };
-    const raf = requestAnimationFrame(() => {
-      scrollToHexCoord(selectedHero.q, selectedHero.r, 'smooth');
-    });
-    return () => cancelAnimationFrame(raf);
-  }, [followHero, selectedHero, zoom, svgWidth, svgHeight]);
+    panToHexCoord(selectedHero.q, selectedHero.r, 'smooth');
+  }, [followHero, selectedHero, panToHexCoord]);
 
+  // Re-emit viewport on resize/zoom
   useEffect(() => {
-    const raf = requestAnimationFrame(() => {
-      if (followHero && selectedHero) {
-        scrollToHexCoord(selectedHero.q, selectedHero.r, 'auto');
-      } else {
-        emitViewport();
-      }
-    });
-    return () => cancelAnimationFrame(raf);
-  }, [zoom, state.width, state.height]);
+    emitViewportFrom(camRef.current.x, camRef.current.y, zoom);
+  }, [viewportSize.w, viewportSize.h, zoom, emitViewportFrom]);
 
-  // Smoothly center camera when Minimap or Focus Hero triggers focusHex
+  // Focus hex requested by Minimap or App
   useEffect(() => {
     if (!focusHex) return;
-    scrollToHexCoord(focusHex.q, focusHex.r, 'smooth');
-  }, [focusHex, svgWidth, svgHeight]);
+    panToHexCoord(focusHex.q, focusHex.r, focusHex.instant ? 'auto' : 'smooth');
+  }, [focusHex, panToHexCoord]);
 
   // Close right-click inspect when clicking elsewhere or pressing Escape
   useEffect(() => {
@@ -554,6 +655,68 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
     for (const p of state.players) m.set(p.id, p.color);
     return m;
   }, [state.players]);
+
+  // VIEWPORT CULLING: compute visible (qMin..qMax, rMin..rMax) + 3-hex padding margin
+  const visibleBounds = useMemo(() => {
+    const rowH = HEX_SIZE * 1.5;
+    const colW = HEX_SIZE * SQRT3;
+    const pad = 3;
+    const rMin = Math.max(0, Math.floor(cam.y / rowH) - pad);
+    const rMax = Math.min(state.height - 1, Math.ceil((cam.y + viewH) / rowH) + pad);
+    const qMin = Math.max(0, Math.floor(cam.x / colW) - pad);
+    const qMax = Math.min(state.width - 1, Math.ceil((cam.x + viewW) / colW) + pad);
+    return { qMin, qMax, rMin, rMax };
+  }, [cam.x, cam.y, viewW, viewH, state.width, state.height]);
+
+  const visibleTiles = useMemo(() => {
+    const arr: { q: number; r: number; terrain: TerrainType; x: number; y: number; k: string }[] = [];
+    for (let r = visibleBounds.rMin; r <= visibleBounds.rMax; r++) {
+      for (let q = visibleBounds.qMin; q <= visibleBounds.qMax; q++) {
+        const terrain = getTerrainAt(q, r);
+        if (!terrain) continue;
+        const { x, y } = hexToPixel(q, r, HEX_SIZE);
+        arr.push({ q, r, terrain, x, y, k: `${q},${r}` });
+      }
+    }
+    return arr;
+  }, [visibleBounds, getTerrainAt]);
+
+  const visibleCastles = useMemo(
+    () =>
+      state.castles.filter(
+        (c) =>
+          c.q >= visibleBounds.qMin &&
+          c.q <= visibleBounds.qMax &&
+          c.r >= visibleBounds.rMin &&
+          c.r <= visibleBounds.rMax
+      ),
+    [state.castles, visibleBounds]
+  );
+
+  const visibleObjects = useMemo(
+    () =>
+      state.objects.filter(
+        (o) =>
+          !o.collected &&
+          o.q >= visibleBounds.qMin &&
+          o.q <= visibleBounds.qMax &&
+          o.r >= visibleBounds.rMin &&
+          o.r <= visibleBounds.rMax
+      ),
+    [state.objects, visibleBounds]
+  );
+
+  const visibleHeroes = useMemo(
+    () =>
+      state.heroes.filter(
+        (h) =>
+          h.q >= visibleBounds.qMin &&
+          h.q <= visibleBounds.qMax &&
+          h.r >= visibleBounds.rMin &&
+          h.r <= visibleBounds.rMax
+      ),
+    [state.heroes, visibleBounds]
+  );
 
   const handleHexClick = (q: number, r: number) => {
     if (dragRef.current.moved) {
@@ -616,7 +779,7 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
       };
     }
 
-    const terrain = tileMap.get(k) || 'grass';
+    const terrain = getTerrainAt(q, r) || 'grass';
     const castle = castleByHex.get(k);
     const hero = heroByHex.get(k);
     const obj = objectByHex.get(k);
@@ -874,38 +1037,60 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
 
   const mineColor = (type: MapObject['type']) => {
     switch (type) {
-      case 'mine_gold': return '#FACC15';
-      case 'mine_wood': return '#926239';
-      case 'mine_ore': return '#CBD5E1';
-      case 'mine_mercury': return '#94A3B8';
-      case 'mine_sulfur': return '#EAB308';
-      case 'mine_crystal': return '#F43F5E';
-      case 'mine_gems': return '#38BDF8';
-      default: return '#D4AF37';
+      case 'mine_gold':
+        return '#FACC15';
+      case 'mine_wood':
+        return '#926239';
+      case 'mine_ore':
+        return '#CBD5E1';
+      case 'mine_mercury':
+        return '#94A3B8';
+      case 'mine_sulfur':
+        return '#EAB308';
+      case 'mine_crystal':
+        return '#F43F5E';
+      case 'mine_gems':
+        return '#38BDF8';
+      default:
+        return '#D4AF37';
     }
   };
 
   const applyZoom = (nextZoom: number) => {
     const clamped = Math.max(0.75, Math.min(3.5, Number(nextZoom.toFixed(2))));
-    const el = scrollRef.current;
-    const prevCenterNormX = el ? (el.scrollLeft + el.clientWidth / 2) / Math.max(1, el.scrollWidth) : 0.5;
-    const prevCenterNormY = el ? (el.scrollTop + el.clientHeight / 2) / Math.max(1, el.scrollHeight) : 0.5;
+    const prevVW = viewportSize.w / zoom;
+    const prevVH = viewportSize.h / zoom;
+    const centerX = camRef.current.x + prevVW / 2;
+    const centerY = camRef.current.y + prevVH / 2;
+    const nextVW = viewportSize.w / clamped;
+    const nextVH = viewportSize.h / clamped;
     setZoom(clamped);
-    requestAnimationFrame(() => {
-      const target = scrollRef.current;
-      if (!target) return;
-      target.scrollTo({
-        left: Math.max(0, prevCenterNormX * target.scrollWidth - target.clientWidth / 2),
-        top: Math.max(0, prevCenterNormY * target.scrollHeight - target.clientHeight / 2),
-        behavior: 'auto',
-      });
-      emitViewport();
-    });
+    applyCameraImmediate(centerX - nextVW / 2, centerY - nextVH / 2, clamped);
   };
 
-  const centerOnSelectedHero = () => {
-    if (!selectedHero) return;
-    scrollToHexCoord(selectedHero.q, selectedHero.r, 'smooth');
+  const jumpToCastle = () => {
+    if (ownedCastles.length === 0) return;
+    const idx = castleCycleRef.current % ownedCastles.length;
+    castleCycleRef.current = (idx + 1) % ownedCastles.length;
+    const target = ownedCastles[idx];
+    panToHexCoord(target.q, target.r, 'auto');
+  };
+
+  const jumpToKnight = () => {
+    if (ownedHeroes.length === 0) return;
+    const curIdx = ownedHeroes.findIndex((h) => h.id === selectedHero?.id);
+    const nextIdx =
+      ownedHeroes.length === 1
+        ? 0
+        : curIdx >= 0
+        ? (curIdx + 1) % ownedHeroes.length
+        : heroCycleRef.current % ownedHeroes.length;
+    heroCycleRef.current = nextIdx;
+    const target = ownedHeroes[nextIdx];
+    if (target.id !== selectedHero?.id && canControlActiveTurn) {
+      onSelectHero(target.id);
+    }
+    panToHexCoord(target.q, target.r, 'auto');
   };
 
   const handleWheel = (e: React.WheelEvent) => {
@@ -916,7 +1101,7 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
   };
 
   const handlePointerDown = (e: React.MouseEvent) => {
-    if (e.button !== 0 || !scrollRef.current) return;
+    if (e.button !== 0) return;
     if (camRafRef.current !== null) {
       cancelAnimationFrame(camRafRef.current);
       camRafRef.current = null;
@@ -926,21 +1111,22 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
       active: true,
       startX: e.clientX,
       startY: e.clientY,
-      scrollL: scrollRef.current.scrollLeft,
-      scrollT: scrollRef.current.scrollTop,
+      camX: camRef.current.x,
+      camY: camRef.current.y,
       moved: false,
     };
   };
 
   const handlePointerMove = (e: React.MouseEvent) => {
-    if (!dragRef.current.active || !scrollRef.current) return;
+    if (!dragRef.current.active) return;
     const dx = e.clientX - dragRef.current.startX;
     const dy = e.clientY - dragRef.current.startY;
-    if (Math.abs(dx) > 6 || Math.abs(dy) > 6) {
+    if (Math.abs(dx) > 5 || Math.abs(dy) > 5) {
       dragRef.current.moved = true;
-      scrollRef.current.scrollLeft = dragRef.current.scrollL - dx;
-      scrollRef.current.scrollTop = dragRef.current.scrollT - dy;
-      emitViewport();
+      const clamped = clampCamera(dragRef.current.camX - dx / zoom, dragRef.current.camY - dy / zoom);
+      camRef.current = clamped;
+      setCam(clamped);
+      emitViewportFrom(clamped.x, clamped.y);
     }
   };
 
@@ -969,45 +1155,59 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
       onContextMenu={(e) => e.preventDefault()}
       className="relative flex flex-col h-full bg-[#0E180B] overflow-hidden select-none"
     >
-      {/* Classic Top Location & Hover Status Strip */}
+      {/* Classic Top Location & Controls Strip */}
       <div className="flex items-center justify-between px-3 py-1 bg-[#1B120B] border-b border-[#6E5225] text-[11px] gap-2 shrink-0">
         <div className="flex items-center gap-2 text-[#E5D3AD] truncate">
           <span className="font-display font-semibold text-[#F2CE66] shrink-0">
             {state.mapName}
           </span>
-          <span className="text-[#6E5225]">·</span>
+          <span className="text-[#6E5225] shrink-0">·</span>
+          <span className="font-mono-nums text-[10px] text-[#B8A17A] shrink-0">
+            {state.width}×{state.height}
+          </span>
+          <span className="text-[#6E5225] shrink-0">·</span>
           <span className="text-[#D4BE92] truncate">
             {hoveredInfo
               ? `${hoveredInfo.title} — ${hoveredInfo.detail}`
               : 'Clique para cavalgar · Botão direito inspeciona · Arraste para mover câmera'}
           </span>
         </div>
+
         <div className="flex items-center gap-1 shrink-0">
+          <button
+            type="button"
+            disabled={ownedCastles.length === 0}
+            onClick={jumpToCastle}
+            className="homm-btn px-2 py-0.5 text-[10.5px] flex items-center gap-1 whitespace-nowrap cursor-pointer disabled:opacity-45"
+            title="Posicionar câmera imediatamente no seu Castelo"
+          >
+            <CastleIcon className="w-3 h-3 text-[#F4CE52]" />
+            Castelo
+          </button>
+          <button
+            type="button"
+            disabled={ownedHeroes.length === 0}
+            onClick={jumpToKnight}
+            className="homm-btn px-2 py-0.5 text-[10.5px] flex items-center gap-1 whitespace-nowrap cursor-pointer disabled:opacity-45"
+            title="Posicionar câmera imediatamente no seu Cavaleiro"
+          >
+            <Shield className="w-3 h-3 text-[#7DD3FC]" />
+            Cavaleiro
+          </button>
           {selectedHero && (
-            <>
-              <button
-                type="button"
-                onClick={() => setFollowHero((v) => !v)}
-                className={`px-2 py-0.5 text-[10.5px] flex items-center gap-1 whitespace-nowrap cursor-pointer border ${
-                  followHero
-                    ? 'bg-[#5A421E] border-[#E5C25C] text-[#FFF3CD]'
-                    : 'homm-btn text-[#CBB58A]'
-                }`}
-                title="Manter câmera centralizada no herói enquanto caminha"
-              >
-                {followHero ? <Lock className="w-3 h-3 text-[#F4CE52]" /> : <Unlock className="w-3 h-3" />}
-                Seguir
-              </button>
-              <button
-                type="button"
-                onClick={centerOnSelectedHero}
-                className="homm-btn px-2 py-0.5 text-[11px] flex items-center gap-1 whitespace-nowrap cursor-pointer"
-                title="Centralizar câmera no herói selecionado"
-              >
-                <Crosshair className="w-3 h-3 text-[#F4CE52]" />
-                Herói
-              </button>
-            </>
+            <button
+              type="button"
+              onClick={() => setFollowHero((v) => !v)}
+              className={`px-2 py-0.5 text-[10.5px] flex items-center gap-1 whitespace-nowrap cursor-pointer border ${
+                followHero
+                  ? 'bg-[#5A421E] border-[#E5C25C] text-[#FFF3CD]'
+                  : 'homm-btn text-[#CBB58A]'
+              }`}
+              title="Manter câmera centralizada no herói enquanto caminha"
+            >
+              {followHero ? <Lock className="w-3 h-3 text-[#F4CE52]" /> : <Unlock className="w-3 h-3" />}
+              Seguir
+            </button>
           )}
           <div className="flex items-center gap-0.5 bg-[#120C07] border border-[#5A421E] p-0.5">
             {[1, 2, 3].map((preset) => (
@@ -1048,26 +1248,24 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
         </div>
       </div>
 
-      {/* Main Painted Hex Canvas */}
+      {/* Viewport-Culled Full-Screen SVG Camera (supports 600×600 smoothly at 60fps!) */}
       <div
-        ref={scrollRef}
-        onScroll={emitViewport}
+        ref={stageRef}
         onWheel={handleWheel}
         onMouseDown={handlePointerDown}
         onMouseMove={handlePointerMove}
         onMouseUp={endDrag}
         onMouseLeave={endDrag}
-        className="flex-1 overflow-auto bg-[radial-gradient(circle_at_center,_#1E3518_0%,_#091008_100%)] flex p-2 cursor-grab active:cursor-grabbing"
+        className="flex-1 min-h-0 relative overflow-hidden bg-[#091522] cursor-grab active:cursor-grabbing"
       >
         <svg
-          width={zoom === 1 ? '100%' : Math.round(svgWidth * zoom)}
-          height={zoom === 1 ? '100%' : Math.round(svgHeight * zoom)}
-          viewBox={`${viewMinX} ${viewMinY} ${svgWidth} ${svgHeight}`}
-          preserveAspectRatio="xMidYMid meet"
-          className={`m-auto shrink-0 ${zoom === 1 ? 'max-h-full' : ''}`}
+          width="100%"
+          height="100%"
+          viewBox={`${cam.x} ${cam.y} ${viewW} ${viewH}`}
+          preserveAspectRatio="xMidYMid slice"
+          className="block w-full h-full"
         >
           <defs>
-            {/* Seamless Hand-Painted HoMM3 Terrain Textures (tight tiling for sharp 2x-3x zoom) */}
             <pattern id="texGrass" patternUnits="userSpaceOnUse" width="168" height="168">
               <image
                 href="/src/assets/images/homm_tex_grass_1797862649242.jpg"
@@ -1100,11 +1298,6 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
                 preserveAspectRatio="xMidYMid slice"
               />
             </pattern>
-            <radialGradient id="roadDirt" cx="50%" cy="50%" r="50%">
-              <stop offset="0%" stopColor="#D7B780" />
-              <stop offset="70%" stopColor="#B89055" />
-              <stop offset="100%" stopColor="#8E6A3B" stopOpacity="0" />
-            </radialGradient>
             <radialGradient id="forestShade" cx="50%" cy="50%" r="50%">
               <stop offset="0%" stopColor="#0E2811" stopOpacity="0.62" />
               <stop offset="100%" stopColor="#0E2811" stopOpacity="0" />
@@ -1122,24 +1315,23 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
             </filter>
           </defs>
 
-          {/* 0. Full-Bleed Painted Ocean Canvas */}
+          {/* 0. Ocean Fill Covering Visible Viewport */}
           <rect
-            x={viewMinX - 16}
-            y={viewMinY - 16}
-            width={svgWidth + 32}
-            height={svgHeight + 32}
+            x={cam.x - 16}
+            y={cam.y - 16}
+            width={viewW + 32}
+            height={viewH + 32}
             fill="url(#texWater)"
           />
 
-          {/* 1A. Organic Shoreline Foam & Sandy Beaches around Land */}
+          {/* 1A. Organic Shoreline Foam & Sandy Beaches */}
           <g pointerEvents="none">
-            {state.tiles.map((tile) => {
+            {visibleTiles.map((tile) => {
               if (tile.terrain === 'water') return null;
-              const { x, y } = hexToPixel(tile.q, tile.r, HEX_SIZE);
               return (
-                <g key={`shore_${tile.q}_${tile.r}`}>
-                  <circle cx={x} cy={y} r={HEX_SIZE * 1.18} fill="#67B7D1" opacity="0.34" />
-                  <circle cx={x} cy={y} r={HEX_SIZE * 1.07} fill="#D9BE82" opacity="0.85" />
+                <g key={`shore_${tile.k}`}>
+                  <circle cx={tile.x} cy={tile.y} r={HEX_SIZE * 1.18} fill="#67B7D1" opacity="0.34" />
+                  <circle cx={tile.x} cy={tile.y} r={HEX_SIZE * 1.07} fill="#D9BE82" opacity="0.85" />
                 </g>
               );
             })}
@@ -1147,14 +1339,13 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
 
           {/* 1B. Seamless Overlapping Painted Grass Continent */}
           <g pointerEvents="none">
-            {state.tiles.map((tile) => {
+            {visibleTiles.map((tile) => {
               if (tile.terrain === 'water') return null;
-              const { x, y } = hexToPixel(tile.q, tile.r, HEX_SIZE);
               return (
                 <circle
-                  key={`land_${tile.q}_${tile.r}`}
-                  cx={x}
-                  cy={y}
+                  key={`land_${tile.k}`}
+                  cx={tile.x}
+                  cy={tile.y}
                   r={HEX_SIZE * 0.99}
                   fill="url(#texGrass)"
                 />
@@ -1162,16 +1353,15 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
             })}
           </g>
 
-          {/* 1C. Seamless Biome Overlays (Sand Deserts & Mossy Swamps) */}
+          {/* 1C. Seamless Biome Overlays (Sand & Swamp) */}
           <g pointerEvents="none">
-            {state.tiles.map((tile) => {
+            {visibleTiles.map((tile) => {
               if (tile.terrain !== 'sand' && tile.terrain !== 'swamp') return null;
-              const { x, y } = hexToPixel(tile.q, tile.r, HEX_SIZE);
               return (
                 <circle
-                  key={`bio_${tile.q}_${tile.r}`}
-                  cx={x}
-                  cy={y}
+                  key={`bio_${tile.k}`}
+                  cx={tile.x}
+                  cy={tile.y}
                   r={HEX_SIZE * 1.05}
                   fill={TERRAIN_FILLS[tile.terrain]}
                   opacity="0.96"
@@ -1180,16 +1370,15 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
             })}
           </g>
 
-          {/* 1D. Subtle Shadowed Ground under Forests & Mountains */}
+          {/* 1D. Ground Shadow under Forests & Mountains */}
           <g pointerEvents="none">
-            {state.tiles.map((tile) => {
+            {visibleTiles.map((tile) => {
               if (tile.terrain !== 'forest' && tile.terrain !== 'mountain') return null;
-              const { x, y } = hexToPixel(tile.q, tile.r, HEX_SIZE);
               return (
                 <circle
-                  key={`shade_${tile.q}_${tile.r}`}
-                  cx={x}
-                  cy={y + 4}
+                  key={`shade_${tile.k}`}
+                  cx={tile.x}
+                  cy={tile.y + 4}
                   r={HEX_SIZE * 1.06}
                   fill={tile.terrain === 'forest' ? 'url(#forestShade)' : 'rgba(58, 52, 46, 0.55)'}
                 />
@@ -1197,41 +1386,25 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
             })}
           </g>
 
-          {/* 1E. Continuous Winding Royal Roads (Connected Ribbons, Zero Hex Cuts) */}
+          {/* 1E. Continuous Winding Royal Roads */}
           <g pointerEvents="none" strokeLinecap="round" strokeLinejoin="round">
-            {state.tiles.map((tile) => {
+            {visibleTiles.map((tile) => {
               if (tile.terrain !== 'road') return null;
-              const { x, y } = hexToPixel(tile.q, tile.r, HEX_SIZE);
               const neighbors = getHexNeighbors(tile.q, tile.r, state.width, state.height);
               return (
-                <g key={`road_${tile.q}_${tile.r}`}>
-                  <circle cx={x} cy={y} r={19} fill="#8C6A3A" opacity="0.72" />
+                <g key={`road_${tile.k}`}>
+                  <circle cx={tile.x} cy={tile.y} r={19} fill="#8C6A3A" opacity="0.72" />
                   {neighbors.map((n) => {
-                    if (tileMap.get(hexKey(n.q, n.r)) !== 'road') return null;
+                    if (getTerrainAt(n.q, n.r) !== 'road') return null;
                     if (n.q < tile.q || (n.q === tile.q && n.r < tile.r)) return null;
                     const np = hexToPixel(n.q, n.r, HEX_SIZE);
                     return (
                       <g key={`seg_${n.q}_${n.r}`}>
+                        <line x1={tile.x} y1={tile.y} x2={np.x} y2={np.y} stroke="#76572D" strokeWidth="26" opacity="0.78" />
+                        <line x1={tile.x} y1={tile.y} x2={np.x} y2={np.y} stroke="#C8A569" strokeWidth="19" />
                         <line
-                          x1={x}
-                          y1={y}
-                          x2={np.x}
-                          y2={np.y}
-                          stroke="#76572D"
-                          strokeWidth="26"
-                          opacity="0.78"
-                        />
-                        <line
-                          x1={x}
-                          y1={y}
-                          x2={np.x}
-                          y2={np.y}
-                          stroke="#C8A569"
-                          strokeWidth="19"
-                        />
-                        <line
-                          x1={x}
-                          y1={y}
+                          x1={tile.x}
+                          y1={tile.y}
                           x2={np.x}
                           y2={np.y}
                           stroke="#E2C896"
@@ -1242,77 +1415,115 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
                       </g>
                     );
                   })}
-                  <circle cx={x} cy={y} r={11.5} fill="#C8A569" />
-                  <ellipse cx={x - 3} cy={y - 2} rx="4" ry="2.2" fill="#E6CFA1" opacity="0.75" />
-                  <ellipse cx={x + 4} cy={y + 3} rx="3.5" ry="2" fill="#D5B67E" opacity="0.7" />
+                  <circle cx={tile.x} cy={tile.y} r={11.5} fill="#C8A569" />
+                  <ellipse cx={tile.x - 3} cy={tile.y - 2} rx="4" ry="2.2" fill="#E6CFA1" opacity="0.75" />
+                  <ellipse cx={tile.x + 4} cy={tile.y + 3} rx="3.5" ry="2" fill="#D5B67E" opacity="0.7" />
                 </g>
               );
             })}
           </g>
 
-          {/* 1F. Depth-Sorted 2.5D Forests, Mountains, Reeds & Dunes */}
+          {/* 1F. Depth-Sorted Forests, Mountains & NEW 50%-Scale Micro Decorative Props */}
           <g pointerEvents="none">
-            {[...state.tiles]
-              .sort((a, b) => a.r - b.r || a.q - b.q)
-              .map((tile) => {
-                const k = hexKey(tile.q, tile.r);
-                if (!exploredSet.has(k)) return null;
-                const { x, y } = hexToPixel(tile.q, tile.r, HEX_SIZE);
-                const hash = (tile.q * 17 + tile.r * 31) % 11;
+            {visibleTiles.map((tile) => {
+              if (!exploredSet.has(tile.k)) return null;
+              const hVal = propHash(tile.q, tile.r);
 
-                if (tile.terrain === 'forest') {
-                  const jx = (hash % 5) - 2;
-                  const jy = (hash % 3) - 1;
-                  const w = 74 + (hash % 3) * 5;
-                  const h = 68 + (hash % 3) * 4;
-                  return (
-                    <g key={`prop_${k}`}>
-                      <ellipse cx={x + jx} cy={y + 15 + jy} rx="27" ry="8.5" fill="#061607" opacity="0.5" />
-                      <SvgSprite
-                        spriteKey="prop_forest"
-                        x={x - w / 2 + jx}
-                        y={y + 17 - h + jy}
-                        width={w}
-                        height={h}
-                        flipX={hash % 2 === 0}
-                      />
-                    </g>
-                  );
-                }
+              if (tile.terrain === 'forest') {
+                const jx = (hVal % 5) - 2;
+                const jy = (hVal % 3) - 1;
+                const w = 74 + (hVal % 3) * 5;
+                const h = 68 + (hVal % 3) * 4;
+                return (
+                  <g key={`prop_${tile.k}`}>
+                    <ellipse cx={tile.x + jx} cy={tile.y + 15 + jy} rx="27" ry="8.5" fill="#061607" opacity="0.5" />
+                    <SvgSprite
+                      spriteKey="prop_forest"
+                      x={tile.x - w / 2 + jx}
+                      y={tile.y + 17 - h + jy}
+                      width={w}
+                      height={h}
+                      flipX={hVal % 2 === 0}
+                    />
+                  </g>
+                );
+              }
 
-                if (tile.terrain === 'mountain') {
-                  const w = 86 + (hash % 2) * 8;
-                  const h = 74 + (hash % 2) * 6;
-                  return (
-                    <g key={`prop_${k}`}>
-                      <ellipse cx={x + 1} cy={y + 16} rx="33" ry="10.5" fill="#0A0908" opacity="0.48" />
-                      <SvgSprite
-                        spriteKey="prop_mountain"
-                        x={x - w / 2}
-                        y={y + 19 - h}
-                        width={w}
-                        height={h}
-                        flipX={hash % 2 === 0}
-                      />
-                    </g>
-                  );
-                }
+              if (tile.terrain === 'mountain') {
+                const w = 86 + (hVal % 2) * 8;
+                const h = 74 + (hVal % 2) * 6;
+                return (
+                  <g key={`prop_${tile.k}`}>
+                    <ellipse cx={tile.x + 1} cy={tile.y + 16} rx="33" ry="10.5" fill="#0A0908" opacity="0.48" />
+                    <SvgSprite
+                      spriteKey="prop_mountain"
+                      x={tile.x - w / 2}
+                      y={tile.y + 19 - h}
+                      width={w}
+                      height={h}
+                      flipX={hVal % 2 === 0}
+                    />
+                  </g>
+                );
+              }
 
-                return null;
-              })}
+              // 50%-scale decorative micro props scattered across passable open terrain (never blocking castles/heroes/objects/roads)
+              if (
+                (tile.terrain === 'grass' || tile.terrain === 'sand' || tile.terrain === 'swamp') &&
+                !castleByHex.has(tile.k) &&
+                !heroByHex.has(tile.k) &&
+                !objectByHex.has(tile.k) &&
+                hVal < 115
+              ) {
+                const microIdx =
+                  tile.terrain === 'sand'
+                    ? hVal % 2 === 0
+                      ? 0
+                      : 1 // boulders & ruins in desert
+                    : tile.terrain === 'swamp'
+                    ? hVal % 2 === 0
+                      ? 2
+                      : 3 // thickets & fallen logs in swamp
+                    : hVal % MICRO_PROPS.length;
+                const spriteKey = MICRO_PROPS[microIdx];
+                const size = 34 + (hVal % 9); // ~50% proportion of 72–86px terrain props!
+                const jx = ((hVal * 3) % 15) - 7;
+                const jy = ((hVal * 5) % 11) - 5;
+                return (
+                  <g key={`micro_${tile.k}`} opacity="0.96">
+                    <ellipse
+                      cx={tile.x + jx}
+                      cy={tile.y + 10 + jy}
+                      rx={size * 0.36}
+                      ry={size * 0.14}
+                      fill="#071207"
+                      opacity="0.38"
+                    />
+                    <SvgSprite
+                      spriteKey={spriteKey}
+                      x={tile.x - size / 2 + jx}
+                      y={tile.y + 12 - size + jy}
+                      width={size}
+                      height={size}
+                      flipX={hVal % 2 === 1}
+                    />
+                  </g>
+                );
+              }
+
+              return null;
+            })}
           </g>
 
-          {/* 1G. Soft Feathered Fog-of-War Shroud over Unexplored Territory */}
+          {/* 1G. Soft Feathered Fog-of-War Shroud */}
           <g pointerEvents="none">
-            {state.tiles.map((tile) => {
-              const k = hexKey(tile.q, tile.r);
-              if (exploredSet.has(k)) return null;
-              const { x, y } = hexToPixel(tile.q, tile.r, HEX_SIZE);
+            {visibleTiles.map((tile) => {
+              if (exploredSet.has(tile.k)) return null;
               return (
                 <circle
-                  key={`fog_${k}`}
-                  cx={x}
-                  cy={y}
+                  key={`fog_${tile.k}`}
+                  cx={tile.x}
+                  cy={tile.y}
                   r={HEX_SIZE * 1.28}
                   fill="url(#shroudMist)"
                 />
@@ -1320,22 +1531,20 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
             })}
           </g>
 
-          {/* 1H. Interactive Click / Hover Hex Layer (Optional Subtle HoMM3 Grid) */}
-          {state.tiles.map((tile) => {
-            const k = hexKey(tile.q, tile.r);
-            const { x, y } = hexToPixel(tile.q, tile.r, HEX_SIZE);
-            const explored = exploredSet.has(k);
+          {/* 1H. Interactive Click / Hover Hex Layer */}
+          {visibleTiles.map((tile) => {
+            const explored = exploredSet.has(tile.k);
             const isHovered = hoveredHex?.q === tile.q && hoveredHex?.r === tile.r;
 
             return (
               <polygon
-                key={`hit_${k}`}
-                points={hexPolygonPoints(x, y, HEX_SIZE - 0.35)}
+                key={`hit_${tile.k}`}
+                points={hexPolygonPoints(tile.x, tile.y, HEX_SIZE - 0.35)}
                 fill="transparent"
                 stroke={
                   isHovered && explored
                     ? '#F7D76B'
-                    : showGrid && explored
+                    : showGrid && explored && zoom >= 0.9
                     ? 'rgba(255, 244, 200, 0.19)'
                     : 'transparent'
                 }
@@ -1349,14 +1558,8 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
             );
           })}
 
-          {/* Subtle drifting ambient cloud shadows over the realm */}
-          <g pointerEvents="none" opacity="0.8">
-            <ellipse cx="120" cy="140" rx="140" ry="52" fill="#000" className="animate-cloud-drift" />
-            <ellipse cx="40" cy="390" rx="180" ry="64" fill="#000" className="animate-cloud-drift-slow" />
-          </g>
-
           {/* 2. Faction-Specific Castles */}
-          {state.castles.map((castle) => {
+          {visibleCastles.map((castle) => {
             const k = hexKey(castle.q, castle.r);
             if (!exploredSet.has(k)) return null;
             const { x, y } = hexToPixel(castle.q, castle.r, HEX_SIZE);
@@ -1403,9 +1606,8 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
             );
           })}
 
-          {/* 3. Rich Adventure Map Structures, Mines, Resource Piles & Guards */}
-          {state.objects.map((obj) => {
-            if (obj.collected) return null;
+          {/* 3. Adventure Map Structures, Mines, Resource Piles & Guards */}
+          {visibleObjects.map((obj) => {
             const k = hexKey(obj.q, obj.r);
             if (!exploredSet.has(k)) return null;
             const { x, y } = hexToPixel(obj.q, obj.r, HEX_SIZE);
@@ -1426,13 +1628,7 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
                 {obj.type.startsWith('mine_') && (
                   <g>
                     <ellipse cx={x} cy={y + 13} rx="23" ry="7" fill="#000" opacity="0.45" />
-                    <SvgSprite
-                      spriteKey="prop_mine"
-                      x={x - 31}
-                      y={y + 15 - 56}
-                      width={62}
-                      height={56}
-                    />
+                    <SvgSprite spriteKey="prop_mine" x={x - 31} y={y + 15 - 56} width={62} height={56} />
                     <circle cx={x} cy={y + 8} r="4.2" fill={mineColor(obj.type)} stroke="#1C1917" strokeWidth="1.4" />
                     <circle cx={x} cy={y + 8} r="2.2" fill={mineColor(obj.type)} stroke="#FFF8DC" strokeWidth="0.6" />
                     {ownerColor && (
@@ -1453,39 +1649,21 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
                 {obj.type === 'windmill' && (
                   <g>
                     <ellipse cx={x} cy={y + 13} rx="18" ry="6" fill="#000" opacity="0.44" />
-                    <SvgSprite
-                      spriteKey="prop_windmill"
-                      x={x - 31}
-                      y={y + 15 - 64}
-                      width={62}
-                      height={64}
-                    />
+                    <SvgSprite spriteKey="prop_windmill" x={x - 31} y={y + 15 - 64} width={62} height={64} />
                   </g>
                 )}
 
                 {obj.type === 'water_wheel' && (
                   <g>
                     <ellipse cx={x} cy={y + 14} rx="22" ry="7" fill="#0E3B56" opacity="0.58" />
-                    <SvgSprite
-                      spriteKey="prop_waterwheel"
-                      x={x - 32}
-                      y={y + 16 - 64}
-                      width={64}
-                      height={64}
-                    />
+                    <SvgSprite spriteKey="prop_waterwheel" x={x - 32} y={y + 16 - 64} width={64} height={64} />
                   </g>
                 )}
 
                 {obj.type === 'arena' && (
                   <g>
                     <ellipse cx={x} cy={y + 12} rx="27" ry="9" fill="#000" opacity="0.42" />
-                    <SvgSprite
-                      spriteKey="prop_arena"
-                      x={x - 34}
-                      y={y - 31}
-                      width={68}
-                      height={54}
-                    />
+                    <SvgSprite spriteKey="prop_arena" x={x - 34} y={y - 31} width={68} height={54} />
                     <text x={x} y={y + 22} textAnchor="middle" fontSize="7.5" fontWeight="700" fill="#FDE68A" stroke="#000" strokeWidth="2.2" paintOrder="stroke">
                       ARENA
                     </text>
@@ -1495,13 +1673,7 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
                 {obj.type === 'fountain_youth' && (
                   <g className="animate-gentle-float">
                     <ellipse cx={x} cy={y + 11} rx="20" ry="7" fill="#000" opacity="0.4" />
-                    <SvgSprite
-                      spriteKey="prop_fountain"
-                      x={x - 28}
-                      y={y - 29}
-                      width={56}
-                      height={48}
-                    />
+                    <SvgSprite spriteKey="prop_fountain" x={x - 28} y={y - 29} width={56} height={48} />
                   </g>
                 )}
 
@@ -1535,13 +1707,7 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
                 {obj.type === 'treasure_chest' && (
                   <g>
                     <ellipse cx={x} cy={y + 11} rx="16" ry="5" fill="#000" opacity="0.46" />
-                    <SvgSprite
-                      spriteKey="prop_chest"
-                      x={x - 24}
-                      y={y + 13 - 42}
-                      width={48}
-                      height={42}
-                    />
+                    <SvgSprite spriteKey="prop_chest" x={x - 24} y={y + 13 - 42} width={48} height={42} />
                   </g>
                 )}
 
@@ -1549,26 +1715,14 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
                   <g>
                     <ellipse cx={x} cy={y + 10} rx="20" ry="7" fill="#F97316" opacity="0.22" />
                     <ellipse cx={x} cy={y + 10} rx="16" ry="5.5" fill="#000" opacity="0.38" />
-                    <SvgSprite
-                      spriteKey="prop_campfire"
-                      x={x - 25}
-                      y={y + 13 - 44}
-                      width={50}
-                      height={44}
-                    />
+                    <SvgSprite spriteKey="prop_campfire" x={x - 25} y={y + 13 - 44} width={50} height={44} />
                   </g>
                 )}
 
                 {obj.type === 'learning_stone' && (
                   <g>
                     <ellipse cx={x} cy={y + 13} rx="15" ry="5.5" fill="#000" opacity="0.46" />
-                    <SvgSprite
-                      spriteKey="prop_learning_stone"
-                      x={x - 25}
-                      y={y + 15 - 56}
-                      width={50}
-                      height={56}
-                    />
+                    <SvgSprite spriteKey="prop_learning_stone" x={x - 25} y={y + 15 - 56} width={50} height={56} />
                   </g>
                 )}
 
@@ -1605,7 +1759,7 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
             );
           })}
 
-          {/* 4. Classic HoMM3 Pathfinding Dots, Day Counter & Battle Swords Signifier */}
+          {/* 4. Pathfinding Dots, Day Counter & Battle Swords */}
           {activePathToDraw?.map((step, i) => {
             const { x, y } = hexToPixel(step.q, step.r, HEX_SIZE);
             const isEnd = i === activePathToDraw.length - 1;
@@ -1649,7 +1803,7 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
             );
           })}
 
-          {/* 4B. Hoof Dust Trail kicked up by galloping heroes */}
+          {/* 4B. Hoof Dust Trail */}
           <g pointerEvents="none">
             {dustParticles.map((p) => (
               <circle
@@ -1665,14 +1819,15 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
           </g>
 
           {/* 5. Smoothly Sliding Mounted Heroes with Realistic Galloping Motion */}
-          {state.heroes.map((hero) => {
+          {visibleHeroes.map((hero) => {
             const k = hexKey(hero.q, hero.r);
             if (!exploredSet.has(k) && hero.ownerId !== viewingPlayerId) return null;
             const { x, y } = hexToPixel(hero.q, hero.r, HEX_SIZE);
             const isSelected = hero.id === state.selectedHeroId;
             const color = playerColorById.get(hero.ownerId) || '#2F6CD6';
             const facing = heroFacingRef.current.get(hero.id)?.facing || 1;
-            const isWalking = movingHeroIds.has(hero.id) || (isMarching && hero.id === state.selectedHeroId);
+            const isWalking =
+              movingHeroIds.has(hero.id) || (isMarching && hero.id === state.selectedHeroId);
 
             return (
               <g
@@ -1688,7 +1843,16 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
                 className="cursor-pointer hero-slide"
               >
                 {isSelected && (
-                  <ellipse cx={0} cy={13} rx="24" ry="9.5" fill="none" stroke="#F8DC70" strokeWidth="2.6" className="animate-pulse-ring" />
+                  <ellipse
+                    cx={0}
+                    cy={13}
+                    rx="24"
+                    ry="9.5"
+                    fill="none"
+                    stroke="#F8DC70"
+                    strokeWidth="2.6"
+                    className="animate-pulse-ring"
+                  />
                 )}
                 <ellipse
                   cx={0}
@@ -1710,7 +1874,6 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
                     flipX={facing === -1}
                   />
 
-                  {/* Waving player-color heraldic flag */}
                   <g transform={`translate(${facing === -1 ? -14 : 14}, 0)`}>
                     <line x1={0} y1={-4} x2={0} y2={-42} stroke="#1C1917" strokeWidth="2" />
                     <path
@@ -1724,12 +1887,31 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
                 </g>
 
                 {hero.sleeping && (
-                  <text x={-16} y={-22} fontSize="11" fontWeight="700" fill="#93C5FD" stroke="#000" strokeWidth="2" paintOrder="stroke">
+                  <text
+                    x={-16}
+                    y={-22}
+                    fontSize="11"
+                    fontWeight="700"
+                    fill="#93C5FD"
+                    stroke="#000"
+                    strokeWidth="2"
+                    paintOrder="stroke"
+                  >
                     Z
                   </text>
                 )}
 
-                <rect x={-26} y={14} width="52" height="12.5" rx="2" fill="#181009" fillOpacity="0.94" stroke={color} strokeWidth="1" />
+                <rect
+                  x={-26}
+                  y={14}
+                  width="52"
+                  height="12.5"
+                  rx="2"
+                  fill="#181009"
+                  fillOpacity="0.94"
+                  stroke={color}
+                  strokeWidth="1"
+                />
                 <text x={0} y={23} textAnchor="middle" fontSize="8" fontWeight="700" fill="#FFF2CE">
                   {hero.name.split(' ')[0]} · {hero.level}
                 </text>
@@ -1737,7 +1919,7 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
             );
           })}
 
-          {/* 6. Floating Pickup / Event Notification over Map */}
+          {/* 6. Floating Pickup / Event Notification */}
           {mapPopup && (() => {
             const pos = hexToPixel(mapPopup.q, mapPopup.r, HEX_SIZE);
             return (

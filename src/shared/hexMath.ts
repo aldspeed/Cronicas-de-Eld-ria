@@ -60,8 +60,12 @@ export function getHexesInRadius(
   height: number
 ): { q: number; r: number }[] {
   const res: { q: number; r: number }[] = [];
-  for (let r = 0; r < height; r++) {
-    for (let q = 0; q < width; q++) {
+  const rMin = Math.max(0, centerR - radius);
+  const rMax = Math.min(height - 1, centerR + radius);
+  const qMin = Math.max(0, centerQ - radius - 1);
+  const qMax = Math.min(width - 1, centerQ + radius + 1);
+  for (let r = rMin; r <= rMax; r++) {
+    for (let q = qMin; q <= qMax; q++) {
       if (hexDistance(centerQ, centerR, q, r) <= radius) {
         res.push({ q, r });
       }
@@ -111,70 +115,129 @@ export function findAdventurePath(
   if (startQ === goalQ && startR === goalR) {
     return { path: [], totalCost: 0 };
   }
-
-  const tileMap = new Map<string, HexTile>();
-  for (const t of tiles) {
-    tileMap.set(hexKey(t.q, t.r), t);
-  }
-
-  const goalTile = tileMap.get(hexKey(goalQ, goalR));
-  if (!goalTile || !isTerrainPassable(goalTile.terrain)) {
-    return null;
-  }
-  if (!allowGoalBlocked && blockedKeys.has(hexKey(goalQ, goalR))) {
+  if (goalQ < 0 || goalQ >= width || goalR < 0 || goalR >= height) {
     return null;
   }
 
-  const startKey = hexKey(startQ, startR);
-  const goalKey = hexKey(goalQ, goalR);
-
-  const openSet = new Set<string>([startKey]);
-  const cameFrom = new Map<string, { q: number; r: number; stepCost: number }>();
-  const gScore = new Map<string, number>([[startKey, 0]]);
-  const fScore = new Map<string, number>([[startKey, hexDistance(startQ, startR, goalQ, goalR)]]);
-
-  while (openSet.size > 0) {
-    let currentKey = '';
-    let bestF = Infinity;
-    for (const k of openSet) {
-      const f = fScore.get(k) ?? Infinity;
-      if (f < bestF) {
-        bestF = f;
-        currentKey = k;
-      }
+  // O(1) dense lookup when tiles are row-major (width * height), with Map fallback
+  const isDense = tiles.length === width * height;
+  let fallbackMap: Map<string, TerrainType> | null = null;
+  const terrainAt = (q: number, r: number): TerrainType | undefined => {
+    if (isDense) {
+      const t = tiles[r * width + q];
+      if (t && t.q === q && t.r === r) return t.terrain;
     }
+    if (!fallbackMap) {
+      fallbackMap = new Map<string, TerrainType>();
+      for (const t of tiles) fallbackMap.set(hexKey(t.q, t.r), t.terrain);
+    }
+    return fallbackMap.get(hexKey(q, r));
+  };
 
-    if (currentKey === goalKey) {
+  const goalTerrain = terrainAt(goalQ, goalR);
+  if (!goalTerrain || !isTerrainPassable(goalTerrain)) {
+    return null;
+  }
+  const goalKeyStr = hexKey(goalQ, goalR);
+  if (!allowGoalBlocked && blockedKeys.has(goalKeyStr)) {
+    return null;
+  }
+
+  const startIdx = startR * width + startQ;
+  const goalIdx = goalR * width + goalQ;
+
+  // Binary Min-Heap of [fScore, idx]
+  const heapF: number[] = [hexDistance(startQ, startR, goalQ, goalR)];
+  const heapIdx: number[] = [startIdx];
+  const pushHeap = (f: number, idx: number) => {
+    let i = heapF.length;
+    heapF.push(f);
+    heapIdx.push(idx);
+    while (i > 0) {
+      const p = (i - 1) >> 1;
+      if (heapF[p] <= f) break;
+      heapF[i] = heapF[p];
+      heapIdx[i] = heapIdx[p];
+      i = p;
+    }
+    heapF[i] = f;
+    heapIdx[i] = idx;
+  };
+  const popHeap = (): number => {
+    const top = heapIdx[0];
+    const lastF = heapF.pop()!;
+    const lastI = heapIdx.pop()!;
+    const n = heapF.length;
+    if (n > 0) {
+      let i = 0;
+      while (true) {
+        const l = i * 2 + 1;
+        const r = l + 1;
+        let smallest = i;
+        if (l < n && heapF[l] < lastF) smallest = l;
+        if (r < n && heapF[r] < (smallest === i ? lastF : heapF[smallest])) smallest = r;
+        if (smallest === i) break;
+        heapF[i] = heapF[smallest];
+        heapIdx[i] = heapIdx[smallest];
+        i = smallest;
+      }
+      heapF[i] = lastF;
+      heapIdx[i] = lastI;
+    }
+    return top;
+  };
+
+  const gScore = new Map<number, number>([[startIdx, 0]]);
+  const cameFrom = new Map<number, number>();
+  const cameCost = new Map<number, number>();
+  const closed = new Set<number>();
+
+  // Cap search steps on huge 400x400 / 600x600 maps so UI stays instantaneous even for distant unreachable hexes
+  const directDist = hexDistance(startQ, startR, goalQ, goalR);
+  const maxIterations = Math.min(18000, Math.max(4000, directDist * 90));
+  let iterations = 0;
+
+  while (heapIdx.length > 0 && iterations++ < maxIterations) {
+    const currentIdx = popHeap();
+    if (closed.has(currentIdx)) continue;
+    closed.add(currentIdx);
+
+    if (currentIdx === goalIdx) {
       const path: { q: number; r: number; cost: number }[] = [];
-      let curr = goalKey;
-      while (curr !== startKey) {
-        const prev = cameFrom.get(curr)!;
-        const [cq, cr] = curr.split(',').map(Number);
-        path.unshift({ q: cq, r: cr, cost: prev.stepCost });
-        curr = hexKey(prev.q, prev.r);
+      let curr = goalIdx;
+      while (curr !== startIdx) {
+        const cq = curr % width;
+        const cr = (curr - cq) / width;
+        path.push({ q: cq, r: cr, cost: cameCost.get(curr) ?? 1 });
+        curr = cameFrom.get(curr)!;
       }
-      return { path, totalCost: gScore.get(goalKey) ?? 0 };
+      path.reverse();
+      return { path, totalCost: gScore.get(goalIdx) ?? 0 };
     }
 
-    openSet.delete(currentKey);
-    const [cq, cr] = currentKey.split(',').map(Number);
+    const cq = currentIdx % width;
+    const cr = (currentIdx - cq) / width;
+    const currG = gScore.get(currentIdx) ?? Infinity;
 
-    for (const neighbor of getHexNeighbors(cq, cr, width, height)) {
-      const nKey = hexKey(neighbor.q, neighbor.r);
-      const nTile = tileMap.get(nKey);
-      if (!nTile || !isTerrainPassable(nTile.terrain)) continue;
+    const dirs = (cr & 1) === 0 ? EVEN_ROW_DIRS : ODD_ROW_DIRS;
+    for (let d = 0; d < 6; d++) {
+      const nq = cq + dirs[d][0];
+      const nr = cr + dirs[d][1];
+      if (nq < 0 || nq >= width || nr < 0 || nr >= height) continue;
+      const nIdx = nr * width + nq;
+      if (closed.has(nIdx)) continue;
 
-      if (nKey !== goalKey && blockedKeys.has(nKey)) {
-        continue;
-      }
+      const nTerrain = terrainAt(nq, nr);
+      if (!nTerrain || !isTerrainPassable(nTerrain)) continue;
+      if (nIdx !== goalIdx && blockedKeys.has(hexKey(nq, nr))) continue;
 
-      const stepCost = getTerrainMoveCost(nTile.terrain);
-      const tentativeG = (gScore.get(currentKey) ?? Infinity) + stepCost;
-      if (tentativeG < (gScore.get(nKey) ?? Infinity)) {
-        cameFrom.set(nKey, { q: cq, r: cr, stepCost });
-        gScore.set(nKey, tentativeG);
-        fScore.set(nKey, tentativeG + hexDistance(neighbor.q, neighbor.r, goalQ, goalR));
-        openSet.add(nKey);
+      const stepCost = getTerrainMoveCost(nTerrain);
+      const tentativeG = currG + stepCost;
+      if (tentativeG < (gScore.get(nIdx) ?? Infinity)) {
+        cameFrom.set(nIdx, currentIdx);
+        cameCost.set(nIdx, stepCost);
+        gScore.set(nIdx, tentativeG);
+        pushHeap(tentativeG + hexDistance(nq, nr, goalQ, goalR) * 0.75, nIdx);
       }
     }
   }

@@ -140,6 +140,16 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
   const [battleLogOpen, setBattleLogOpen] = useState(false);
   const [highlightedUnitUid, setHighlightedUnitUid] = useState<string | null>(null);
   const [bgError, setBgError] = useState(false);
+  const [battleZoom, setBattleZoom] = useState<number>(2);
+  const battleScrollRef = React.useRef<HTMLDivElement | null>(null);
+  const battleDragRef = React.useRef<{
+    active: boolean;
+    startX: number;
+    startY: number;
+    scrollL: number;
+    scrollT: number;
+    moved: boolean;
+  }>({ active: false, startX: 0, startY: 0, scrollL: 0, scrollT: 0, moved: false });
 
   const activeUnit = useMemo(
     () => combat?.units.find((u) => u.uid === combat.activeUnitUid && u.count > 0) || null,
@@ -319,6 +329,26 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
 
   const svgWidth = Math.ceil(COMBAT_HEX_SIZE * Math.sqrt(3) * (combat.width + 0.8) + 128);
   const svgHeight = Math.ceil(COMBAT_HEX_SIZE * 1.5 * combat.height * PERSP_Y + 124);
+  const stageBaseW = svgWidth;
+  const stageBaseH = Math.ceil(svgHeight / 0.76);
+
+  // Smoothly auto-center zoomed battlefield camera on the active unit
+  useEffect(() => {
+    const el = battleScrollRef.current;
+    if (!el || !activeUnit || combat.status !== 'active') return;
+    const pt = combatHexPos(activeUnit.q, activeUnit.r);
+    const normX = (pt.x + 86) / Math.max(1, svgWidth);
+    const normY = (pt.y + 92) / Math.max(1, svgHeight);
+    const stageW = el.scrollWidth;
+    const stageH = el.scrollHeight;
+    const svgTopFrac = 0.24;
+    const targetLeft = Math.max(0, normX * stageW - el.clientWidth / 2);
+    const targetTop = Math.max(0, (svgTopFrac + normY * 0.76) * stageH - el.clientHeight / 2);
+    const raf = requestAnimationFrame(() => {
+      el.scrollTo({ left: targetLeft, top: targetTop, behavior: 'smooth' });
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [activeUnit?.uid, battleZoom, combat.status, svgWidth, svgHeight]);
 
   const unitAtHex = (q: number, r: number): CombatUnit | undefined =>
     combat.units.find((u) => u.count > 0 && u.q === q && u.r === r);
@@ -370,6 +400,10 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
   );
 
   const handleHexClick = (q: number, r: number) => {
+    if (battleDragRef.current.moved) {
+      battleDragRef.current.moved = false;
+      return;
+    }
     if (!isPlayerTurn || !activeUnit) return;
     const unitHere = unitAtHex(q, r);
 
@@ -465,8 +499,8 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
       : null;
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/90 flex items-center justify-center p-2 sm:p-4">
-      <div className="w-full max-w-6xl h-[95vh] homm-frame-border homm-panel flex flex-col overflow-hidden">
+    <div className="fixed inset-0 z-50 bg-black/90 flex items-center justify-center p-1.5 sm:p-2.5">
+      <div className="w-full max-w-7xl h-[97vh] homm-frame-border homm-panel flex flex-col overflow-hidden">
         {/* Top Combat Header with Flanking HoMM3 Hero Portraits & War Machines */}
         <div className="px-3 sm:px-4 py-2 bg-[#1A120B] border-b-2 border-[#8C6D2E] flex items-center justify-between gap-3 shrink-0">
           {/* Attacker Hero */}
@@ -565,19 +599,8 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
           </div>
         </div>
 
-        {/* Hex Battlefield — HoMM3 Ground-Plane Diorama */}
-        <div className="relative flex-1 flex flex-col items-center justify-end px-2 pb-1 pt-2 overflow-hidden bg-[#0C0906]">
-          {!bgError && (
-            <img
-              src={battlefieldBg}
-              alt="Campo de Batalha"
-              referrerPolicy="no-referrer"
-              onError={() => setBgError(true)}
-              className="absolute inset-0 w-full h-full object-cover object-center opacity-96 pointer-events-none"
-            />
-          )}
-          <div className="absolute inset-0 bg-gradient-to-t from-black/40 via-transparent to-black/15 pointer-events-none" />
-
+        {/* Hex Battlefield — Zoomable & Pannable HoMM3 Ground-Plane Diorama */}
+        <div className="relative flex-1 min-h-0 overflow-hidden bg-[#0C0906]">
           {/* Floating Active/Hovered Creature Stack Inspector */}
           {showInspector && inspectedUnit && !spellDrawerOpen && combat.status === 'active' && (
             <div className="hidden lg:block absolute top-2.5 left-2.5 z-20 w-52 bg-[#1A120B]/92 p-2.5 border border-[#8C6D2E] shadow-xl pointer-events-none space-y-1.5">
@@ -721,12 +744,65 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
             </div>
           )}
 
+          <div
+            ref={battleScrollRef}
+            onMouseDown={(e) => {
+              if (e.button !== 0 || !battleScrollRef.current) return;
+              battleDragRef.current = {
+                active: true,
+                startX: e.clientX,
+                startY: e.clientY,
+                scrollL: battleScrollRef.current.scrollLeft,
+                scrollT: battleScrollRef.current.scrollTop,
+                moved: false,
+              };
+            }}
+            onMouseMove={(e) => {
+              if (!battleDragRef.current.active || !battleScrollRef.current) return;
+              const dx = e.clientX - battleDragRef.current.startX;
+              const dy = e.clientY - battleDragRef.current.startY;
+              if (Math.abs(dx) > 5 || Math.abs(dy) > 5) {
+                battleDragRef.current.moved = true;
+                battleScrollRef.current.scrollLeft = battleDragRef.current.scrollL - dx;
+                battleScrollRef.current.scrollTop = battleDragRef.current.scrollT - dy;
+              }
+            }}
+            onMouseUp={() => {
+              battleDragRef.current.active = false;
+            }}
+            onMouseLeave={() => {
+              battleDragRef.current.active = false;
+            }}
+            className={`w-full h-full overflow-auto flex ${
+              battleZoom > 1 ? 'cursor-grab active:cursor-grabbing' : ''
+            }`}
+          >
+            <div
+              className="relative shrink-0 m-auto flex flex-col items-center justify-end"
+              style={{
+                width: battleZoom === 1 ? '100%' : `${Math.round(stageBaseW * battleZoom)}px`,
+                height: battleZoom === 1 ? '100%' : `${Math.round(stageBaseH * battleZoom)}px`,
+              }}
+            >
+              {!bgError && (
+                <img
+                  src={battlefieldBg}
+                  alt="Campo de Batalha"
+                  referrerPolicy="no-referrer"
+                  onError={() => setBgError(true)}
+                  className="absolute inset-0 w-full h-full object-cover object-center opacity-96 pointer-events-none"
+                />
+              )}
+              <div className="absolute inset-0 bg-gradient-to-t from-black/40 via-transparent to-black/15 pointer-events-none" />
+
           <svg
-            width={svgWidth}
-            height={svgHeight}
+            width={battleZoom === 1 ? svgWidth : '100%'}
+            height={battleZoom === 1 ? svgHeight : '76%'}
             viewBox={`-86 -92 ${svgWidth} ${svgHeight}`}
             preserveAspectRatio="xMidYMax meet"
-            className="relative z-10 w-full max-w-[1220px] h-[76%] select-none"
+            className={`relative z-10 select-none ${
+              battleZoom === 1 ? 'w-full max-w-[1220px] h-[76%]' : 'w-full h-[76%]'
+            }`}
           >
             {/* Flanking Mounted Hero Commanders painted on battlefield horizon flanks */}
             {atkHero && (
@@ -1299,6 +1375,8 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
               </g>
             )}
           </svg>
+            </div>
+          </div>
 
           {/* Spellbook Drawer (All 12 Spells) */}
           {spellDrawerOpen && activeHero && (
@@ -1429,6 +1507,40 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
             >
               <ScrollText className={`w-3.5 h-3.5 ${battleLogOpen ? 'text-[#F4CE52]' : 'text-[#C8B288]'}`} />
             </button>
+
+            <div className="flex items-center gap-0.5 bg-[#120C07] border border-[#5A421E] p-0.5 ml-1">
+              {[1, 1.5, 2].map((preset) => (
+                <button
+                  key={preset}
+                  type="button"
+                  onClick={() => setBattleZoom(preset)}
+                  className={`px-1.5 py-0.5 text-[10.5px] font-mono-nums cursor-pointer whitespace-nowrap ${
+                    Math.abs(battleZoom - preset) < 0.1
+                      ? 'bg-[#8C6D2E] text-[#FFF8DE] font-bold'
+                      : 'text-[#CBB58A] hover:text-[#FFF3CD]'
+                  }`}
+                  title={`Zoom do campo de batalha ${preset}x`}
+                >
+                  {preset}×
+                </button>
+              ))}
+              <button
+                type="button"
+                onClick={() => setBattleZoom((z) => Math.max(1, Number((z - 0.25).toFixed(2))))}
+                className="px-1.5 py-0.5 text-[11px] text-[#CBB58A] hover:text-white cursor-pointer"
+                aria-label="Reduzir zoom da batalha"
+              >
+                −
+              </button>
+              <button
+                type="button"
+                onClick={() => setBattleZoom((z) => Math.min(2.5, Number((z + 0.25).toFixed(2))))}
+                className="px-1.5 py-0.5 text-[11px] text-[#CBB58A] hover:text-white cursor-pointer"
+                aria-label="Aumentar zoom da batalha"
+              >
+                +
+              </button>
+            </div>
           </div>
 
           <div className="flex-1 min-w-[200px] homm-inset px-3 py-1.5 text-center text-xs">
