@@ -37,10 +37,12 @@ import type {
   WarMachineId,
 } from './gameTypes.ts';
 import {
+  buildStaticClearKeys,
   findAdventurePath,
   getCombatReachableHexes,
   getHexesInRadius,
   getHexNeighbors,
+  getMicroPropAt,
   hexDistance,
   hexKey,
 } from './hexMath.ts';
@@ -315,6 +317,30 @@ export function getBlockedAdventureHexKeys(
   return blocked;
 }
 
+export function createMicroPropBlocker(
+  state: GameState,
+  precomputedClearKeys?: Set<string>
+): (q: number, r: number, terrain: TerrainType) => boolean {
+  const clearKeys =
+    precomputedClearKeys || buildStaticClearKeys(state.castles, state.objects, state.width, state.height);
+  const isDense = state.tiles.length === state.width * state.height;
+  let fallbackMap: Map<string, TerrainType> | null = null;
+  const getTerrainAt = (q: number, r: number): TerrainType | undefined => {
+    if (q < 0 || q >= state.width || r < 0 || r >= state.height) return undefined;
+    if (isDense) {
+      const t = state.tiles[r * state.width + q];
+      if (t && t.q === q && t.r === r) return t.terrain;
+    }
+    if (!fallbackMap) {
+      fallbackMap = new Map<string, TerrainType>();
+      for (const t of state.tiles) fallbackMap.set(hexKey(t.q, t.r), t.terrain);
+    }
+    return fallbackMap.get(hexKey(q, r));
+  };
+  return (q: number, r: number, terrain: TerrainType) =>
+    getMicroPropAt(q, r, terrain, clearKeys, state.width, state.height, getTerrainAt) !== null;
+}
+
 const ALL_SKILL_IDS = Object.keys(SECONDARY_SKILLS) as SecondarySkillId[];
 
 function pickLevelUpSkillOptions(hero: Hero): { skillId: SecondarySkillId; nextLevel: SkillLevel }[] {
@@ -439,6 +465,7 @@ export function moveHeroOnMap(
   if (!hero) return state;
 
   const blocked = getBlockedAdventureHexKeys(state, hero.id);
+  const microBlocker = createMicroPropBlocker(state);
   const pathResult = findAdventurePath(
     hero.q,
     hero.r,
@@ -448,7 +475,8 @@ export function moveHeroOnMap(
     state.height,
     state.tiles,
     blocked,
-    true
+    true,
+    microBlocker
   );
 
   if (!pathResult || pathResult.path.length === 0) return state;

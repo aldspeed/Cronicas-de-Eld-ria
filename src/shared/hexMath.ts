@@ -96,6 +96,92 @@ export function isTerrainPassable(terrain: TerrainType): boolean {
   return terrain !== 'mountain' && terrain !== 'water';
 }
 
+export type MicroPropKey =
+  | 'prop_boulder_cluster'
+  | 'prop_ruin_pillars'
+  | 'prop_thicket'
+  | 'prop_fallen_log';
+
+export const MICRO_PROPS: readonly MicroPropKey[] = [
+  'prop_boulder_cluster',
+  'prop_ruin_pillars',
+  'prop_thicket',
+  'prop_fallen_log',
+];
+
+export function propHash(q: number, r: number): number {
+  let n = Math.imul(q, 374761393) + Math.imul(r, 668265263);
+  n = (n ^ (n >>> 13)) >>> 0;
+  return (Math.imul(n, 1274126177) >>> 0) % 1000;
+}
+
+/**
+ * Computes static open clear zones around castles (r=2) and map objects (r=1)
+ * so decorative props never trap entrances, resources, or bonus houses,
+ * and never pop in/out when collectibles are picked up.
+ */
+export function buildStaticClearKeys(
+  castles: { q: number; r: number }[],
+  objects: { q: number; r: number }[],
+  width: number,
+  height: number
+): Set<string> {
+  const clear = new Set<string>();
+  for (const c of castles) {
+    for (const hex of getHexesInRadius(c.q, c.r, 2, width, height)) {
+      clear.add(hexKey(hex.q, hex.r));
+    }
+  }
+  for (const o of objects) {
+    for (const hex of getHexesInRadius(o.q, o.r, 1, width, height)) {
+      clear.add(hexKey(hex.q, hex.r));
+    }
+  }
+  return clear;
+}
+
+export function getMicroPropAt(
+  q: number,
+  r: number,
+  terrain: TerrainType | undefined,
+  staticClearKeys: Set<string>,
+  width: number,
+  height: number,
+  getTerrainAt?: (nq: number, nr: number) => TerrainType | undefined
+): { spriteKey: MicroPropKey; hVal: number } | null {
+  if (terrain !== 'grass' && terrain !== 'sand' && terrain !== 'swamp') return null;
+  if (staticClearKeys.has(hexKey(q, r))) return null;
+  const hVal = propHash(q, r);
+  if (hVal >= 95) return null;
+
+  // Never choke a narrow pass between mountains/water: require >= 5 passable neighbors
+  if (getTerrainAt) {
+    const dirs = (r & 1) === 0 ? EVEN_ROW_DIRS : ODD_ROW_DIRS;
+    let passableCount = 0;
+    for (let d = 0; d < 6; d++) {
+      const nq = q + dirs[d][0];
+      const nr = r + dirs[d][1];
+      if (nq < 0 || nq >= width || nr < 0 || nr >= height) continue;
+      const nt = getTerrainAt(nq, nr);
+      if (nt && isTerrainPassable(nt)) passableCount++;
+    }
+    if (passableCount < 5) return null;
+  }
+
+  const microIdx =
+    terrain === 'sand'
+      ? hVal % 2 === 0
+        ? 0
+        : 1 // boulders & ruins in desert
+      : terrain === 'swamp'
+      ? hVal % 2 === 0
+        ? 2
+        : 3 // thickets & fallen logs in swamp
+      : hVal % MICRO_PROPS.length;
+
+  return { spriteKey: MICRO_PROPS[microIdx], hVal };
+}
+
 export interface PathResult {
   path: { q: number; r: number; cost: number }[];
   totalCost: number;
@@ -110,7 +196,8 @@ export function findAdventurePath(
   height: number,
   tiles: HexTile[],
   blockedKeys: Set<string>,
-  allowGoalBlocked: boolean = true
+  allowGoalBlocked: boolean = true,
+  hardBlocked?: (q: number, r: number, terrain: TerrainType) => boolean
 ): PathResult | null {
   if (startQ === goalQ && startR === goalR) {
     return { path: [], totalCost: 0 };
@@ -136,6 +223,9 @@ export function findAdventurePath(
 
   const goalTerrain = terrainAt(goalQ, goalR);
   if (!goalTerrain || !isTerrainPassable(goalTerrain)) {
+    return null;
+  }
+  if (hardBlocked && hardBlocked(goalQ, goalR, goalTerrain)) {
     return null;
   }
   const goalKeyStr = hexKey(goalQ, goalR);
@@ -229,6 +319,7 @@ export function findAdventurePath(
 
       const nTerrain = terrainAt(nq, nr);
       if (!nTerrain || !isTerrainPassable(nTerrain)) continue;
+      if (hardBlocked && hardBlocked(nq, nr, nTerrain)) continue;
       if (nIdx !== goalIdx && blockedKeys.has(hexKey(nq, nr))) continue;
 
       const stepCost = getTerrainMoveCost(nTerrain);

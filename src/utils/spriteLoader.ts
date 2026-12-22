@@ -58,8 +58,8 @@ export const SPRITE_REGISTRY: Record<string, SpriteSpec> = {
   // Neutral Creatures + Map Landmarks
   minotaur_king: { sheet: SHEET_EXTRAS, cols: 2, rows: 2, col: 0, row: 0, ground: true },
   ruby_dragon: { sheet: SHEET_EXTRAS, cols: 2, rows: 2, col: 1, row: 0, ground: true },
-  prop_arena: { sheet: SHEET_EXTRAS, cols: 2, rows: 2, col: 0, row: 1, ground: false },
-  prop_fountain: { sheet: SHEET_EXTRAS, cols: 2, rows: 2, col: 1, row: 1, ground: false },
+  prop_arena: { sheet: SHEET_EXTRAS, cols: 2, rows: 2, col: 0, row: 1, ground: true },
+  prop_fountain: { sheet: SHEET_EXTRAS, cols: 2, rows: 2, col: 1, row: 1, ground: true },
 
   // Castles & Windmill
   castle_order: { sheet: SHEET_CASTLES, cols: 2, rows: 2, col: 0, row: 0, ground: true },
@@ -244,7 +244,7 @@ function extractTransparentSprite(img: HTMLImageElement, spec: SpriteSpec): stri
     const dw = cropW * scale;
     const dh = cropH * scale;
     const dx = (outSize - dw) / 2;
-    const dy = spec.ground ? outSize * 0.96 - dh : (outSize - dh) / 2;
+    const dy = spec.ground ? outSize * 0.99 - dh : (outSize - dh) / 2;
 
     octx.imageSmoothingEnabled = true;
     octx.imageSmoothingQuality = 'high';

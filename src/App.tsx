@@ -43,6 +43,7 @@ import {
   buyWarMachine,
   closeFinishedCombat,
   createGameFromMap,
+  createMicroPropBlocker,
   dismissTurnTransition,
   dismissWeekAnnouncement,
   endPlayerTurn,
@@ -555,6 +556,7 @@ export default function App() {
                 const hero = gameState.heroes.find((h) => h.id === heroId);
                 if (!hero || hero.ownerId !== viewingPlayerId || !canControlActiveTurn) return;
                 const blocked = getBlockedAdventureHexKeys(gameState, heroId);
+                const microBlocker = createMicroPropBlocker(gameState);
                 const result = findAdventurePath(
                   hero.q,
                   hero.r,
@@ -564,7 +566,8 @@ export default function App() {
                   gameState.height,
                   gameState.tiles,
                   blocked,
-                  true
+                  true,
+                  microBlocker
                 );
                 if (!result || result.path.length === 0) return;
                 if (result.path.length === 1) {
