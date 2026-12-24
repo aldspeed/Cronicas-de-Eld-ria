@@ -1239,24 +1239,24 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
   const hoveredInfo = hoveredHex ? getHexDescription(hoveredHex.q, hoveredHex.r) : null;
   const inspectInfo = inspectPopup ? getInspectDetails(inspectPopup.q, inspectPopup.r) : null;
 
-  const mineColor = (type: MapObject['type']) => {
+  const mineResourceSpriteKey = (type: MapObject['type']): string => {
     switch (type) {
       case 'mine_gold':
-        return '#FACC15';
+        return 'prop_gold_pile';
       case 'mine_wood':
-        return '#926239';
+        return 'prop_wood_pile';
       case 'mine_ore':
-        return '#CBD5E1';
+        return 'prop_ore_pile';
       case 'mine_mercury':
-        return '#94A3B8';
+        return 'prop_mercury_pile';
       case 'mine_sulfur':
-        return '#EAB308';
+        return 'prop_sulfur_pile';
       case 'mine_crystal':
-        return '#F43F5E';
+        return 'prop_crystal_pile';
       case 'mine_gems':
-        return '#38BDF8';
+        return 'prop_gems_pile';
       default:
-        return '#D4AF37';
+        return 'prop_gold_pile';
     }
   };
 
@@ -2225,8 +2225,15 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
                           <ellipse cx={x} cy={y + 13} rx="27" ry="9" fill="url(#groundBedGrass)" />
                           <ellipse cx={x} cy={y + 13.5} rx="24" ry="7.8" fill="url(#groundAO)" />
                           <SvgSprite spriteKey="prop_mine" x={x - 31} y={y + 15 - 56} width={62} height={56} />
-                          <circle cx={x} cy={y + 8} r="4.2" fill={mineColor(obj.type)} stroke="#1C1917" strokeWidth="1.4" />
-                          <circle cx={x} cy={y + 8} r="2.2" fill={mineColor(obj.type)} stroke="#FFF8DC" strokeWidth="0.6" />
+                          {/* Painted resource pile grounded right in front of the mine entrance showing what it produces */}
+                          <ellipse cx={x - 9} cy={y + 16.5} rx="12.5" ry="4.2" fill="url(#groundAO)" />
+                          <SvgSprite
+                            spriteKey={mineResourceSpriteKey(obj.type)}
+                            x={x - 23}
+                            y={y + 17 - 27}
+                            width={28}
+                            height={28}
+                          />
                           {ownerColor && (
                             <g>
                               <line x1={x + 13} y1={y - 9} x2={x + 13} y2={y - 31} stroke="#1C1917" strokeWidth="1.8" />

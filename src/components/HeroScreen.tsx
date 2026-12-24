@@ -11,7 +11,7 @@ import {
   Backpack,
   Star,
 } from 'lucide-react';
-import { CREATURES, SECONDARY_SKILLS, SPELLS, WAR_MACHINES } from '../shared/gameData.ts';
+import { CREATURES, getSpellEffectInfo, SECONDARY_SKILLS, SPELLS, WAR_MACHINES } from '../shared/gameData.ts';
 import type { ArtifactSlot, Hero, WarMachineId } from '../shared/gameTypes.ts';
 import { CreatureArt, HeroPortrait, SpellIcon } from './CreatureArt.tsx';
 
@@ -290,6 +290,15 @@ export const HeroScreen: React.FC<HeroScreenProps> = ({
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 max-h-56 overflow-y-auto pr-0.5">
                 {hero.spells.map((spId) => {
                   const sp = SPELLS[spId];
+                  const effect = getSpellEffectInfo(spId, hero.spellPower);
+                  const toneClass =
+                    effect.tone === 'damage'
+                      ? 'bg-[#3D1414] text-[#FFB4A8] border-[#8A3131]'
+                      : effect.tone === 'heal'
+                      ? 'bg-[#123322] text-[#86EFAC] border-[#2C7A52]'
+                      : effect.tone === 'buff'
+                      ? 'bg-[#14273D] text-[#93C5FD] border-[#3566A0]'
+                      : 'bg-[#2C1838] text-[#D8B4FE] border-[#6B3E8C]';
                   return (
                     <div
                       key={spId}
@@ -305,6 +314,11 @@ export const HeroScreen: React.FC<HeroScreenProps> = ({
                       <div className="text-[11px] font-display font-semibold text-[#F4E4B9] leading-tight">
                         {sp.name}
                       </div>
+                      <span
+                        className={`mt-1 px-1.5 py-0.5 text-[9.5px] font-mono-nums font-bold border rounded-xs leading-none ${toneClass}`}
+                      >
+                        {effect.label}
+                      </span>
                       <div className="text-[9.5px] text-[#B39E7B] truncate max-w-full mt-0.5">
                         Nível {sp.level} · {sp.element}
                       </div>

@@ -1112,6 +1112,79 @@ export const SPELLS: Record<SpellId, SpellDef> = {
   },
 };
 
+export interface SpellEffectInfo {
+  label: string;
+  shortLabel: string;
+  tone: 'damage' | 'heal' | 'buff' | 'debuff';
+  primaryValue?: number;
+  chainValues?: [number, number, number];
+}
+
+/**
+ * Exact preview of what a spell will deal/heal/apply using the server formula:
+ * damage/heal = powerMultiplier * max(1, spellPower).
+ */
+export function getSpellEffectInfo(spellId: SpellId, spellPower: number): SpellEffectInfo {
+  const sp = SPELLS[spellId];
+  const power = Math.max(1, spellPower);
+  const base = sp.powerMultiplier * power;
+
+  switch (spellId) {
+    case 'magic_arrow':
+    case 'lightning':
+      return {
+        label: `Dano: ${base}`,
+        shortLabel: `${base} dano`,
+        tone: 'damage',
+        primaryValue: base,
+      };
+    case 'fireball':
+      return {
+        label: `Dano em área: ${base}`,
+        shortLabel: `${base} área`,
+        tone: 'damage',
+        primaryValue: base,
+      };
+    case 'chain_lightning': {
+      const h2 = Math.round(base * 0.6);
+      const h3 = Math.round(base * 0.36);
+      return {
+        label: `Dano: ${base} / ${h2} / ${h3}`,
+        shortLabel: `${base}/${h2}/${h3}`,
+        tone: 'damage',
+        primaryValue: base,
+        chainValues: [base, h2, h3],
+      };
+    }
+    case 'cure':
+      return {
+        label: `Cura: +${base} PV`,
+        shortLabel: `+${base} PV`,
+        tone: 'heal',
+        primaryValue: base,
+      };
+    case 'resurrection':
+      return {
+        label: `Revive: +${base} PV`,
+        shortLabel: `+${base} PV`,
+        tone: 'heal',
+        primaryValue: base,
+      };
+    case 'bless':
+      return { label: '+35% Dano (3 turnos)', shortLabel: '+35% dano', tone: 'buff' };
+    case 'curse':
+      return { label: '−35% Dano (3 turnos)', shortLabel: '−35% dano', tone: 'debuff' };
+    case 'haste':
+      return { label: '+3 Velocidade (3t)', shortLabel: '+3 vel', tone: 'buff' };
+    case 'slow':
+      return { label: '−50% Velocidade (3t)', shortLabel: '−50% vel', tone: 'debuff' };
+    case 'shield':
+      return { label: '−30% Dano físico (3t)', shortLabel: '−30% rec.', tone: 'buff' };
+    case 'stone_skin':
+      return { label: '+25% Defesa (3t)', shortLabel: '+25% def', tone: 'buff' };
+  }
+}
+
 export const WEEK_ANNOUNCEMENTS = [
   'Os astrólogos proclamam a Semana do Esquilo. Todos os nascimentos permanecem normais.',
   'Os astrólogos proclamam a Semana do Grifo. A produção de tropas é fortalecida!',

@@ -8,11 +8,10 @@ import {
   Crosshair,
   Castle as CastleIcon,
   Wrench,
-  Eye,
   ScrollText,
   X,
 } from 'lucide-react';
-import { CREATURES, SPELLS, WAR_MACHINES } from '../shared/gameData.ts';
+import { CREATURES, getSpellEffectInfo, SPELLS, WAR_MACHINES } from '../shared/gameData.ts';
 import {
   computeUnitSpeed,
   estimateAttackDamage,
@@ -136,7 +135,7 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
   const [selectedSpell, setSelectedSpell] = useState<SpellId | null>(null);
   const [spellDrawerOpen, setSpellDrawerOpen] = useState(false);
   const [hoveredHex, setHoveredHex] = useState<{ q: number; r: number } | null>(null);
-  const [showInspector, setShowInspector] = useState(true);
+  const [inspectedUnitUid, setInspectedUnitUid] = useState<string | null>(null);
   const [battleLogOpen, setBattleLogOpen] = useState(false);
   const [highlightedUnitUid, setHighlightedUnitUid] = useState<string | null>(null);
   const [bgError, setBgError] = useState(false);
@@ -510,12 +509,69 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
   const obstacleAtHex = (q: number, r: number) =>
     combat.obstacles.find((o) => o.q === q && o.r === r);
 
-  const inspectedUnit =
-    (highlightedUnitUid
-      ? combat.units.find((u) => u.uid === highlightedUnitUid && u.count > 0)
-      : undefined) ||
-    hoveredUnit ||
-    activeUnit;
+  const inspectedUnit = inspectedUnitUid
+    ? combat.units.find((u) => u.uid === inspectedUnitUid && u.count > 0) || null
+    : null;
+
+  const selectedSpellEffect =
+    selectedSpell && activeHero
+      ? getSpellEffectInfo(selectedSpell, activeHero.spellPower)
+      : null;
+
+  const hoveredSpellPreview = useMemo(() => {
+    if (!selectedSpell || !activeHero || !hoveredUnit || !activeUnit) return null;
+    const sp = SPELLS[selectedSpell];
+    const power = Math.max(1, activeHero.spellPower);
+    const hasMagicResist = CREATURES[hoveredUnit.creatureId].abilities.includes('magic_resist');
+    const isFriendly = sp.school === 'buff' || sp.school === 'heal';
+
+    if (sp.id === 'fireball') {
+      let dmg = sp.powerMultiplier * power;
+      if (hasMagicResist) dmg = Math.round(dmg * 0.5);
+      return {
+        text: `${sp.name} em ${CREATURES[hoveredUnit.creatureId].name}: −${dmg} PV${hasMagicResist ? ' (½ Resist.)' : ''}`,
+        tone: 'damage' as const,
+      };
+    }
+
+    if (sp.id === 'magic_arrow' || sp.id === 'lightning') {
+      if (hoveredUnit.side === activeUnit.side) return null;
+      let dmg = sp.powerMultiplier * power;
+      if (hasMagicResist) dmg = Math.round(dmg * 0.5);
+      return {
+        text: `${sp.name} em ${CREATURES[hoveredUnit.creatureId].name}: −${dmg} PV${hasMagicResist ? ' (½ Resist.)' : ''}`,
+        tone: 'damage' as const,
+      };
+    }
+
+    if (sp.id === 'chain_lightning') {
+      if (hoveredUnit.side === activeUnit.side) return null;
+      let dmg = sp.powerMultiplier * power;
+      if (hasMagicResist) dmg = Math.round(dmg * 0.5);
+      return {
+        text: `${sp.name} em ${CREATURES[hoveredUnit.creatureId].name}: −${dmg} PV (salta para mais 2)${hasMagicResist ? ' (½ Resist.)' : ''}`,
+        tone: 'damage' as const,
+      };
+    }
+
+    if (isFriendly && hoveredUnit.side === activeUnit.side) {
+      const eff = getSpellEffectInfo(selectedSpell, power);
+      return {
+        text: `${sp.name} em ${CREATURES[hoveredUnit.creatureId].name}: ${eff.label}`,
+        tone: 'heal' as const,
+      };
+    }
+
+    if (!isFriendly && hoveredUnit.side !== activeUnit.side) {
+      const eff = getSpellEffectInfo(selectedSpell, power);
+      return {
+        text: `${sp.name} em ${CREATURES[hoveredUnit.creatureId].name}: ${eff.label}`,
+        tone: 'debuff' as const,
+      };
+    }
+
+    return null;
+  }, [selectedSpell, activeHero, hoveredUnit, activeUnit]);
 
   const activeAttackRangedPenalty =
     hoveredUnit && activeUnit && isActiveRangedShot
@@ -653,7 +709,10 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
       : null;
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/90 flex items-center justify-center p-1.5 sm:p-2.5">
+    <div
+      onContextMenu={(e) => e.preventDefault()}
+      className="fixed inset-0 z-50 bg-black/90 flex items-center justify-center p-1.5 sm:p-2.5"
+    >
       <div className="w-full max-w-[1440px] h-[97vh] homm-frame-border homm-panel flex flex-col overflow-hidden">
         {/* Top Combat Header with Flanking HoMM3 Hero Portraits & War Machines */}
         <div className="px-3 sm:px-4 py-2 bg-[#1A120B] border-b-2 border-[#8C6D2E] flex items-center justify-between gap-3 shrink-0">
@@ -754,11 +813,32 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
         </div>
 
         {/* Hex Battlefield — Zoomable & Pannable HoMM3 Ground-Plane Diorama */}
-        <div className="relative flex-1 min-h-0 overflow-hidden bg-[#0C0906]">
-          {/* Floating Active/Hovered Creature Stack Inspector */}
-          {showInspector && inspectedUnit && !spellDrawerOpen && combat.status === 'active' && (
-            <div className="hidden lg:block absolute top-2.5 left-2.5 z-20 w-52 bg-[#1A120B]/92 p-2.5 border border-[#8C6D2E] shadow-xl pointer-events-none space-y-1.5">
-              <div className="flex items-center gap-2 border-b border-[#4B391C] pb-1.5">
+        <div
+          className="relative flex-1 min-h-0 overflow-hidden bg-[#0C0906]"
+          onContextMenu={(e) => {
+            e.preventDefault();
+            setInspectedUnitUid(null);
+          }}
+        >
+          {/* Character Attributes Inspector — shown ONLY on right-click or two-finger tap on a unit */}
+          {inspectedUnit && !spellDrawerOpen && combat.status === 'active' && (
+            <div
+              onClick={(e) => e.stopPropagation()}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+              }}
+              className="absolute top-2.5 left-2.5 z-30 w-56 bg-[#1A120B]/95 p-2.5 border-2 border-[#A8843B] shadow-2xl space-y-1.5"
+            >
+              <button
+                type="button"
+                onClick={() => setInspectedUnitUid(null)}
+                aria-label="Fechar atributos"
+                className="absolute top-1.5 right-1.5 p-0.5 text-[#C8B288] hover:text-white cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+              <div className="flex items-center gap-2 border-b border-[#4B391C] pb-1.5 pr-5">
                 <div className="homm-slot w-14 h-14 flex items-center justify-center shrink-0 p-0.5">
                   <CreatureArt creatureId={inspectedUnit.creatureId} size={50} />
                 </div>
@@ -853,6 +933,9 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
               <Sparkles className="w-3.5 h-3.5 text-sky-300" />
               <span>
                 Alvo para <strong>{SPELLS[selectedSpell].name}</strong>
+                {selectedSpellEffect && (
+                  <strong className="ml-1.5 text-amber-200">· {selectedSpellEffect.label}</strong>
+                )}
               </span>
               <button
                 type="button"
@@ -1113,7 +1196,22 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
                     key={k}
                     onMouseEnter={() => setHoveredHex({ q, r })}
                     onMouseLeave={() => setHoveredHex(null)}
-                    onClick={() => handleHexClick(q, r)}
+                    onClick={() => {
+                      if (inspectedUnitUid) setInspectedUnitUid(null);
+                      handleHexClick(q, r);
+                    }}
+                    onContextMenu={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      setInspectedUnitUid(unit ? unit.uid : null);
+                    }}
+                    onTouchStart={(e) => {
+                      if (e.touches.length === 2) {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        setInspectedUnitUid(unit ? unit.uid : null);
+                      }
+                    }}
                     className={
                       isReachable || isAttackable || selectedSpell ? 'cursor-pointer' : 'cursor-default'
                     }
@@ -1349,7 +1447,25 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
                 <g
                   key={unit.uid}
                   transform={`translate(${x.toFixed(1)}, ${y.toFixed(1)})`}
-                  pointerEvents="none"
+                  onMouseEnter={() => setHoveredHex({ q: unit.q, r: unit.r })}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    if (inspectedUnitUid) setInspectedUnitUid(null);
+                    handleHexClick(unit.q, unit.r);
+                  }}
+                  onContextMenu={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setInspectedUnitUid(unit.uid);
+                  }}
+                  onTouchStart={(e) => {
+                    if (e.touches.length === 2) {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      setInspectedUnitUid(unit.uid);
+                    }
+                  }}
+                  className={attackableUnitIds.has(unit.uid) || selectedSpell ? 'cursor-pointer' : 'cursor-default'}
                 >
                   {/* Soft ambient occlusion & directional cast shadow anchored directly under feet */}
                   <ellipse
@@ -1659,6 +1775,15 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
                 {activeHero.spells.map((spId) => {
                   const sp = SPELLS[spId];
                   const enoughMana = activeHero.mana >= sp.manaCost;
+                  const effect = getSpellEffectInfo(spId, activeHero.spellPower);
+                  const toneClass =
+                    effect.tone === 'damage'
+                      ? 'bg-[#7F1D1D] text-[#FEE2E2] border-[#991B1B]'
+                      : effect.tone === 'heal'
+                      ? 'bg-[#14532D] text-[#DCFCE7] border-[#166534]'
+                      : effect.tone === 'buff'
+                      ? 'bg-[#1E3A8A] text-[#DBEAFE] border-[#1D4ED8]'
+                      : 'bg-[#581C87] text-[#F3E8FF] border-[#6B21A8]';
                   return (
                     <button
                       key={spId}
@@ -1683,6 +1808,11 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
                       <div className="text-xs font-display font-bold text-[#2D1A0B] leading-tight">
                         {sp.name}
                       </div>
+                      <span
+                        className={`mt-1 px-1.5 py-0.5 text-[10px] font-mono-nums font-bold border rounded-xs leading-none ${toneClass}`}
+                      >
+                        {effect.label}
+                      </span>
                       <div className="text-[9.5px] text-[#7A5122] font-medium mt-0.5">
                         Nv.{sp.level} · {sp.element} ·{' '}
                         {sp.school === 'heal'
@@ -1756,14 +1886,6 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
             </button>
             <button
               type="button"
-              onClick={() => setShowInspector((v) => !v)}
-              className="hidden lg:flex homm-btn px-2 py-1.5 text-xs items-center gap-1 whitespace-nowrap cursor-pointer"
-              title="Mostrar/Ocultar Inspetor de Tropa"
-            >
-              <Eye className={`w-3.5 h-3.5 ${showInspector ? 'text-[#F4CE52]' : 'text-[#8C7A5B]'}`} />
-            </button>
-            <button
-              type="button"
               onClick={() => setBattleLogOpen((v) => !v)}
               className={`homm-btn px-2 py-1.5 text-xs flex items-center gap-1 whitespace-nowrap cursor-pointer ${
                 battleLogOpen ? 'border-[#F5D677]' : ''
@@ -1809,7 +1931,20 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
           </div>
 
           <div className="flex-1 min-w-[200px] homm-inset px-3 py-1.5 text-center text-xs">
-            {hoverDamagePreview && hoveredUnit ? (
+            {hoveredSpellPreview ? (
+              <span
+                className={`font-semibold inline-flex items-center justify-center gap-1.5 ${
+                  hoveredSpellPreview.tone === 'damage'
+                    ? 'text-[#FCA5A5]'
+                    : hoveredSpellPreview.tone === 'heal'
+                    ? 'text-[#86EFAC]'
+                    : 'text-[#D8B4FE]'
+                }`}
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                {hoveredSpellPreview.text}
+              </span>
+            ) : hoverDamagePreview && hoveredUnit ? (
               <span className="font-semibold text-[#FDE047] inline-flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5">
                 <span className="inline-flex items-center gap-1">
                   <Crosshair className="w-3.5 h-3.5" />
@@ -1831,7 +1966,7 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
               </span>
             ) : (
               <span className="text-[#E5D3AD] truncate block">
-                {combat.log[0]?.text || 'Aguardando ordem tática...'}
+                {combat.log[0]?.text || 'Botão direito ou 2 dedos em uma tropa para ver atributos'}
               </span>
             )}
           </div>

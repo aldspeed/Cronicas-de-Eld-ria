@@ -24,6 +24,7 @@ import {
   FACTION_CREATURES,
   FACTIONS,
   getFactionBuildings,
+  getSpellEffectInfo,
   RESOURCE_META,
   SECONDARY_SKILLS,
   SPELLS,
@@ -886,6 +887,16 @@ export const CastleScreen: React.FC<CastleScreenProps> = ({
                             {spellsAtLvl.map((spId) => {
                               const sp = SPELLS[spId];
                               const heroKnows = visitingHero?.spells.includes(spId);
+                              const powerForPreview = visitingHero?.spellPower ?? 1;
+                              const effect = getSpellEffectInfo(spId, powerForPreview);
+                              const toneClass =
+                                effect.tone === 'damage'
+                                  ? 'bg-[#7F1D1D] text-[#FEE2E2] border-[#991B1B]'
+                                  : effect.tone === 'heal'
+                                  ? 'bg-[#14532D] text-[#DCFCE7] border-[#166534]'
+                                  : effect.tone === 'buff'
+                                  ? 'bg-[#1E3A8A] text-[#DBEAFE] border-[#1D4ED8]'
+                                  : 'bg-[#581C87] text-[#F3E8FF] border-[#6B21A8]';
                               return (
                                 <div
                                   key={spId}
@@ -900,6 +911,12 @@ export const CastleScreen: React.FC<CastleScreenProps> = ({
                                   <div className="font-display font-bold text-xs text-[#2D1A0B] leading-tight">
                                     {sp.name}
                                   </div>
+                                  <span
+                                    className={`px-2 py-0.5 text-[10px] font-mono-nums font-bold border rounded-xs leading-none ${toneClass}`}
+                                    title={`Calculado com Poder Mágico ${Math.max(1, powerForPreview)}`}
+                                  >
+                                    {effect.label}
+                                  </span>
                                   <div className="text-[10px] text-[#6B4A23]">
                                     Elemento: {sp.element} · {sp.school === 'damage' ? 'Ataque' : sp.school === 'heal' ? 'Cura' : sp.school === 'buff' ? 'Bênção' : 'Maldição'}
                                   </div>
