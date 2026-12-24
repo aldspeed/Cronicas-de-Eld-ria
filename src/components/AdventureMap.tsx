@@ -16,7 +16,7 @@ import {
   propHash,
 } from '../shared/hexMath.ts';
 import { useSpriteUrl } from '../utils/spriteLoader.ts';
-import { HeroPortrait, SvgSprite } from './CreatureArt.tsx';
+import { ArticulatedSvgSprite, HeroPortrait, SvgSprite } from './CreatureArt.tsx';
 
 export interface MapViewportRect {
   xPct: number;
@@ -259,7 +259,7 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
   state,
   viewingPlayerId,
   canControlActiveTurn,
-  showGrid = true,
+  showGrid = false,
   isMarching = false,
   plannedRoute,
   focusHex,
@@ -280,6 +280,7 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
   const castleCycleRef = useRef<number>(0);
   const heroCycleRef = useRef<number>(0);
   const [movingHeroIds, setMovingHeroIds] = useState<Set<string>>(() => new Set());
+  const [heroAnimPos, setHeroAnimPos] = useState<Record<string, { x: number; y: number }>>({});
   const [dustParticles, setDustParticles] = useState<DustParticle[]>([]);
   const [inspectPopup, setInspectPopup] = useState<{
     q: number;
@@ -310,6 +311,11 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
   });
   const heroFacingRef = useRef<Map<string, { q: number; r: number; facing: 1 | -1 }>>(new Map());
   const heroMoveTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
+  const heroAnimsRef = useRef<
+    Map<string, { fromX: number; fromY: number; toX: number; toY: number; start: number; dur: number }>
+  >(new Map());
+  const heroCurrPosRef = useRef<Map<string, { x: number; y: number }>>(new Map());
+  const heroAnimRafRef = useRef<number | null>(null);
   const prevSelectedHeroRef = useRef<{ id: string | null; q: number; r: number }>({
     id: null,
     q: -1,
@@ -505,12 +511,14 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
     return () => ro.disconnect();
   }, []);
 
-  // Track hero facing direction, stride animation state, and hoof dust trail
+  // Track hero facing direction, smooth rAF visual glide, stride animation state, and hoof dust trail
   useEffect(() => {
     const newDust: DustParticle[] = [];
     const steppedHeroIds: string[] = [];
+    const now = performance.now();
 
     for (const h of state.heroes) {
+      const targetPos = hexToPixel(h.q, h.r, HEX_SIZE);
       const prev = heroFacingRef.current.get(h.id);
       if (!prev) {
         heroFacingRef.current.set(h.id, {
@@ -518,11 +526,28 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
           r: h.r,
           facing: h.faction === 'necropolis' ? -1 : 1,
         });
+        heroCurrPosRef.current.set(h.id, targetPos);
       } else if (h.q !== prev.q || h.r !== prev.r) {
         const nextFacing: 1 | -1 = h.q < prev.q ? -1 : h.q > prev.q ? 1 : prev.facing;
-        const oldPos = hexToPixel(prev.q, prev.r, HEX_SIZE);
+        const oldPos = heroCurrPosRef.current.get(h.id) || hexToPixel(prev.q, prev.r, HEX_SIZE);
+        const dist = Math.hypot(targetPos.x - oldPos.x, targetPos.y - oldPos.y);
         heroFacingRef.current.set(h.id, { q: h.q, r: h.r, facing: nextFacing });
         steppedHeroIds.push(h.id);
+
+        if (dist > 1 && dist < HEX_SIZE * 5) {
+          heroAnimsRef.current.set(h.id, {
+            fromX: oldPos.x,
+            fromY: oldPos.y,
+            toX: targetPos.x,
+            toY: targetPos.y,
+            start: now,
+            dur: 195,
+          });
+        } else {
+          heroAnimsRef.current.delete(h.id);
+          heroCurrPosRef.current.set(h.id, targetPos);
+        }
+
         const stamp = `${h.id}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
         newDust.push(
           {
@@ -534,11 +559,35 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
           {
             id: `${stamp}_b`,
             x: oldPos.x + (nextFacing === -1 ? 2 : -2),
-            y: oldPos.y + 16,
+            y: oldPos.y + 15,
             dx: nextFacing === -1 ? 9 : -9,
           }
         );
       }
+    }
+
+    if (heroAnimsRef.current.size > 0 && heroAnimRafRef.current === null) {
+      const tick = (ts: number) => {
+        const snapshot: Record<string, { x: number; y: number }> = {};
+        heroAnimsRef.current.forEach((anim, id) => {
+          const t = Math.min(1, (ts - anim.start) / anim.dur);
+          const x = anim.fromX + (anim.toX - anim.fromX) * t;
+          const y = anim.fromY + (anim.toY - anim.fromY) * t;
+          heroCurrPosRef.current.set(id, { x, y });
+          if (t < 1) {
+            snapshot[id] = { x, y };
+          } else {
+            heroAnimsRef.current.delete(id);
+          }
+        });
+        setHeroAnimPos(snapshot);
+        if (heroAnimsRef.current.size > 0) {
+          heroAnimRafRef.current = requestAnimationFrame(tick);
+        } else {
+          heroAnimRafRef.current = null;
+        }
+      };
+      heroAnimRafRef.current = requestAnimationFrame(tick);
     }
 
     if (steppedHeroIds.length > 0) {
@@ -558,7 +607,7 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
             return next;
           });
           heroMoveTimersRef.current.delete(id);
-        }, 310);
+        }, 320);
         heroMoveTimersRef.current.set(id, timer);
       }
     }
@@ -576,6 +625,7 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
     return () => {
       heroMoveTimersRef.current.forEach((t) => clearTimeout(t));
       if (camRafRef.current !== null) cancelAnimationFrame(camRafRef.current);
+      if (heroAnimRafRef.current !== null) cancelAnimationFrame(heroAnimRafRef.current);
     };
   }, []);
 
@@ -1436,6 +1486,16 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
               <stop offset="62%" stopColor="#1B2A18" stopOpacity="0.32" />
               <stop offset="100%" stopColor="#1B2A18" stopOpacity="0" />
             </radialGradient>
+            <radialGradient id="groundAO" cx="50%" cy="50%" r="50%">
+              <stop offset="0%" stopColor="#060705" stopOpacity="0.72" />
+              <stop offset="55%" stopColor="#0A0C08" stopOpacity="0.44" />
+              <stop offset="100%" stopColor="#0A0C08" stopOpacity="0" />
+            </radialGradient>
+            <radialGradient id="castShadow" cx="50%" cy="50%" r="50%">
+              <stop offset="0%" stopColor="#090B07" stopOpacity="0.48" />
+              <stop offset="65%" stopColor="#090B07" stopOpacity="0.22" />
+              <stop offset="100%" stopColor="#090B07" stopOpacity="0" />
+            </radialGradient>
             <radialGradient id="shroudMist" cx="50%" cy="50%" r="50%">
               <stop offset="0%" stopColor="#080604" stopOpacity="1" />
               <stop offset="74%" stopColor="#0B0805" stopOpacity="0.96" />
@@ -1447,6 +1507,76 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
             <filter id="glowEmerald" x="-40%" y="-40%" width="180%" height="180%">
               <feDropShadow dx="0" dy="0" stdDeviation="3" floodColor="#10B981" floodOpacity="0.85" />
             </filter>
+            {/* Feathered mask blur filters eliminate all visible hexagon/circle tile seams while keeping textures crisp */}
+            <filter id="biomeFeather" x="-20%" y="-20%" width="140%" height="140%">
+              <feGaussianBlur stdDeviation="11" />
+            </filter>
+            <filter id="shoreFeather" x="-20%" y="-20%" width="140%" height="140%">
+              <feGaussianBlur stdDeviation="13" />
+            </filter>
+            <mask id="maskShoreFoam" maskUnits="userSpaceOnUse" maskContentUnits="userSpaceOnUse" x={cam.x - 60} y={cam.y - 60} width={viewW + 120} height={viewH + 120}>
+              <g filter="url(#shoreFeather)">
+                {visibleTiles.map((tile) =>
+                  tile.terrain !== 'water' ? (
+                    <circle key={`msf_${tile.k}`} cx={tile.x} cy={tile.y} r={HEX_SIZE * 1.24} fill="#FFFFFF" />
+                  ) : null
+                )}
+              </g>
+            </mask>
+            <mask id="maskBeach" maskUnits="userSpaceOnUse" maskContentUnits="userSpaceOnUse" x={cam.x - 60} y={cam.y - 60} width={viewW + 120} height={viewH + 120}>
+              <g filter="url(#shoreFeather)">
+                {visibleTiles.map((tile) =>
+                  tile.terrain !== 'water' ? (
+                    <circle key={`mbc_${tile.k}`} cx={tile.x} cy={tile.y} r={HEX_SIZE * 1.09} fill="#FFFFFF" />
+                  ) : null
+                )}
+              </g>
+            </mask>
+            <mask id="maskLand" maskUnits="userSpaceOnUse" maskContentUnits="userSpaceOnUse" x={cam.x - 60} y={cam.y - 60} width={viewW + 120} height={viewH + 120}>
+              <g filter="url(#biomeFeather)">
+                {visibleTiles.map((tile) =>
+                  tile.terrain !== 'water' ? (
+                    <circle key={`mld_${tile.k}`} cx={tile.x} cy={tile.y} r={HEX_SIZE * 1.0} fill="#FFFFFF" />
+                  ) : null
+                )}
+              </g>
+            </mask>
+            <mask id="maskSand" maskUnits="userSpaceOnUse" maskContentUnits="userSpaceOnUse" x={cam.x - 60} y={cam.y - 60} width={viewW + 120} height={viewH + 120}>
+              <g filter="url(#biomeFeather)">
+                {visibleTiles.map((tile) =>
+                  tile.terrain === 'sand' ? (
+                    <circle key={`msd_${tile.k}`} cx={tile.x} cy={tile.y} r={HEX_SIZE * 1.08} fill="#FFFFFF" />
+                  ) : null
+                )}
+              </g>
+            </mask>
+            <mask id="maskSwamp" maskUnits="userSpaceOnUse" maskContentUnits="userSpaceOnUse" x={cam.x - 60} y={cam.y - 60} width={viewW + 120} height={viewH + 120}>
+              <g filter="url(#biomeFeather)">
+                {visibleTiles.map((tile) =>
+                  tile.terrain === 'swamp' ? (
+                    <circle key={`msw_${tile.k}`} cx={tile.x} cy={tile.y} r={HEX_SIZE * 1.08} fill="#FFFFFF" />
+                  ) : null
+                )}
+              </g>
+            </mask>
+            <mask id="maskForestFloor" maskUnits="userSpaceOnUse" maskContentUnits="userSpaceOnUse" x={cam.x - 60} y={cam.y - 60} width={viewW + 120} height={viewH + 120}>
+              <g filter="url(#biomeFeather)">
+                {visibleTiles.map((tile) =>
+                  tile.terrain === 'forest' ? (
+                    <circle key={`mff_${tile.k}`} cx={tile.x} cy={tile.y + 3} r={HEX_SIZE * 1.12} fill="#FFFFFF" />
+                  ) : null
+                )}
+              </g>
+            </mask>
+            <mask id="maskRock" maskUnits="userSpaceOnUse" maskContentUnits="userSpaceOnUse" x={cam.x - 60} y={cam.y - 60} width={viewW + 120} height={viewH + 120}>
+              <g filter="url(#biomeFeather)">
+                {visibleTiles.map((tile) =>
+                  tile.terrain === 'mountain' ? (
+                    <circle key={`mrk_${tile.k}`} cx={tile.x} cy={tile.y + 4} r={HEX_SIZE * 1.16} fill="#FFFFFF" />
+                  ) : null
+                )}
+              </g>
+            </mask>
           </defs>
 
           {/* 0. Ocean Fill Covering Visible Viewport */}
@@ -1458,76 +1588,73 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
             fill="url(#texWater)"
           />
 
-          {/* 1A. Organic Shoreline Foam & Sandy Beaches */}
+          {/* 1A. Smooth Feathered Shoreline Foam & Sandy Beaches */}
           <g pointerEvents="none">
-            {visibleTiles.map((tile) => {
-              if (tile.terrain === 'water') return null;
-              return (
-                <g key={`shore_${tile.k}`}>
-                  <circle cx={tile.x} cy={tile.y} r={HEX_SIZE * 1.18} fill="#67B7D1" opacity="0.34" />
-                  <circle cx={tile.x} cy={tile.y} r={HEX_SIZE * 1.07} fill="#D9BE82" opacity="0.85" />
-                </g>
-              );
-            })}
+            <rect
+              x={cam.x - 16}
+              y={cam.y - 16}
+              width={viewW + 32}
+              height={viewH + 32}
+              fill="#67B7D1"
+              opacity="0.34"
+              mask="url(#maskShoreFoam)"
+            />
+            <rect
+              x={cam.x - 16}
+              y={cam.y - 16}
+              width={viewW + 32}
+              height={viewH + 32}
+              fill="#D9BE82"
+              opacity="0.88"
+              mask="url(#maskBeach)"
+            />
           </g>
 
-          {/* 1B. Seamless Overlapping Painted Grass Continent */}
-          <g pointerEvents="none">
-            {visibleTiles.map((tile) => {
-              if (tile.terrain === 'water') return null;
-              return (
-                <circle
-                  key={`land_${tile.k}`}
-                  cx={tile.x}
-                  cy={tile.y}
-                  r={HEX_SIZE * 0.99}
-                  fill="url(#texGrass)"
-                />
-              );
-            })}
-          </g>
+          {/* 1B. Seamless Crisp Grass Continent Blended Through Soft Mask */}
+          <rect
+            x={cam.x - 16}
+            y={cam.y - 16}
+            width={viewW + 32}
+            height={viewH + 32}
+            fill="url(#texGrass)"
+            mask="url(#maskLand)"
+            pointerEvents="none"
+          />
 
           {/* 1C. Seamless Biome Overlays (Sand, Swamp, Forest Floor & Mountain Rock) */}
           <g pointerEvents="none">
-            {visibleTiles.map((tile) => {
-              if (tile.terrain !== 'sand' && tile.terrain !== 'swamp') return null;
-              return (
-                <circle
-                  key={`bio_${tile.k}`}
-                  cx={tile.x}
-                  cy={tile.y}
-                  r={HEX_SIZE * 1.06}
-                  fill={TERRAIN_FILLS[tile.terrain]}
-                  opacity="0.96"
-                />
-              );
-            })}
-            {visibleTiles.map((tile) => {
-              if (tile.terrain !== 'forest') return null;
-              return (
-                <circle
-                  key={`fbed_${tile.k}`}
-                  cx={tile.x}
-                  cy={tile.y + 2}
-                  r={HEX_SIZE * 1.1}
-                  fill="url(#texForestFloor)"
-                  opacity="0.95"
-                />
-              );
-            })}
-            {visibleTiles.map((tile) => {
-              if (tile.terrain !== 'mountain') return null;
-              return (
-                <circle
-                  key={`mbed_${tile.k}`}
-                  cx={tile.x}
-                  cy={tile.y + 3}
-                  r={HEX_SIZE * 1.14}
-                  fill="url(#texRock)"
-                  opacity="0.98"
-                />
-              );
-            })}
+            <rect
+              x={cam.x - 16}
+              y={cam.y - 16}
+              width={viewW + 32}
+              height={viewH + 32}
+              fill={TERRAIN_FILLS.sand}
+              mask="url(#maskSand)"
+            />
+            <rect
+              x={cam.x - 16}
+              y={cam.y - 16}
+              width={viewW + 32}
+              height={viewH + 32}
+              fill={TERRAIN_FILLS.swamp}
+              mask="url(#maskSwamp)"
+            />
+            <rect
+              x={cam.x - 16}
+              y={cam.y - 16}
+              width={viewW + 32}
+              height={viewH + 32}
+              fill={TERRAIN_FILLS.forest}
+              mask="url(#maskForestFloor)"
+            />
+            <rect
+              x={cam.x - 16}
+              y={cam.y - 16}
+              width={viewW + 32}
+              height={viewH + 32}
+              fill={TERRAIN_FILLS.mountain}
+              mask="url(#maskRock)"
+            />
           </g>
 
           {/* 1D. Continuous Scree & Woodland Ground Occlusion Beds */}
@@ -1535,23 +1662,14 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
             {visibleTiles.map((tile) => {
               if (tile.terrain !== 'forest' && tile.terrain !== 'mountain') return null;
               return (
-                <g key={`shade_${tile.k}`}>
-                  <ellipse
-                    cx={tile.x}
-                    cy={tile.y + 8}
-                    rx={tile.terrain === 'mountain' ? HEX_SIZE * 1.2 : HEX_SIZE * 1.1}
-                    ry={tile.terrain === 'mountain' ? HEX_SIZE * 0.78 : HEX_SIZE * 0.7}
-                    fill={tile.terrain === 'forest' ? 'url(#forestShade)' : 'url(#mountainShade)'}
-                  />
-                  <ellipse
-                    cx={tile.x}
-                    cy={tile.y + (tile.terrain === 'mountain' ? 11 : 10)}
-                    rx={tile.terrain === 'mountain' ? 40 : 35}
-                    ry={tile.terrain === 'mountain' ? 19 : 16}
-                    fill={tile.terrain === 'mountain' ? '#2A2622' : '#0E2110'}
-                    opacity="0.62"
-                  />
-                </g>
+                <ellipse
+                  key={`shade_${tile.k}`}
+                  cx={tile.x}
+                  cy={tile.y + 9}
+                  rx={tile.terrain === 'mountain' ? HEX_SIZE * 1.25 : HEX_SIZE * 1.15}
+                  ry={tile.terrain === 'mountain' ? HEX_SIZE * 0.8 : HEX_SIZE * 0.72}
+                  fill={tile.terrain === 'forest' ? 'url(#forestShade)' : 'url(#mountainShade)'}
+                />
               );
             })}
           </g>
@@ -1563,14 +1681,14 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
               const neighbors = getHexNeighbors(tile.q, tile.r, state.width, state.height);
               return (
                 <g key={`road_${tile.k}`}>
-                  <circle cx={tile.x} cy={tile.y} r={19} fill="#8C6A3A" opacity="0.72" />
+                  <circle cx={tile.x} cy={tile.y} r={19} fill="#8C6A3A" opacity="0.6" />
                   {neighbors.map((n) => {
                     if (getTerrainAt(n.q, n.r) !== 'road') return null;
                     if (n.q < tile.q || (n.q === tile.q && n.r < tile.r)) return null;
                     const np = hexToPixel(n.q, n.r, HEX_SIZE);
                     return (
                       <g key={`seg_${n.q}_${n.r}`}>
-                        <line x1={tile.x} y1={tile.y} x2={np.x} y2={np.y} stroke="#76572D" strokeWidth="26" opacity="0.78" />
+                        <line x1={tile.x} y1={tile.y} x2={np.x} y2={np.y} stroke="#76572D" strokeWidth="26" opacity="0.72" />
                         <line x1={tile.x} y1={tile.y} x2={np.x} y2={np.y} stroke="#C8A569" strokeWidth="19" />
                         <line
                           x1={tile.x}
@@ -1580,20 +1698,20 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
                           stroke="#E2C896"
                           strokeWidth="5"
                           strokeDasharray="6 9"
-                          opacity="0.65"
+                          opacity="0.6"
                         />
                       </g>
                     );
                   })}
-                  <circle cx={tile.x} cy={tile.y} r={11.5} fill="#C8A569" />
-                  <ellipse cx={tile.x - 3} cy={tile.y - 2} rx="4" ry="2.2" fill="#E6CFA1" opacity="0.75" />
-                  <ellipse cx={tile.x + 4} cy={tile.y + 3} rx="3.5" ry="2" fill="#D5B67E" opacity="0.7" />
+                  <circle cx={tile.x} cy={tile.y} r={11} fill="#C8A569" />
+                  <ellipse cx={tile.x - 3} cy={tile.y - 2} rx="4" ry="2.2" fill="#E6CFA1" opacity="0.72" />
+                  <ellipse cx={tile.x + 4} cy={tile.y + 3} rx="3.5" ry="2" fill="#D5B67E" opacity="0.65" />
                 </g>
               );
             })}
           </g>
 
-          {/* 1E.5. Interactive Ground Hex Hit & Grid Layer (under 2.5D props so trees/mountains rise out of terrain) */}
+          {/* 1E.5. Interactive Ground Hit Layer (invisible hex grid by default; soft ellipse hover indicator) */}
           <g>
             {visibleTiles.map((tile) => {
               const explored = exploredSet.has(tile.k);
@@ -1605,26 +1723,40 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
                 (explored && isMicroPropBlocked(tile.q, tile.r, tile.terrain));
 
               return (
-                <polygon
-                  key={`hit_${tile.k}`}
-                  points={hexPolygonPoints(tile.x, tile.y, HEX_SIZE - 0.35)}
-                  fill="transparent"
-                  stroke={
-                    isHovered && explored
-                      ? isHardBlockedTile
-                        ? '#F87171'
-                        : '#F7D76B'
-                      : showGrid && explored && zoom >= 0.9
-                      ? 'rgba(255, 244, 200, 0.19)'
-                      : 'transparent'
-                  }
-                  strokeWidth={isHovered && explored ? 2.4 : 0.75}
-                  onMouseEnter={() => setHoveredHex({ q: tile.q, r: tile.r })}
-                  onMouseLeave={() => setHoveredHex(null)}
-                  onClick={() => handleHexClick(tile.q, tile.r)}
-                  onContextMenu={(e) => handleHexContextMenu(e, tile.q, tile.r)}
-                  className={explored && isHardBlockedTile ? 'cursor-not-allowed' : 'cursor-pointer'}
-                />
+                <g key={`hit_${tile.k}`}>
+                  <polygon
+                    points={hexPolygonPoints(tile.x, tile.y, HEX_SIZE - 0.35)}
+                    fill="transparent"
+                    stroke={
+                      showGrid && explored && zoom >= 0.9
+                        ? isHovered
+                          ? isHardBlockedTile
+                            ? '#F87171'
+                            : '#F7D76B'
+                          : 'rgba(255, 244, 200, 0.16)'
+                        : 'transparent'
+                    }
+                    strokeWidth={isHovered && showGrid && explored ? 2.2 : 0.7}
+                    onMouseEnter={() => setHoveredHex({ q: tile.q, r: tile.r })}
+                    onMouseLeave={() => setHoveredHex(null)}
+                    onClick={() => handleHexClick(tile.q, tile.r)}
+                    onContextMenu={(e) => handleHexContextMenu(e, tile.q, tile.r)}
+                    className={explored && isHardBlockedTile ? 'cursor-not-allowed' : 'cursor-pointer'}
+                  />
+                  {!showGrid && isHovered && explored && (
+                    <ellipse
+                      cx={tile.x}
+                      cy={tile.y + 6}
+                      rx={22}
+                      ry={10.5}
+                      fill={isHardBlockedTile ? 'rgba(248, 113, 113, 0.14)' : 'rgba(250, 224, 120, 0.16)'}
+                      stroke={isHardBlockedTile ? '#F87171' : '#F7D76B'}
+                      strokeWidth="1.6"
+                      opacity="0.82"
+                      pointerEvents="none"
+                    />
+                  )}
+                </g>
               );
             })}
           </g>
@@ -1651,7 +1783,8 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
                     key: `prop_${tile.k}`,
                     node: (
                       <g key={`prop_${tile.k}`} pointerEvents="none">
-                        <ellipse cx={tile.x + jx} cy={baseY - 7} rx={w * 0.44} ry={14} fill="#091B0A" opacity="0.58" />
+                        <ellipse cx={tile.x + jx + 5} cy={baseY - 4} rx={w * 0.44} ry={13.5} fill="url(#castShadow)" />
+                        <ellipse cx={tile.x + jx} cy={baseY - 5} rx={w * 0.42} ry={12.5} fill="url(#groundAO)" />
                         <SvgSprite
                           spriteKey="prop_forest"
                           x={tile.x - w / 2 + jx}
@@ -1660,7 +1793,7 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
                           height={h}
                           flipX={hVal % 2 === 0}
                         />
-                        <ellipse cx={tile.x + jx} cy={baseY - 5} rx={w * 0.25} ry={5} fill="#0E2510" opacity="0.5" />
+                        <ellipse cx={tile.x + jx} cy={baseY - 2} rx={w * 0.28} ry={4.5} fill="url(#groundAO)" opacity="0.65" />
                       </g>
                     ),
                   });
@@ -1677,9 +1810,10 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
                     key: `prop_${tile.k}`,
                     node: (
                       <g key={`prop_${tile.k}`} pointerEvents="none">
-                        {/* Wide grounded rocky skirt hiding steep diagonal lower cliff faces */}
-                        <ellipse cx={tile.x} cy={baseY - 12} rx={w * 0.48} ry={18} fill="#2B2622" opacity="0.82" />
-                        <ellipse cx={tile.x} cy={baseY - 7} rx={w * 0.42} ry={12} fill="#171411" opacity="0.65" />
+                        {/* Wide grounded rocky skirt & directional shadow anchoring cliff base */}
+                        <ellipse cx={tile.x + 8} cy={baseY - 6} rx={w * 0.48} ry={15} fill="url(#castShadow)" />
+                        <ellipse cx={tile.x} cy={baseY - 10} rx={w * 0.47} ry={17} fill="#2B2622" opacity="0.72" />
+                        <ellipse cx={tile.x} cy={baseY - 5} rx={w * 0.44} ry={11.5} fill="url(#groundAO)" />
                         <SvgSprite
                           spriteKey="prop_mountain"
                           x={tile.x - w / 2}
@@ -1688,7 +1822,7 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
                           height={h}
                           flipX={hVal % 2 === 0}
                         />
-                        <ellipse cx={tile.x} cy={baseY - 6} rx={w * 0.22} ry={4.5} fill="#2B2622" opacity="0.52" />
+                        <ellipse cx={tile.x} cy={baseY - 2} rx={w * 0.3} ry={4.5} fill="url(#groundAO)" opacity="0.58" />
                       </g>
                     ),
                   });
@@ -1714,12 +1848,6 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
                       : tile.terrain === 'swamp'
                       ? 'url(#groundBedSwamp)'
                       : 'url(#groundBedGrass)';
-                  const soilBase =
-                    tile.terrain === 'sand'
-                      ? '#6E5128'
-                      : tile.terrain === 'swamp'
-                      ? '#1D2C1A'
-                      : '#1F3B19';
                   const angle = flipX ? -meta.shadowAngle : meta.shadowAngle;
                   const shOx = flipX ? -meta.shadowOx : meta.shadowOx;
                   const shX = tile.x + shOx;
@@ -1732,35 +1860,24 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
                     key: `micro_${tile.k}`,
                     node: (
                       <g key={`micro_${tile.k}`} pointerEvents="none">
-                        {/* Wide biome-matched ground bed under the full prop footprint */}
-                        <ellipse cx={tile.x} cy={shY - 1} rx={meta.bedRx + 4} ry={meta.bedRy + 2} fill={groundBed} />
+                        {/* Soft angled ambient occlusion & directional shadow under full prop footprint */}
+                        <ellipse cx={tile.x + 3} cy={baseY - 1} rx={meta.bedRx + 5} ry={meta.bedRy + 2} fill="url(#castShadow)" />
+                        <ellipse cx={tile.x} cy={shY - 1} rx={meta.bedRx + 3} ry={meta.bedRy + 1} fill={groundBed} />
                         <ellipse
                           cx={shX}
-                          cy={shY - 1}
-                          rx={meta.bedRx * 0.92}
-                          ry={meta.bedRy * 0.8}
-                          fill={soilBase}
-                          opacity="0.56"
-                          transform={`rotate(${angle} ${shX} ${shY - 1})`}
-                        />
-                        {/* Tight angled contact shadow */}
-                        <ellipse
-                          cx={shX}
-                          cy={shY + 0.5}
-                          rx={meta.shadowRx}
-                          ry={meta.shadowRy}
-                          fill="#080B06"
-                          opacity="0.56"
-                          transform={`rotate(${angle} ${shX} ${shY + 0.5})`}
+                          cy={baseY - 1.5}
+                          rx={meta.shadowRx + 2}
+                          ry={meta.shadowRy + 1}
+                          fill="url(#groundAO)"
+                          transform={`rotate(${angle} ${shX} ${baseY - 1.5})`}
                         />
                         {micro.spriteKey === 'prop_fallen_log' && (
                           <ellipse
                             cx={tile.x + (flipX ? -9 : 9)}
-                            cy={tile.y + 9.5}
-                            rx="9.5"
+                            cy={baseY - 2}
+                            rx="10"
                             ry="4.2"
-                            fill="#080B06"
-                            opacity="0.58"
+                            fill="url(#groundAO)"
                           />
                         )}
                         <SvgSprite
@@ -1801,8 +1918,9 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
                       onContextMenu={(e) => handleHexContextMenu(e, castle.q, castle.r)}
                       className="cursor-pointer"
                     >
-                      <ellipse cx={x} cy={y + 15} rx="40" ry="13.5" fill="url(#groundBedGrass)" />
-                      <ellipse cx={x} cy={y + 16} rx="34" ry="10.5" fill="#000" opacity="0.54" />
+                      <ellipse cx={x + 7} cy={y + 16} rx="42" ry="13.5" fill="url(#castShadow)" />
+                      <ellipse cx={x} cy={y + 15} rx="42" ry="14" fill="url(#groundBedGrass)" />
+                      <ellipse cx={x} cy={y + 16} rx="38" ry="11.5" fill="url(#groundAO)" />
                       <g filter={castle.faction === 'necropolis' && isMaxCastle ? 'url(#glowEmerald)' : undefined}>
                         <SvgSprite
                           spriteKey={`castle_${castle.faction}`}
@@ -1854,8 +1972,9 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
                     >
                       {obj.type.startsWith('mine_') && (
                         <g>
-                          <ellipse cx={x} cy={y + 12.5} rx="27" ry="9" fill="url(#groundBedGrass)" />
-                          <ellipse cx={x} cy={y + 13} rx="23" ry="7" fill="#000" opacity="0.5" />
+                          <ellipse cx={x + 5} cy={y + 14} rx="27" ry="9" fill="url(#castShadow)" />
+                          <ellipse cx={x} cy={y + 13} rx="27" ry="9" fill="url(#groundBedGrass)" />
+                          <ellipse cx={x} cy={y + 13.5} rx="24" ry="7.8" fill="url(#groundAO)" />
                           <SvgSprite spriteKey="prop_mine" x={x - 31} y={y + 15 - 56} width={62} height={56} />
                           <circle cx={x} cy={y + 8} r="4.2" fill={mineColor(obj.type)} stroke="#1C1917" strokeWidth="1.4" />
                           <circle cx={x} cy={y + 8} r="2.2" fill={mineColor(obj.type)} stroke="#FFF8DC" strokeWidth="0.6" />
@@ -1876,24 +1995,27 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
 
                       {obj.type === 'windmill' && (
                         <g>
-                          <ellipse cx={x} cy={y + 12.5} rx="23" ry="8" fill="url(#groundBedGrass)" />
-                          <ellipse cx={x} cy={y + 13} rx="18" ry="6" fill="#000" opacity="0.5" />
+                          <ellipse cx={x + 5} cy={y + 14} rx="23" ry="8" fill="url(#castShadow)" />
+                          <ellipse cx={x} cy={y + 13} rx="24" ry="8.2" fill="url(#groundBedGrass)" />
+                          <ellipse cx={x} cy={y + 13.5} rx="20" ry="6.8" fill="url(#groundAO)" />
                           <SvgSprite spriteKey="prop_windmill" x={x - 31} y={y + 15 - 64} width={62} height={64} />
                         </g>
                       )}
 
                       {obj.type === 'water_wheel' && (
                         <g>
-                          <ellipse cx={x} cy={y + 13.5} rx="26" ry="9" fill="url(#groundBedGrass)" />
-                          <ellipse cx={x} cy={y + 14} rx="22" ry="7" fill="#0E3B56" opacity="0.58" />
+                          <ellipse cx={x + 5} cy={y + 15} rx="26" ry="8.8" fill="url(#castShadow)" />
+                          <ellipse cx={x} cy={y + 14} rx="27" ry="9.2" fill="url(#groundBedGrass)" />
+                          <ellipse cx={x} cy={y + 14.5} rx="23" ry="7.4" fill="url(#groundAO)" />
                           <SvgSprite spriteKey="prop_waterwheel" x={x - 32} y={y + 16 - 64} width={64} height={64} />
                         </g>
                       )}
 
                       {obj.type === 'arena' && (
                         <g>
-                          <ellipse cx={x} cy={y + 12} rx="31" ry="10.5" fill="url(#groundBedGrass)" />
-                          <ellipse cx={x} cy={y + 12.5} rx="26" ry="8.5" fill="#000" opacity="0.5" />
+                          <ellipse cx={x + 6} cy={y + 14} rx="31" ry="10.2" fill="url(#castShadow)" />
+                          <ellipse cx={x} cy={y + 13} rx="31" ry="10.5" fill="url(#groundBedGrass)" />
+                          <ellipse cx={x} cy={y + 13.5} rx="27" ry="9" fill="url(#groundAO)" />
                           <SvgSprite spriteKey="prop_arena" x={x - 34} y={y + 15 - 54} width={68} height={54} />
                           <text x={x} y={y + 23.5} textAnchor="middle" fontSize="7.5" fontWeight="700" fill="#FDE68A" stroke="#000" strokeWidth="2.2" paintOrder="stroke">
                             ARENA
@@ -1903,16 +2025,18 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
 
                       {obj.type === 'fountain_youth' && (
                         <g>
-                          <ellipse cx={x} cy={y + 11.5} rx="24" ry="8.5" fill="url(#groundBedGrass)" />
-                          <ellipse cx={x} cy={y + 12} rx="18" ry="6.2" fill="#000" opacity="0.46" />
+                          <ellipse cx={x + 4} cy={y + 13} rx="24" ry="8" fill="url(#castShadow)" />
+                          <ellipse cx={x} cy={y + 12} rx="24" ry="8.5" fill="url(#groundBedGrass)" />
+                          <ellipse cx={x} cy={y + 12.5} rx="20" ry="6.8" fill="url(#groundAO)" />
                           <SvgSprite spriteKey="prop_fountain" x={x - 28} y={y + 14 - 48} width={56} height={48} />
                         </g>
                       )}
 
                       {obj.type === 'resource_pile' && (
                         <g>
+                          <ellipse cx={x + 3.5} cy={y + 12} rx="21" ry="7" fill="url(#castShadow)" />
                           <ellipse cx={x} cy={y + 11.5} rx="21" ry="7.2" fill="url(#groundBedGrass)" />
-                          <ellipse cx={x} cy={y + 11.5} rx="16" ry="5.5" fill="#000" opacity="0.52" />
+                          <ellipse cx={x} cy={y + 11.8} rx="18" ry="6" fill="url(#groundAO)" />
                           <SvgSprite
                             spriteKey={
                               obj.resourceType === 'wood'
@@ -1939,32 +2063,35 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
 
                       {obj.type === 'treasure_chest' && (
                         <g>
+                          <ellipse cx={x + 3.5} cy={y + 12} rx="20" ry="6.5" fill="url(#castShadow)" />
                           <ellipse cx={x} cy={y + 11.5} rx="20" ry="6.8" fill="url(#groundBedGrass)" />
-                          <ellipse cx={x} cy={y + 11.5} rx="16" ry="5" fill="#000" opacity="0.5" />
+                          <ellipse cx={x} cy={y + 12} rx="17" ry="5.6" fill="url(#groundAO)" />
                           <SvgSprite spriteKey="prop_chest" x={x - 24} y={y + 13 - 42} width={48} height={42} />
                         </g>
                       )}
 
                       {obj.type === 'campfire' && (
                         <g>
-                          <ellipse cx={x} cy={y + 10.5} rx="22" ry="7.5" fill="#F97316" opacity="0.2" />
-                          <ellipse cx={x} cy={y + 10.5} rx="17" ry="5.8" fill="#000" opacity="0.46" />
+                          <ellipse cx={x} cy={y + 11.5} rx="23" ry="8" fill="#F97316" opacity="0.22" />
+                          <ellipse cx={x} cy={y + 11.5} rx="18" ry="6.2" fill="url(#groundAO)" />
                           <SvgSprite spriteKey="prop_campfire" x={x - 25} y={y + 13 - 44} width={50} height={44} />
                         </g>
                       )}
 
                       {obj.type === 'learning_stone' && (
                         <g>
+                          <ellipse cx={x + 4} cy={y + 14} rx="20" ry="7" fill="url(#castShadow)" />
                           <ellipse cx={x} cy={y + 13.5} rx="19" ry="7" fill="url(#groundBedGrass)" />
-                          <ellipse cx={x} cy={y + 13.5} rx="15" ry="5.5" fill="#000" opacity="0.52" />
+                          <ellipse cx={x} cy={y + 13.8} rx="17" ry="6" fill="url(#groundAO)" />
                           <SvgSprite spriteKey="prop_learning_stone" x={x - 25} y={y + 15 - 56} width={50} height={56} />
                         </g>
                       )}
 
                       {(obj.type === 'shrine_power' || obj.type === 'artifact_relic') && (
                         <g>
-                          <ellipse cx={x} cy={y + 12.5} rx="22" ry="7.5" fill="url(#groundBedGrass)" />
-                          <ellipse cx={x} cy={y + 12.5} rx="17" ry="5.8" fill="#000" opacity="0.48" />
+                          <ellipse cx={x + 4} cy={y + 13.5} rx="22" ry="7.4" fill="url(#castShadow)" />
+                          <ellipse cx={x} cy={y + 12.8} rx="22" ry="7.6" fill="url(#groundBedGrass)" />
+                          <ellipse cx={x} cy={y + 13.2} rx="19" ry="6.4" fill="url(#groundAO)" />
                           <SvgSprite
                             spriteKey={obj.type === 'artifact_relic' ? 'prop_artifact_relic' : 'prop_shrine'}
                             x={x - 27}
@@ -1977,7 +2104,8 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
 
                       {hasGuard && obj.guardedBy && (
                         <g>
-                          <ellipse cx={x} cy={y + 12} rx="18" ry="6" fill="#000" opacity="0.54" />
+                          <ellipse cx={x + 4} cy={y + 13} rx="20" ry="6.5" fill="url(#castShadow)" />
+                          <ellipse cx={x} cy={y + 12.8} rx="19" ry="6.4" fill="url(#groundAO)" />
                           <SvgSprite
                             spriteKey={obj.guardedBy[0].creatureId}
                             x={x - 29}
@@ -2000,12 +2128,17 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
               for (const hero of visibleHeroes) {
                 const k = hexKey(hero.q, hero.r);
                 if (!exploredSet.has(k) && hero.ownerId !== viewingPlayerId) continue;
-                const { x, y } = hexToPixel(hero.q, hero.r, HEX_SIZE);
+                const basePos = hexToPixel(hero.q, hero.r, HEX_SIZE);
+                const animPos = heroAnimPos[hero.id];
+                const x = animPos ? animPos.x : basePos.x;
+                const y = animPos ? animPos.y : basePos.y;
                 const isSelected = hero.id === state.selectedHeroId;
                 const color = playerColorById.get(hero.ownerId) || '#2F6CD6';
                 const facing = heroFacingRef.current.get(hero.id)?.facing || 1;
                 const isWalking =
-                  movingHeroIds.has(hero.id) || (isMarching && hero.id === state.selectedHeroId);
+                  Boolean(animPos) ||
+                  movingHeroIds.has(hero.id) ||
+                  (isMarching && hero.id === state.selectedHeroId);
 
                 items.push({
                   sortY: y + 15,
@@ -2014,7 +2147,7 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
                   node: (
                     <g
                       key={`hero_${hero.id}`}
-                      transform={`translate(${x}, ${y})`}
+                      transform={`translate(${x.toFixed(1)}, ${y.toFixed(1)})`}
                       onMouseEnter={() => setHoveredHex({ q: hero.q, r: hero.r })}
                       onClick={(e) => {
                         e.stopPropagation();
@@ -2022,7 +2155,7 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
                       }}
                       onContextMenu={(e) => handleHexContextMenu(e, hero.q, hero.r)}
                       filter={isSelected ? 'url(#glowGold)' : undefined}
-                      className="cursor-pointer hero-slide"
+                      className="cursor-pointer"
                     >
                       {isSelected && (
                         <ellipse
@@ -2037,22 +2170,30 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
                         />
                       )}
                       <ellipse
-                        cx={0}
-                        cy={14}
-                        rx="20"
-                        ry="6.5"
-                        fill="#000"
-                        opacity="0.54"
+                        cx={4}
+                        cy={14.5}
+                        rx="22"
+                        ry="6.8"
+                        fill="url(#castShadow)"
                         className={isWalking ? 'animate-shadow-breathe' : undefined}
                       />
-                      <g className={isWalking ? 'animate-hero-gallop' : undefined}>
-                        <SvgSprite
+                      <ellipse
+                        cx={0}
+                        cy={13.5}
+                        rx="20"
+                        ry="6.4"
+                        fill="url(#groundAO)"
+                        className={isWalking ? 'animate-shadow-breathe' : undefined}
+                      />
+                      <g>
+                        <ArticulatedSvgSprite
                           spriteKey={`hero_${hero.faction}`}
                           x={-33}
                           y={-51}
                           width={66}
-                          height={67}
+                          height={66}
                           flipX={facing === -1}
+                          mode={isWalking ? 'move' : 'idle'}
                         />
                         <g transform={`translate(${facing === -1 ? -14 : 14}, 0)`}>
                           <line x1={0} y1={-4} x2={0} y2={-42} stroke="#1C1917" strokeWidth="2" />

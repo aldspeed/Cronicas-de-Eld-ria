@@ -99,6 +99,217 @@ export const SvgSprite: React.FC<SvgSpriteProps> = ({
   );
 };
 
+export type ArticulatedRig = 'mounted' | 'winged' | 'serpentine' | 'biped';
+export type ArticulatedMode = 'idle' | 'move' | 'attack';
+
+const MOUNTED_KEYS = new Set([
+  'hero_order',
+  'hero_necropolis',
+  'hero_arcane',
+  'cavalier',
+  'dread_knight',
+]);
+const WINGED_KEYS = new Set(['griffin', 'archangel', 'gargoyle', 'bone_dragon', 'ruby_dragon']);
+const SERPENTINE_KEYS = new Set(['wraith', 'genie', 'naga_queen']);
+
+export function getArticulatedRig(spriteKey: string): ArticulatedRig {
+  if (MOUNTED_KEYS.has(spriteKey)) return 'mounted';
+  if (WINGED_KEYS.has(spriteKey)) return 'winged';
+  if (SERPENTINE_KEYS.has(spriteKey)) return 'serpentine';
+  return 'biped';
+}
+
+interface ArticulatedSvgSpriteProps extends SvgSpriteProps {
+  mode: ArticulatedMode;
+}
+
+/**
+ * Slices a single painted sprite into overlapping anatomical regions pivoted at real joints
+ * so legs stride, horse hooves gallop, arms/weapons swing, wings flap, and tails swish.
+ * When idle, renders the single crisp unclipped image with zero overhead.
+ */
+export const ArticulatedSvgSprite: React.FC<ArticulatedSvgSpriteProps> = ({
+  spriteKey,
+  x,
+  y,
+  width,
+  height,
+  flipX = false,
+  opacity = 1,
+  mode,
+  className = '',
+}) => {
+  const spriteUrl = useSpriteUrl(spriteKey);
+  const rawId = React.useId().replace(/[^a-zA-Z0-9_-]/g, '');
+
+  if (!spriteUrl) return null;
+
+  if (mode === 'idle') {
+    return (
+      <SvgSprite
+        spriteKey={spriteKey}
+        x={x}
+        y={y}
+        width={width}
+        height={height}
+        flipX={flipX}
+        opacity={opacity}
+        className={className}
+      />
+    );
+  }
+
+  const rig = getArticulatedRig(spriteKey);
+  const cx = x + width / 2;
+  const img = (
+    <image
+      href={spriteUrl}
+      x={x}
+      y={y}
+      width={width}
+      height={height}
+      preserveAspectRatio="xMidYMax meet"
+      opacity={opacity}
+      style={{ pointerEvents: 'none' }}
+    />
+  );
+
+  const origin = (px: number, py: number): React.CSSProperties => ({
+    transformOrigin: `${(x + width * px).toFixed(1)}px ${(y + height * py).toFixed(1)}px`,
+  });
+
+  const clipRect = (id: string, rx: number, ry: number, rw: number, rh: number, round = 3) => (
+    <clipPath id={id}>
+      <rect
+        x={x + width * rx}
+        y={y + height * ry}
+        width={width * rw}
+        height={height * rh}
+        rx={round}
+        ry={round}
+      />
+    </clipPath>
+  );
+
+  const part = (clipId: string, cls: string | undefined, px: number, py: number) => (
+    <g className={cls} style={origin(px, py)}>
+      <g clipPath={`url(#${clipId})`}>{img}</g>
+    </g>
+  );
+
+  const isAttack = mode === 'attack';
+
+  let content: React.ReactNode;
+
+  if (rig === 'mounted') {
+    const idTail = `${rawId}_ht`;
+    const idRL = `${rawId}_hrl`;
+    const idRR = `${rawId}_hrr`;
+    const idFL = `${rawId}_hfl`;
+    const idFR = `${rawId}_hfr`;
+    const idBody = `${rawId}_hb`;
+    const idHead = `${rawId}_hh`;
+    const idRider = `${rawId}_hrd`;
+
+    content = (
+      <g className={className}>
+        <defs>
+          {clipRect(idTail, 0, 0.52, 0.2, 0.44, 4)}
+          {clipRect(idRL, 0.14, 0.62, 0.19, 0.4, 4)}
+          {clipRect(idRR, 0.28, 0.62, 0.19, 0.4, 4)}
+          {clipRect(idFL, 0.53, 0.62, 0.2, 0.4, 4)}
+          {clipRect(idFR, 0.68, 0.6, 0.32, 0.42, 4)}
+          {clipRect(idBody, 0.16, 0.44, 0.6, 0.27, 6)}
+          {clipRect(idHead, 0.66, 0.32, 0.34, 0.36, 6)}
+          {clipRect(idRider, 0.14, 0, 0.62, 0.56, 6)}
+        </defs>
+        {part(idTail, 'limb-tail-swish', 0.18, 0.56)}
+        {part(idRL, isAttack ? 'limb-horse-rb' : 'limb-horse-ra', 0.26, 0.63)}
+        {part(idRR, isAttack ? 'limb-horse-ra' : 'limb-horse-rb', 0.36, 0.63)}
+        {part(idFL, isAttack ? 'limb-horse-fb' : 'limb-horse-fa', 0.62, 0.62)}
+        {part(idFR, isAttack ? 'limb-horse-fa' : 'limb-horse-fb', 0.72, 0.62)}
+        {part(idHead, 'limb-head-nod', 0.68, 0.56)}
+        <g clipPath={`url(#${idBody})`}>{img}</g>
+        {part(idRider, isAttack ? 'limb-arm-strike' : 'limb-rider-pump', 0.44, 0.52)}
+      </g>
+    );
+  } else if (rig === 'winged') {
+    const idWingL = `${rawId}_wl`;
+    const idWingR = `${rawId}_wr`;
+    const idLegs = `${rawId}_wg`;
+    const idTorso = `${rawId}_wt`;
+
+    content = (
+      <g className={className}>
+        <defs>
+          {clipRect(idWingL, 0, 0, 0.44, 0.64, 8)}
+          {clipRect(idWingR, 0.58, 0, 0.42, 0.5, 8)}
+          {clipRect(idLegs, 0.14, 0.62, 0.72, 0.4, 6)}
+          {clipRect(idTorso, 0.28, 0.1, 0.46, 0.62, 8)}
+        </defs>
+        {part(idWingL, 'limb-wing-l', 0.4, 0.36)}
+        {part(idWingR, 'limb-wing-r', 0.62, 0.36)}
+        {part(idLegs, 'limb-claw-tuck', 0.5, 0.62)}
+        {part(idTorso, isAttack ? 'limb-arm-strike' : 'limb-rider-pump', 0.5, 0.5)}
+      </g>
+    );
+  } else if (rig === 'serpentine') {
+    const idTail = `${rawId}_st`;
+    const idArmL = `${rawId}_sal`;
+    const idArmR = `${rawId}_sar`;
+    const idTorso = `${rawId}_str`;
+
+    content = (
+      <g className={className}>
+        <defs>
+          {clipRect(idTail, 0, 0.52, 1, 0.5, 6)}
+          {clipRect(idArmL, 0, 0.12, 0.34, 0.48, 6)}
+          {clipRect(idArmR, 0.66, 0.12, 0.34, 0.48, 6)}
+          {clipRect(idTorso, 0.26, 0, 0.48, 0.56, 6)}
+        </defs>
+        {part(idTail, 'limb-tail-slither', 0.5, 0.54)}
+        {part(idArmL, 'limb-biped-al', 0.32, 0.32)}
+        {part(idArmR, isAttack ? 'limb-arm-strike' : 'limb-biped-ar', 0.68, 0.32)}
+        <g clipPath={`url(#${idTorso})`}>{img}</g>
+      </g>
+    );
+  } else {
+    // Bipedal walker (legs alternate opposite, arms/weapons pump opposite legs, torso bridges joints)
+    const idLegL = `${rawId}_bl`;
+    const idLegR = `${rawId}_br`;
+    const idArmL = `${rawId}_bal`;
+    const idArmR = `${rawId}_bar`;
+    const idTorso = `${rawId}_bt`;
+
+    content = (
+      <g className={className}>
+        <defs>
+          {clipRect(idLegL, 0.08, 0.54, 0.44, 0.48, 4)}
+          {clipRect(idLegR, 0.48, 0.54, 0.44, 0.48, 4)}
+          {clipRect(idArmL, 0, 0.14, 0.34, 0.5, 5)}
+          {clipRect(idArmR, 0.64, 0.12, 0.36, 0.52, 5)}
+          {clipRect(idTorso, 0.24, 0, 0.52, 0.58, 6)}
+        </defs>
+        {part(idLegL, isAttack ? undefined : 'limb-biped-ll', 0.4, 0.56)}
+        {part(idLegR, isAttack ? undefined : 'limb-biped-lr', 0.6, 0.56)}
+        {part(idArmL, 'limb-biped-al', 0.32, 0.3)}
+        {part(idArmR, isAttack ? 'limb-arm-strike' : 'limb-biped-ar', 0.68, 0.3)}
+        {part(idTorso, isAttack ? 'limb-rider-pump' : undefined, 0.5, 0.52)}
+      </g>
+    );
+  }
+
+  if (flipX) {
+    return (
+      <g transform={`translate(${cx * 2}, 0) scale(-1, 1)`} style={{ pointerEvents: 'none' }}>
+        {content}
+      </g>
+    );
+  }
+
+  return content;
+};
+
 interface HeroPortraitProps {
   portrait: HeroPortraitKey;
   name: string;

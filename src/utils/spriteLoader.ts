@@ -210,19 +210,30 @@ function extractTransparentSprite(img: HTMLImageElement, spec: SpriteSpec): stri
 
     wctx.putImageData(imgData, 0, 0);
 
-    // Find tight bounding box of non-transparent pixels
+    // Find tight bounding box of real non-transparent pixels (skip isolated 1px JPEG specks)
     let minX = sw;
     let minY = sh;
     let maxX = -1;
     let maxY = -1;
     for (let y = 0; y < sh; y++) {
+      let rowOpaqueCount = 0;
+      let rowStrongCount = 0;
+      let rowMinX = sw;
+      let rowMaxX = -1;
       for (let x = 0; x < sw; x++) {
-        if (data[(y * sw + x) * 4 + 3] > 28) {
-          if (x < minX) minX = x;
-          if (x > maxX) maxX = x;
-          if (y < minY) minY = y;
-          if (y > maxY) maxY = y;
+        const a = data[(y * sw + x) * 4 + 3];
+        if (a > 42) {
+          rowOpaqueCount++;
+          if (a > 140) rowStrongCount++;
+          if (x < rowMinX) rowMinX = x;
+          if (x > rowMaxX) rowMaxX = x;
         }
+      }
+      if (rowOpaqueCount >= 2 || rowStrongCount >= 1) {
+        if (rowMinX < minX) minX = rowMinX;
+        if (rowMaxX > maxX) maxX = rowMaxX;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
       }
     }
 
@@ -239,12 +250,12 @@ function extractTransparentSprite(img: HTMLImageElement, spec: SpriteSpec): stri
     const octx = out.getContext('2d');
     if (!octx) return null;
 
-    const maxDraw = outSize * 0.92;
+    const maxDraw = outSize * (spec.ground ? 0.95 : 0.92);
     const scale = Math.min(maxDraw / cropW, maxDraw / cropH);
     const dw = cropW * scale;
     const dh = cropH * scale;
     const dx = (outSize - dw) / 2;
-    const dy = spec.ground ? outSize * 0.99 - dh : (outSize - dh) / 2;
+    const dy = spec.ground ? outSize - dh : (outSize - dh) / 2;
 
     octx.imageSmoothingEnabled = true;
     octx.imageSmoothingQuality = 'high';

@@ -25,8 +25,8 @@ import { hexKey } from './hexMath.ts';
  * Altere nomes de título, facções, heróis, criaturas, magias e artefatos aqui.
  */
 export const GAME_BRAND = {
-  title: 'Heroes of Might and Magic III',
-  subtitle: 'A Restauração de Erathia · Edição Web',
+  title: 'A Era dos Dragões',
+  subtitle: 'O Despertar das Cinzas',
 };
 
 export const PLAYER_COLORS = ['#2F6CD6', '#C93434', '#26945A', '#D6951D'];

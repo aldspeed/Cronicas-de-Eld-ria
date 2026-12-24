@@ -34,7 +34,7 @@ import {
   hexKey,
   hexToPixel,
 } from '../shared/hexMath.ts';
-import { CreatureArt, HeroPortrait, SvgSprite } from './CreatureArt.tsx';
+import { ArticulatedSvgSprite, CreatureArt, HeroPortrait, SvgSprite } from './CreatureArt.tsx';
 
 interface CombatArenaProps {
   state: GameState;
@@ -140,7 +140,21 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
   const [battleLogOpen, setBattleLogOpen] = useState(false);
   const [highlightedUnitUid, setHighlightedUnitUid] = useState<string | null>(null);
   const [bgError, setBgError] = useState(false);
-  const [battleZoom, setBattleZoom] = useState<number>(2);
+  const [battleZoom, setBattleZoom] = useState<number>(1);
+  const [unitAnimPos, setUnitAnimPos] = useState<Record<string, { x: number; y: number }>>({});
+  const [movingUnitIds, setMovingUnitIds] = useState<Set<string>>(() => new Set());
+  const [battleDust, setBattleDust] = useState<{ id: string; x: number; y: number; dx: number }[]>([]);
+  const unitPrevGridRef = React.useRef<Map<string, { q: number; r: number }>>(new Map());
+  const unitCurrPosRef = React.useRef<Map<string, { x: number; y: number }>>(new Map());
+  const unitMoveFlipRef = React.useRef<Map<string, boolean>>(new Map());
+  const unitAnimsRef = React.useRef<
+    Map<
+      string,
+      { fromX: number; fromY: number; toX: number; toY: number; start: number; dur: number; flying: boolean }
+    >
+  >(new Map());
+  const unitAnimRafRef = React.useRef<number | null>(null);
+  const unitMoveTimersRef = React.useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
   const battleScrollRef = React.useRef<HTMLDivElement | null>(null);
   const battleDragRef = React.useRef<{
     active: boolean;
@@ -325,30 +339,170 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
     reachableHexes,
   ]);
 
+  // Smooth 60fps walking/flying animation across combat hexes (never breaks on Y-sort reorder)
+  useEffect(() => {
+    if (!combat) {
+      unitPrevGridRef.current.clear();
+      unitCurrPosRef.current.clear();
+      unitMoveFlipRef.current.clear();
+      unitAnimsRef.current.clear();
+      return;
+    }
+
+    const now = performance.now();
+    const stepped: string[] = [];
+    const newDust: { id: string; x: number; y: number; dx: number }[] = [];
+
+    for (const u of combat.units) {
+      if (u.count <= 0) continue;
+      const targetPos = combatHexPos(u.q, u.r);
+      const prev = unitPrevGridRef.current.get(u.uid);
+      if (!prev) {
+        unitPrevGridRef.current.set(u.uid, { q: u.q, r: u.r });
+        unitCurrPosRef.current.set(u.uid, targetPos);
+        continue;
+      }
+      if (prev.q !== u.q || prev.r !== u.r) {
+        const oldPos = unitCurrPosRef.current.get(u.uid) || combatHexPos(prev.q, prev.r);
+        const dx = targetPos.x - oldPos.x;
+        const flying = CREATURES[u.creatureId].abilities.includes('flying');
+        const dist = Math.hypot(dx, targetPos.y - oldPos.y);
+        const dur = flying ? 440 : Math.min(540, Math.max(300, Math.round(dist * 2.1)));
+        unitPrevGridRef.current.set(u.uid, { q: u.q, r: u.r });
+        unitAnimsRef.current.set(u.uid, {
+          fromX: oldPos.x,
+          fromY: oldPos.y,
+          toX: targetPos.x,
+          toY: targetPos.y,
+          start: now,
+          dur,
+          flying,
+        });
+        if (Math.abs(dx) > 4) {
+          unitMoveFlipRef.current.set(u.uid, dx < 0);
+        }
+        stepped.push(u.uid);
+
+        if (!flying) {
+          const stamp = `${u.uid}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+          const dir = dx < 0 ? 1 : -1;
+          newDust.push(
+            { id: `${stamp}_1`, x: oldPos.x + dir * 6, y: oldPos.y + 9, dx: dir * 14 },
+            { id: `${stamp}_2`, x: (oldPos.x + targetPos.x) / 2, y: (oldPos.y + targetPos.y) / 2 + 9, dx: dir * 10 }
+          );
+        }
+      }
+    }
+
+    if (unitAnimsRef.current.size > 0 && unitAnimRafRef.current === null) {
+      const tick = (ts: number) => {
+        const snap: Record<string, { x: number; y: number }> = {};
+        unitAnimsRef.current.forEach((anim, uid) => {
+          const rawT = Math.min(1, (ts - anim.start) / anim.dur);
+          const t = anim.flying
+            ? 1 - Math.pow(1 - rawT, 3)
+            : rawT < 0.5
+            ? 2 * rawT * rawT
+            : 1 - Math.pow(-2 * rawT + 2, 2) / 2;
+          const x = anim.fromX + (anim.toX - anim.fromX) * t;
+          const y = anim.fromY + (anim.toY - anim.fromY) * t;
+          unitCurrPosRef.current.set(uid, { x, y });
+          if (rawT < 1) {
+            snap[uid] = { x, y };
+          } else {
+            unitAnimsRef.current.delete(uid);
+          }
+        });
+        setUnitAnimPos(snap);
+        if (unitAnimsRef.current.size > 0) {
+          unitAnimRafRef.current = requestAnimationFrame(tick);
+        } else {
+          unitAnimRafRef.current = null;
+        }
+      };
+      unitAnimRafRef.current = requestAnimationFrame(tick);
+    }
+
+    if (stepped.length > 0) {
+      setMovingUnitIds((curr) => {
+        const next = new Set(curr);
+        for (const uid of stepped) next.add(uid);
+        return next;
+      });
+      for (const uid of stepped) {
+        const oldTimer = unitMoveTimersRef.current.get(uid);
+        if (oldTimer) clearTimeout(oldTimer);
+        const anim = unitAnimsRef.current.get(uid);
+        const waitMs = (anim?.dur || 420) + 40;
+        const timer = setTimeout(() => {
+          unitMoveFlipRef.current.delete(uid);
+          setMovingUnitIds((curr) => {
+            if (!curr.has(uid)) return curr;
+            const next = new Set(curr);
+            next.delete(uid);
+            return next;
+          });
+          unitMoveTimersRef.current.delete(uid);
+        }, waitMs);
+        unitMoveTimersRef.current.set(uid, timer);
+      }
+    }
+
+    if (newDust.length > 0) {
+      setBattleDust((curr) => [...curr.slice(-16), ...newDust]);
+      const ids = new Set(newDust.map((d) => d.id));
+      setTimeout(() => {
+        setBattleDust((curr) => curr.filter((p) => !ids.has(p.id)));
+      }, 480);
+    }
+  }, [combat]);
+
+  useEffect(() => {
+    return () => {
+      unitMoveTimersRef.current.forEach((t) => clearTimeout(t));
+      if (unitAnimRafRef.current !== null) cancelAnimationFrame(unitAnimRafRef.current);
+    };
+  }, []);
+
   if (!combat) return null;
 
-  const svgWidth = Math.ceil(COMBAT_HEX_SIZE * Math.sqrt(3) * (combat.width + 0.8) + 128);
-  const svgHeight = Math.ceil(COMBAT_HEX_SIZE * 1.5 * combat.height * PERSP_Y + 124);
+  const viewBoxMinX = -108;
+  const viewBoxMinY = -96;
+  const viewBoxRight = Math.max(
+    972,
+    Math.ceil(COMBAT_HEX_SIZE * Math.sqrt(3) * (combat.width + 0.5) + 46)
+  );
+  const viewBoxBottom = Math.ceil(
+    COMBAT_HEX_SIZE * 1.5 * Math.max(1, combat.height - 1) * PERSP_Y + 38
+  );
+  const svgWidth = viewBoxRight - viewBoxMinX;
+  const svgHeight = viewBoxBottom - viewBoxMinY;
+  const svgHeightFrac = 0.8;
   const stageBaseW = svgWidth;
-  const stageBaseH = Math.ceil(svgHeight / 0.76);
+  const stageBaseH = Math.ceil(svgHeight / svgHeightFrac);
 
   // Smoothly auto-center zoomed battlefield camera on the active unit
   useEffect(() => {
     const el = battleScrollRef.current;
     if (!el || !activeUnit || combat.status !== 'active') return;
+    if (battleZoom <= 1) {
+      el.scrollLeft = 0;
+      el.scrollTop = 0;
+      return;
+    }
     const pt = combatHexPos(activeUnit.q, activeUnit.r);
-    const normX = (pt.x + 86) / Math.max(1, svgWidth);
-    const normY = (pt.y + 92) / Math.max(1, svgHeight);
+    const normX = (pt.x - viewBoxMinX) / Math.max(1, svgWidth);
+    const normY = (pt.y - viewBoxMinY) / Math.max(1, svgHeight);
     const stageW = el.scrollWidth;
     const stageH = el.scrollHeight;
-    const svgTopFrac = 0.24;
+    const svgTopFrac = 1 - svgHeightFrac;
     const targetLeft = Math.max(0, normX * stageW - el.clientWidth / 2);
-    const targetTop = Math.max(0, (svgTopFrac + normY * 0.76) * stageH - el.clientHeight / 2);
+    const targetTop = Math.max(0, (svgTopFrac + normY * svgHeightFrac) * stageH - el.clientHeight / 2);
     const raf = requestAnimationFrame(() => {
       el.scrollTo({ left: targetLeft, top: targetTop, behavior: 'smooth' });
     });
     return () => cancelAnimationFrame(raf);
-  }, [activeUnit?.uid, battleZoom, combat.status, svgWidth, svgHeight]);
+  }, [activeUnit?.uid, battleZoom, combat.status, svgWidth, svgHeight, viewBoxMinX, viewBoxMinY]);
 
   const unitAtHex = (q: number, r: number): CombatUnit | undefined =>
     combat.units.find((u) => u.count > 0 && u.q === q && u.r === r);
@@ -500,7 +654,7 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 bg-black/90 flex items-center justify-center p-1.5 sm:p-2.5">
-      <div className="w-full max-w-7xl h-[97vh] homm-frame-border homm-panel flex flex-col overflow-hidden">
+      <div className="w-full max-w-[1440px] h-[97vh] homm-frame-border homm-panel flex flex-col overflow-hidden">
         {/* Top Combat Header with Flanking HoMM3 Hero Portraits & War Machines */}
         <div className="px-3 sm:px-4 py-2 bg-[#1A120B] border-b-2 border-[#8C6D2E] flex items-center justify-between gap-3 shrink-0">
           {/* Attacker Hero */}
@@ -773,15 +927,15 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
             onMouseLeave={() => {
               battleDragRef.current.active = false;
             }}
-            className={`w-full h-full overflow-auto flex ${
-              battleZoom > 1 ? 'cursor-grab active:cursor-grabbing' : ''
+            className={`w-full h-full flex ${
+              battleZoom > 1 ? 'overflow-auto cursor-grab active:cursor-grabbing' : 'overflow-hidden'
             }`}
           >
             <div
               className="relative shrink-0 m-auto flex flex-col items-center justify-end"
               style={{
-                width: battleZoom === 1 ? '100%' : `${Math.round(stageBaseW * battleZoom)}px`,
-                height: battleZoom === 1 ? '100%' : `${Math.round(stageBaseH * battleZoom)}px`,
+                width: battleZoom <= 1 ? '100%' : `${Math.round(stageBaseW * battleZoom)}px`,
+                height: battleZoom <= 1 ? '100%' : `${Math.round(stageBaseH * battleZoom)}px`,
               }}
             >
               {!bgError && (
@@ -796,18 +950,30 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
               <div className="absolute inset-0 bg-gradient-to-t from-black/40 via-transparent to-black/15 pointer-events-none" />
 
           <svg
-            width={battleZoom === 1 ? svgWidth : '100%'}
-            height={battleZoom === 1 ? svgHeight : '76%'}
-            viewBox={`-86 -92 ${svgWidth} ${svgHeight}`}
+            width="100%"
+            height="80%"
+            viewBox={`${viewBoxMinX} ${viewBoxMinY} ${svgWidth} ${svgHeight}`}
             preserveAspectRatio="xMidYMax meet"
-            className={`relative z-10 select-none ${
-              battleZoom === 1 ? 'w-full max-w-[1220px] h-[76%]' : 'w-full h-[76%]'
-            }`}
+            className="relative z-10 select-none w-full h-[80%]"
           >
-            {/* Flanking Mounted Hero Commanders painted on battlefield horizon flanks */}
+            <defs>
+              <radialGradient id="battleGroundAO" cx="50%" cy="50%" r="50%">
+                <stop offset="0%" stopColor="#050403" stopOpacity="0.78" />
+                <stop offset="55%" stopColor="#090705" stopOpacity="0.46" />
+                <stop offset="100%" stopColor="#090705" stopOpacity="0" />
+              </radialGradient>
+              <radialGradient id="battleCastShadow" cx="50%" cy="50%" r="50%">
+                <stop offset="0%" stopColor="#0A0806" stopOpacity="0.52" />
+                <stop offset="68%" stopColor="#0A0806" stopOpacity="0.22" />
+                <stop offset="100%" stopColor="#0A0806" stopOpacity="0" />
+              </radialGradient>
+            </defs>
+
+            {/* Flanking Mounted Hero Commanders planted on battlefield horizon flanks */}
             {atkHero && (
               <g pointerEvents="none">
-                <ellipse cx={-56} cy={40} rx={24} ry={8} fill="#000" opacity="0.45" />
+                <ellipse cx={-50} cy={42} rx={30} ry={9.5} fill="url(#battleCastShadow)" />
+                <ellipse cx={-56} cy={41} rx={27} ry={8.8} fill="url(#battleGroundAO)" />
                 <SvgSprite
                   spriteKey={`hero_${atkHero.faction}`}
                   x={-98}
@@ -819,7 +985,8 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
             )}
             {defHero && (
               <g pointerEvents="none">
-                <ellipse cx={918} cy={40} rx={24} ry={8} fill="#000" opacity="0.45" />
+                <ellipse cx={912} cy={42} rx={30} ry={9.5} fill="url(#battleCastShadow)" />
+                <ellipse cx={918} cy={41} rx={27} ry={8.8} fill="url(#battleGroundAO)" />
                 <SvgSprite
                   spriteKey={`hero_${defHero.faction}`}
                   x={876}
@@ -832,10 +999,11 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
             )}
             {/* Attacker War Machine Miniatures standing along the Left Ground Flank */}
             {combat.attackerWarMachines.length > 0 && (
-              <g pointerEvents="none" opacity="0.96">
+              <g pointerEvents="none" opacity="0.98">
                 {combat.attackerWarMachines.includes('ballista') && (
                   <g transform="translate(-34, 72) scale(1.2)">
-                    <ellipse cx="0" cy="11" rx="12" ry="4" fill="#000" opacity="0.4" />
+                    <ellipse cx="2" cy="12" rx="14" ry="4.8" fill="url(#battleCastShadow)" />
+                    <ellipse cx="0" cy="11.5" rx="12" ry="4.2" fill="url(#battleGroundAO)" />
                     <rect x="-8" y="4" width="16" height="5" rx="1" fill="#5C3D1E" stroke="#1A1006" strokeWidth="1" />
                     <path d="M-7 0 Q0 -8 7 0" fill="none" stroke="#CBD5E1" strokeWidth="2" />
                     <line x1="-2" y1="-2" x2="10" y2="-2" stroke="#F8FAFC" strokeWidth="1.6" />
@@ -845,7 +1013,8 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
                 )}
                 {combat.attackerWarMachines.includes('ammo_cart') && (
                   <g transform="translate(-34, 152) scale(1.2)">
-                    <ellipse cx="0" cy="11" rx="12" ry="4" fill="#000" opacity="0.4" />
+                    <ellipse cx="2" cy="11.5" rx="14" ry="4.6" fill="url(#battleCastShadow)" />
+                    <ellipse cx="0" cy="11" rx="12" ry="4.2" fill="url(#battleGroundAO)" />
                     <rect x="-8" y="-3" width="16" height="10" rx="1" fill="#6E4720" stroke="#1A1006" strokeWidth="1" />
                     <line x1="-4" y1="-6" x2="-4" y2="-2" stroke="#E2E8F0" strokeWidth="1.5" />
                     <line x1="0" y1="-7" x2="0" y2="-2" stroke="#FDE047" strokeWidth="1.5" />
@@ -856,7 +1025,8 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
                 )}
                 {combat.attackerWarMachines.includes('first_aid_tent') && (
                   <g transform="translate(-34, 232) scale(1.2)">
-                    <ellipse cx="0" cy="8" rx="12" ry="4" fill="#000" opacity="0.4" />
+                    <ellipse cx="2" cy="8" rx="13.5" ry="4.4" fill="url(#battleCastShadow)" />
+                    <ellipse cx="0" cy="7.5" rx="12" ry="4" fill="url(#battleGroundAO)" />
                     <polygon points="0,-10 -9,7 9,7" fill="#F1E7D0" stroke="#5C3D1E" strokeWidth="1.2" />
                     <line x1="0" y1="-2" x2="0" y2="5" stroke="#DC2626" strokeWidth="2" />
                     <line x1="-3.5" y1="1.5" x2="3.5" y2="1.5" stroke="#DC2626" strokeWidth="2" />
@@ -976,6 +1146,8 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
                     {/* Destructible Siege Wall */}
                     {obs?.kind === 'wall' && (
                       <g pointerEvents="none">
+                        <ellipse cx={x + 5} cy={y + 14} rx="24" ry="7.8" fill="url(#battleCastShadow)" />
+                        <ellipse cx={x} cy={y + 13} rx="22" ry="6.8" fill="url(#battleGroundAO)" />
                         <rect
                           x={x - 17}
                           y={y - 15}
@@ -1017,6 +1189,8 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
                     {/* Destructible Siege Gatehouse */}
                     {obs?.kind === 'gate' && (
                       <g pointerEvents="none">
+                        <ellipse cx={x + 5} cy={y + 15} rx="25" ry="8" fill="url(#battleCastShadow)" />
+                        <ellipse cx={x} cy={y + 14} rx="23" ry="7" fill="url(#battleGroundAO)" />
                         <rect
                           x={x - 18}
                           y={y - 16}
@@ -1050,21 +1224,41 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
                       </g>
                     )}
 
-                    {/* Natural Obstacles */}
+                    {/* Grounded Natural Obstacles with Ambient Occlusion & Cast Shadows */}
                     {obs && obs.kind !== 'wall' && obs.kind !== 'gate' && obs.kind !== 'moat' && (
-                      <polygon
-                        points={`${x - 14},${y + 11} ${x - 4},${y - 12} ${x + 9},${y - 7} ${x + 15},${y + 11}`}
-                        fill={
-                          obs.kind === 'tree'
-                            ? '#166534'
-                            : obs.kind === 'ruin'
-                            ? '#78716C'
-                            : '#57534E'
-                        }
-                        stroke="#1C1917"
-                        strokeWidth="1.4"
-                        pointerEvents="none"
-                      />
+                      <g pointerEvents="none">
+                        <ellipse cx={x + 5} cy={y + 11.5} rx="22" ry="7.2" fill="url(#battleCastShadow)" />
+                        <ellipse cx={x} cy={y + 10.5} rx="19" ry="6.2" fill="url(#battleGroundAO)" />
+                        {obs.kind === 'tree' ? (
+                          <>
+                            <rect x={x - 3.5} y={y - 2} width="7" height="13" rx="1" fill="#4A2E19" stroke="#1C1208" strokeWidth="1" />
+                            <ellipse cx={x} cy={y - 7} rx="14" ry="10" fill="#14532D" stroke="#0C2916" strokeWidth="1.2" />
+                            <ellipse cx={x - 4} cy={y - 10} rx="9" ry="7" fill="#166534" />
+                            <ellipse cx={x + 3} cy={y - 12} rx="6" ry="5" fill="#1E7D41" opacity="0.8" />
+                          </>
+                        ) : obs.kind === 'ruin' ? (
+                          <>
+                            <rect x={x - 14} y={y + 4} width="28" height="7" rx="1" fill="#57534E" stroke="#1C1917" strokeWidth="1.1" />
+                            <rect x={x - 10} y={y - 13} width="7" height="18" fill="#78716C" stroke="#1C1917" strokeWidth="1.1" />
+                            <rect x={x + 3} y={y - 6} width="7" height="11" fill="#68635E" stroke="#1C1917" strokeWidth="1.1" />
+                            <rect x={x - 11} y={y - 15} width="9" height="3" fill="#A8A29E" stroke="#1C1917" strokeWidth="0.9" />
+                          </>
+                        ) : (
+                          <>
+                            <polygon
+                              points={`${x - 16},${y + 10.5} ${x - 9},${y - 4} ${x + 2},${y - 11} ${x + 12},${y - 3} ${x + 16},${y + 10.5}`}
+                              fill="#57534E"
+                              stroke="#1C1917"
+                              strokeWidth="1.3"
+                            />
+                            <polygon
+                              points={`${x - 9},${y - 4} ${x + 2},${y - 11} ${x + 5},${y + 2} ${x - 8},${y + 8}`}
+                              fill="#78716C"
+                              opacity="0.72"
+                            />
+                          </>
+                        )}
+                      </g>
                     )}
                   </g>
                 );
@@ -1093,12 +1287,43 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
               </g>
             )}
 
-            {/* Layer 3: Smooth Sliding Living Painted Units */}
+            {/* Layer 2B: Movement Dust Puffs */}
+            <g pointerEvents="none">
+              {battleDust.map((p) => (
+                <circle
+                  key={p.id}
+                  cx={p.x}
+                  cy={p.y}
+                  r={6}
+                  fill="#D6C29C"
+                  className="animate-dust-puff"
+                  style={{ ['--dust-dx' as string]: `${p.dx}px` }}
+                />
+              ))}
+            </g>
+
+            {/* Layer 3: Smooth Walking/Flying Grounded Living Painted Units */}
             {livingUnits.map((unit) => {
-              const { x, y } = combatHexPos(unit.q, unit.r);
+              const basePos = combatHexPos(unit.q, unit.r);
+              const animPos = unitAnimPos[unit.uid];
+              const x = animPos ? animPos.x : basePos.x;
+              const y = animPos ? animPos.y : basePos.y;
+              const isMoving = Boolean(animPos) || movingUnitIds.has(unit.uid);
+              const isFlying = CREATURES[unit.creatureId].abilities.includes('flying');
               const isHitUnit = Boolean(
                 isShakeKind && fx && fx.targetQ === unit.q && fx.targetR === unit.r
               );
+              const isLunging = Boolean(
+                fx &&
+                  fx.kind === 'damage' &&
+                  fx.fromQ === unit.q &&
+                  fx.fromR === unit.r
+              );
+              const lungeClass = isLunging
+                ? fx!.targetQ < unit.q
+                  ? 'animate-lunge-left'
+                  : 'animate-lunge-right'
+                : '';
               const isHighlighted = unit.uid === highlightedUnitUid;
               const activeTags = getActiveStatusTags(unit);
               const tier = CREATURES[unit.creatureId].tier;
@@ -1109,15 +1334,40 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
                   ? 82
                   : 72;
               const feetY = 10;
+              const flipX =
+                isMoving && unitMoveFlipRef.current.has(unit.uid)
+                  ? unitMoveFlipRef.current.get(unit.uid)!
+                  : unit.side === 'defender';
+              const bodyAnimClass = isHitUnit ? 'animate-hit-shake' : lungeClass;
+              const shadowAnimClass = isMoving
+                ? isFlying
+                  ? 'animate-shadow-fly'
+                  : 'animate-shadow-breathe'
+                : '';
+              const spriteMode = isMoving ? 'move' : isLunging ? 'attack' : 'idle';
               return (
                 <g
                   key={unit.uid}
-                  transform={`translate(${x}, ${y})`}
-                  className="unit-slide"
+                  transform={`translate(${x.toFixed(1)}, ${y.toFixed(1)})`}
                   pointerEvents="none"
                 >
-                  {/* Grounded oval contact shadow */}
-                  <ellipse cx={0} cy={feetY - 1} rx={spriteSize * 0.28} ry={7.5} fill="#000" opacity="0.52" />
+                  {/* Soft ambient occlusion & directional cast shadow anchored directly under feet */}
+                  <ellipse
+                    cx={6}
+                    cy={feetY + 0.5}
+                    rx={spriteSize * 0.34}
+                    ry={8.2}
+                    fill="url(#battleCastShadow)"
+                    className={shadowAnimClass}
+                  />
+                  <ellipse
+                    cx={0}
+                    cy={feetY - 0.5}
+                    rx={spriteSize * 0.31}
+                    ry={7.6}
+                    fill="url(#battleGroundAO)"
+                    className={shadowAnimClass}
+                  />
                   {isHighlighted && (
                     <ellipse
                       cx={0}
@@ -1130,16 +1380,25 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
                     />
                   )}
                   <g
-                    key={isHitUnit && fx ? `${unit.uid}_${fx.id}` : 'idle'}
-                    className={isHitUnit ? 'animate-hit-shake' : ''}
+                    key={
+                      isHitUnit && fx
+                        ? `${unit.uid}_hit_${fx.id}`
+                        : isLunging && fx
+                        ? `${unit.uid}_lng_${fx.id}`
+                        : isMoving
+                        ? `${unit.uid}_mov`
+                        : `${unit.uid}_idle`
+                    }
+                    className={bodyAnimClass}
                   >
-                    <SvgSprite
+                    <ArticulatedSvgSprite
                       spriteKey={unit.creatureId}
                       x={-spriteSize / 2}
                       y={feetY - spriteSize}
                       width={spriteSize}
                       height={spriteSize}
-                      flipX={unit.side === 'defender'}
+                      flipX={flipX}
+                      mode={spriteMode}
                     />
 
                     {/* Classic HoMM3 Stack Count Ribbon tucked at feet */}
