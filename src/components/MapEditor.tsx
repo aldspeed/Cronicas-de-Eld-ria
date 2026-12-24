@@ -22,7 +22,7 @@ type BrushCategory = 'terrain' | 'castle' | 'hero' | 'object' | 'guard' | 'erase
 
 const TERRAIN_OPTIONS: { id: TerrainType; label: string; color: string }[] = [
   { id: 'grass', label: 'Planície', color: '#264428' },
-  { id: 'road', label: 'Estrada Real', color: '#6B583F' },
+  { id: 'road', label: 'Trilha de Terra', color: '#7D603D' },
   { id: 'forest', label: 'Floresta', color: '#17321E' },
   { id: 'sand', label: 'Deserto', color: '#8B7344' },
   { id: 'swamp', label: 'Pântano', color: '#25332A' },

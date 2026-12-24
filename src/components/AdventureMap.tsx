@@ -55,7 +55,7 @@ const TERRAIN_FILLS: Record<TerrainType, string> = {
 
 const TERRAIN_LABELS: Record<TerrainType, string> = {
   grass: 'Pradaria Verde',
-  road: 'Estrada de Pedra',
+  road: 'Trilha de Terra',
   forest: 'Floresta Densa (Intransponível)',
   sand: 'Deserto Dourado',
   swamp: 'Pântano Antigo',
@@ -792,6 +792,100 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
     return arr;
   }, [visibleBounds, getTerrainAt]);
 
+  const visibleRoadData = useMemo(() => {
+    const jitter = (q: number, r: number) => {
+      const h = propHash(q * 3 + 7, r * 5 + 11);
+      const jx = (((h & 0xff) / 255) - 0.5) * 9;
+      const jy = ((((h >> 8) & 0xff) / 255) - 0.5) * 8;
+      return { jx, jy, h };
+    };
+
+    const nodes: {
+      k: string;
+      x: number;
+      y: number;
+      rBed: number;
+      rCore: number;
+      h: number;
+      isEnd: boolean;
+    }[] = [];
+    const segs: {
+      k: string;
+      d: string;
+      mx: number;
+      my: number;
+      nx: number;
+      ny: number;
+      wBed: number;
+      wCore: number;
+      h: number;
+      dRutA: string;
+      dRutB: string;
+    }[] = [];
+
+    for (const tile of visibleTiles) {
+      if (tile.terrain !== 'road') continue;
+      const { jx, jy, h } = jitter(tile.q, tile.r);
+      const tx = tile.x + jx;
+      const ty = tile.y + jy;
+      const neighbors = getHexNeighbors(tile.q, tile.r, state.width, state.height);
+      let roadNeighborCount = 0;
+
+      for (const n of neighbors) {
+        if (getTerrainAt(n.q, n.r) !== 'road') continue;
+        roadNeighborCount++;
+        if (n.q < tile.q || (n.q === tile.q && n.r < tile.r)) continue;
+        const np = hexToPixel(n.q, n.r, HEX_SIZE);
+        const nj = jitter(n.q, n.r);
+        const ex = np.x + nj.jx;
+        const ey = np.y + nj.jy;
+        const dx = ex - tx;
+        const dy = ey - ty;
+        const len = Math.hypot(dx, dy) || 1;
+        const nx = -dy / len;
+        const ny = dx / len;
+        const sh = propHash(tile.q + n.q * 13, tile.r + n.r * 17);
+        const bend = (((sh & 0xff) / 255) - 0.5) * 16;
+        const cx = (tx + ex) / 2 + nx * bend;
+        const cy = (ty + ey) / 2 + ny * bend;
+        const mx = 0.25 * tx + 0.5 * cx + 0.25 * ex;
+        const my = 0.25 * ty + 0.5 * cy + 0.25 * ey;
+        const wCore = 15 + ((sh >> 8) % 5);
+        const wBed = wCore + 10;
+        const rutOff = 3.2;
+        const d = `M${tx.toFixed(1)} ${ty.toFixed(1)} Q${cx.toFixed(1)} ${cy.toFixed(1)} ${ex.toFixed(1)} ${ey.toFixed(1)}`;
+        const dRutA = `M${(tx + nx * rutOff).toFixed(1)} ${(ty + ny * rutOff).toFixed(1)} Q${(cx + nx * rutOff).toFixed(1)} ${(cy + ny * rutOff).toFixed(1)} ${(ex + nx * rutOff).toFixed(1)} ${(ey + ny * rutOff).toFixed(1)}`;
+        const dRutB = `M${(tx - nx * rutOff).toFixed(1)} ${(ty - ny * rutOff).toFixed(1)} Q${(cx - nx * rutOff).toFixed(1)} ${(cy - ny * rutOff).toFixed(1)} ${(ex - nx * rutOff).toFixed(1)} ${(ey - ny * rutOff).toFixed(1)}`;
+        segs.push({
+          k: `${tile.k}_${n.q},${n.r}`,
+          d,
+          mx,
+          my,
+          nx,
+          ny,
+          wBed,
+          wCore,
+          h: sh,
+          dRutA,
+          dRutB,
+        });
+      }
+
+      const rCore = roadNeighborCount <= 1 ? 8.5 : 10 + (h % 3);
+      nodes.push({
+        k: tile.k,
+        x: tx,
+        y: ty,
+        rBed: rCore + 6.5,
+        rCore,
+        h,
+        isEnd: roadNeighborCount <= 1,
+      });
+    }
+
+    return { nodes, segs };
+  }, [visibleTiles, state.width, state.height, getTerrainAt]);
+
   const visibleCastles = useMemo(
     () =>
       state.castles.filter(
@@ -1452,6 +1546,21 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
                 filter="url(#rockTint)"
               />
             </pattern>
+            <filter id="dirtTint">
+              <feColorMatrix
+                type="matrix"
+                values="0.62 0.14 0.04 0 0.02  0.14 0.46 0.04 0 0.01  0.04 0.08 0.28 0 0  0 0 0 1 0"
+              />
+            </filter>
+            <pattern id="texDirtTrail" patternUnits="userSpaceOnUse" width="144" height="144">
+              <image
+                href="/src/assets/images/homm_tex_sand_1797862651801.jpg"
+                width="144"
+                height="144"
+                preserveAspectRatio="xMidYMid slice"
+                filter="url(#dirtTint)"
+              />
+            </pattern>
             <pattern id="texForestFloor" patternUnits="userSpaceOnUse" width="168" height="168">
               <image
                 href="/src/assets/images/homm_tex_grass_1797862649242.jpg"
@@ -1577,6 +1686,32 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
                 )}
               </g>
             </mask>
+            <filter id="trailEdgeFeather" x="-15%" y="-15%" width="130%" height="130%">
+              <feGaussianBlur stdDeviation="5" />
+            </filter>
+            <filter id="trailCoreFeather" x="-15%" y="-15%" width="130%" height="130%">
+              <feGaussianBlur stdDeviation="2.6" />
+            </filter>
+            <mask id="maskTrailBed" maskUnits="userSpaceOnUse" maskContentUnits="userSpaceOnUse" x={cam.x - 60} y={cam.y - 60} width={viewW + 120} height={viewH + 120}>
+              <g filter="url(#trailEdgeFeather)" strokeLinecap="round" strokeLinejoin="round">
+                {visibleRoadData.segs.map((seg) => (
+                  <path key={`mtb_${seg.k}`} d={seg.d} fill="none" stroke="#FFFFFF" strokeWidth={seg.wBed} />
+                ))}
+                {visibleRoadData.nodes.map((nd) => (
+                  <circle key={`mtn_${nd.k}`} cx={nd.x} cy={nd.y} r={nd.rBed} fill="#FFFFFF" />
+                ))}
+              </g>
+            </mask>
+            <mask id="maskTrailCore" maskUnits="userSpaceOnUse" maskContentUnits="userSpaceOnUse" x={cam.x - 60} y={cam.y - 60} width={viewW + 120} height={viewH + 120}>
+              <g filter="url(#trailCoreFeather)" strokeLinecap="round" strokeLinejoin="round">
+                {visibleRoadData.segs.map((seg) => (
+                  <path key={`mtc_${seg.k}`} d={seg.d} fill="none" stroke="#FFFFFF" strokeWidth={seg.wCore} />
+                ))}
+                {visibleRoadData.nodes.map((nd) => (
+                  <circle key={`mcn_${nd.k}`} cx={nd.x} cy={nd.y} r={nd.rCore} fill="#FFFFFF" />
+                ))}
+              </g>
+            </mask>
           </defs>
 
           {/* 0. Ocean Fill Covering Visible Viewport */}
@@ -1674,42 +1809,78 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
             })}
           </g>
 
-          {/* 1E. Continuous Winding Royal Roads */}
-          <g pointerEvents="none" strokeLinecap="round" strokeLinejoin="round">
-            {visibleTiles.map((tile) => {
-              if (tile.terrain !== 'road') return null;
-              const neighbors = getHexNeighbors(tile.q, tile.r, state.width, state.height);
-              return (
-                <g key={`road_${tile.k}`}>
-                  <circle cx={tile.x} cy={tile.y} r={19} fill="#8C6A3A" opacity="0.6" />
-                  {neighbors.map((n) => {
-                    if (getTerrainAt(n.q, n.r) !== 'road') return null;
-                    if (n.q < tile.q || (n.q === tile.q && n.r < tile.r)) return null;
-                    const np = hexToPixel(n.q, n.r, HEX_SIZE);
-                    return (
-                      <g key={`seg_${n.q}_${n.r}`}>
-                        <line x1={tile.x} y1={tile.y} x2={np.x} y2={np.y} stroke="#76572D" strokeWidth="26" opacity="0.72" />
-                        <line x1={tile.x} y1={tile.y} x2={np.x} y2={np.y} stroke="#C8A569" strokeWidth="19" />
-                        <line
-                          x1={tile.x}
-                          y1={tile.y}
-                          x2={np.x}
-                          y2={np.y}
-                          stroke="#E2C896"
-                          strokeWidth="5"
-                          strokeDasharray="6 9"
-                          opacity="0.6"
-                        />
-                      </g>
-                    );
-                  })}
-                  <circle cx={tile.x} cy={tile.y} r={11} fill="#C8A569" />
-                  <ellipse cx={tile.x - 3} cy={tile.y - 2} rx="4" ry="2.2" fill="#E6CFA1" opacity="0.72" />
-                  <ellipse cx={tile.x + 4} cy={tile.y + 3} rx="3.5" ry="2" fill="#D5B67E" opacity="0.65" />
-                </g>
-              );
-            })}
-          </g>
+          {/* 1E. Natural Winding Dirt Roads & Earth Trails */}
+          {visibleRoadData.nodes.length > 0 && (
+            <g pointerEvents="none">
+              {/* Outer worn soil & trampled grass shoulder */}
+              <rect
+                x={cam.x - 16}
+                y={cam.y - 16}
+                width={viewW + 32}
+                height={viewH + 32}
+                fill="#4C3820"
+                opacity="0.52"
+                mask="url(#maskTrailBed)"
+              />
+              {/* Main packed-earth textured dirt trail */}
+              <rect
+                x={cam.x - 16}
+                y={cam.y - 16}
+                width={viewW + 32}
+                height={viewH + 32}
+                fill="url(#texDirtTrail)"
+                opacity="0.96"
+                mask="url(#maskTrailCore)"
+              />
+              {/* Subtle wheel ruts & sunlit dusty sheen along curving tracks */}
+              <g strokeLinecap="round" fill="none">
+                {visibleRoadData.segs.map((seg) => (
+                  <g key={`rut_${seg.k}`}>
+                    <path d={seg.dRutA} stroke="#4D371F" strokeWidth="2.1" opacity="0.22" />
+                    <path d={seg.dRutB} stroke="#4D371F" strokeWidth="2.1" opacity="0.22" />
+                    <path d={seg.d} stroke="#D9B982" strokeWidth="5.5" opacity="0.16" />
+                  </g>
+                ))}
+              </g>
+              {/* Small organic pebbles, dirt clods & grass tufts bordering the trail */}
+              <g>
+                {visibleRoadData.segs.map((seg) => {
+                  const sideA = seg.h % 2 === 0 ? 1 : -1;
+                  const offA = seg.wCore * 0.56;
+                  const offB = seg.wCore * 0.48;
+                  return (
+                    <g key={`peb_${seg.k}`}>
+                      <circle
+                        cx={seg.mx + seg.nx * sideA * offA}
+                        cy={seg.my + seg.ny * sideA * offA}
+                        r={1.3 + (seg.h % 2) * 0.7}
+                        fill="#7C6E58"
+                        opacity="0.58"
+                      />
+                      <circle
+                        cx={seg.mx - seg.nx * sideA * offB}
+                        cy={seg.my - seg.ny * sideA * offB}
+                        r={1.1 + ((seg.h >> 2) % 2) * 0.6}
+                        fill="#5E4528"
+                        opacity="0.48"
+                      />
+                    </g>
+                  );
+                })}
+                {visibleRoadData.nodes.map((nd) => (
+                  <ellipse
+                    key={`pat_${nd.k}`}
+                    cx={nd.x + ((nd.h % 5) - 2)}
+                    cy={nd.y + (((nd.h >> 3) % 5) - 2)}
+                    rx={nd.isEnd ? 4.2 : 5.5}
+                    ry={nd.isEnd ? 2.6 : 3.2}
+                    fill="#D4B17A"
+                    opacity="0.2"
+                  />
+                ))}
+              </g>
+            </g>
+          )}
 
           {/* 1E.5. Interactive Ground Hit Layer (invisible hex grid by default; soft ellipse hover indicator) */}
           <g>
