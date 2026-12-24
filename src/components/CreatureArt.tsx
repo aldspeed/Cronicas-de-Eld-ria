@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { Sparkles } from 'lucide-react';
 import type { HeroPortraitKey } from '../shared/gameTypes.ts';
 import { SPRITE_REGISTRY, useSpriteUrl } from '../utils/spriteLoader.ts';
 
@@ -38,6 +39,43 @@ export const CreatureArt: React.FC<CreatureArtProps> = ({
       aria-hidden="true"
     >
       {creatureId.slice(0, 2).toUpperCase()}
+    </div>
+  );
+};
+
+interface SpellIconProps {
+  spellId: string;
+  name?: string;
+  size?: number;
+  className?: string;
+}
+
+export const SpellIcon: React.FC<SpellIconProps> = ({
+  spellId,
+  name,
+  size = 44,
+  className = '',
+}) => {
+  const spriteKey = `spell_${spellId}`;
+  const hasSprite = Boolean(SPRITE_REGISTRY[spriteKey]);
+  const spriteUrl = useSpriteUrl(hasSprite ? spriteKey : '');
+
+  return (
+    <div
+      style={{ width: size, height: size }}
+      className={`relative shrink-0 rounded-xs overflow-hidden bg-[#120C07] border border-[#8C6D2E]/85 shadow-[inset_0_0_8px_rgba(0,0,0,0.65)] flex items-center justify-center ${className}`}
+    >
+      {spriteUrl ? (
+        <img
+          src={spriteUrl}
+          alt={name || spellId}
+          referrerPolicy="no-referrer"
+          draggable={false}
+          className="w-full h-full object-cover select-none pointer-events-none"
+        />
+      ) : (
+        <Sparkles className="w-1/2 h-1/2 text-[#F5D677]/70" aria-hidden="true" />
+      )}
     </div>
   );
 };

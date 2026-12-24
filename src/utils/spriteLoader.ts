@@ -10,6 +10,9 @@ const SHEET_RESOURCES_A = '/src/assets/images/sheet_map_resources_a_179786377068
 const SHEET_LANDMARKS_B = '/src/assets/images/sheet_map_landmarks_b_1797863771042.jpg';
 const SHEET_RESOURCES_C = '/src/assets/images/sheet_map_resources_c_1797863771768.jpg';
 const SHEET_MICRO_PROPS = '/src/assets/images/sheet_map_micro_props_1797972911006.jpg';
+const SHEET_SPELLS_A = '/src/assets/images/sheet_spells_a_1798130492046.jpg';
+const SHEET_SPELLS_B = '/src/assets/images/sheet_spells_b_1798130495495.jpg';
+const SHEET_SPELLS_C = '/src/assets/images/sheet_spells_c_1798130492166.jpg';
 
 export type SpriteSpec = {
   sheet: string;
@@ -22,6 +25,10 @@ export type SpriteSpec = {
   padY?: number;
   /** Bottom alignment inside output square canvas (0 = fill/center, 1 = grounded bottom) */
   ground?: boolean;
+  /** Tight-crop painted icon on dark obsidian background without erasing internal shadows */
+  darkCrop?: boolean;
+  /** Fill edge-to-edge when the icon itself is a full square painting */
+  darkBleed?: boolean;
 };
 
 export const SPRITE_REGISTRY: Record<string, SpriteSpec> = {
@@ -94,6 +101,22 @@ export const SPRITE_REGISTRY: Record<string, SpriteSpec> = {
   prop_ruin_pillars: { sheet: SHEET_MICRO_PROPS, cols: 2, rows: 2, col: 1, row: 0, ground: true },
   prop_thicket: { sheet: SHEET_MICRO_PROPS, cols: 2, rows: 2, col: 0, row: 1, ground: true },
   prop_fallen_log: { sheet: SHEET_MICRO_PROPS, cols: 2, rows: 2, col: 1, row: 1, ground: true },
+
+  // Painted Spell Icons (12 Spells on dark obsidian sheets)
+  spell_magic_arrow: { sheet: SHEET_SPELLS_A, cols: 2, rows: 2, col: 0, row: 0, darkCrop: true, darkBleed: true },
+  spell_bless: { sheet: SHEET_SPELLS_A, cols: 2, rows: 2, col: 1, row: 0, darkCrop: true, darkBleed: true },
+  spell_curse: { sheet: SHEET_SPELLS_A, cols: 2, rows: 2, col: 0, row: 1, darkCrop: true, darkBleed: true },
+  spell_haste: { sheet: SHEET_SPELLS_A, cols: 2, rows: 2, col: 1, row: 1, darkCrop: true, darkBleed: true },
+
+  spell_shield: { sheet: SHEET_SPELLS_B, cols: 2, rows: 2, col: 0, row: 0, darkCrop: true },
+  spell_slow: { sheet: SHEET_SPELLS_B, cols: 2, rows: 2, col: 1, row: 0, darkCrop: true },
+  spell_cure: { sheet: SHEET_SPELLS_B, cols: 2, rows: 2, col: 0, row: 1, darkCrop: true },
+  spell_stone_skin: { sheet: SHEET_SPELLS_B, cols: 2, rows: 2, col: 1, row: 1, darkCrop: true },
+
+  spell_lightning: { sheet: SHEET_SPELLS_C, cols: 2, rows: 2, col: 0, row: 0, darkCrop: true },
+  spell_fireball: { sheet: SHEET_SPELLS_C, cols: 2, rows: 2, col: 1, row: 0, darkCrop: true },
+  spell_chain_lightning: { sheet: SHEET_SPELLS_C, cols: 2, rows: 2, col: 0, row: 1, darkCrop: true },
+  spell_resurrection: { sheet: SHEET_SPELLS_C, cols: 2, rows: 2, col: 1, row: 1, darkCrop: true },
 };
 
 const sheetImageCache = new Map<string, Promise<HTMLImageElement>>();
@@ -146,6 +169,95 @@ function extractTransparentSprite(img: HTMLImageElement, spec: SpriteSpec): stri
 
     const imgData = wctx.getImageData(0, 0, sw, sh);
     const data = imgData.data;
+
+    if (spec.darkCrop) {
+      // Sample average obsidian background from the 4 corners of the quadrant
+      const corners = [
+        0,
+        (sw - 1) * 4,
+        (sh - 1) * sw * 4,
+        ((sh - 1) * sw + (sw - 1)) * 4,
+      ];
+      let bgR = 0;
+      let bgG = 0;
+      let bgB = 0;
+      for (const cOff of corners) {
+        bgR += data[cOff];
+        bgG += data[cOff + 1];
+        bgB += data[cOff + 2];
+      }
+      bgR /= 4;
+      bgG /= 4;
+      bgB /= 4;
+
+      const diffThresh = spec.darkBleed ? 22 : 24;
+      let minX = sw;
+      let minY = sh;
+      let maxX = -1;
+      let maxY = -1;
+
+      for (let y = 0; y < sh; y++) {
+        let rowCount = 0;
+        let rowMinX = sw;
+        let rowMaxX = -1;
+        for (let x = 0; x < sw; x++) {
+          const off = (y * sw + x) * 4;
+          const dist = Math.max(
+            Math.abs(data[off] - bgR),
+            Math.abs(data[off + 1] - bgG),
+            Math.abs(data[off + 2] - bgB)
+          );
+          if (dist > diffThresh) {
+            rowCount++;
+            if (x < rowMinX) rowMinX = x;
+            if (x > rowMaxX) rowMaxX = x;
+          }
+        }
+        if (rowCount >= 4) {
+          if (rowMinX < minX) minX = rowMinX;
+          if (rowMaxX > maxX) maxX = rowMaxX;
+          if (y < minY) minY = y;
+          if (y > maxY) maxY = y;
+        }
+      }
+
+      if (maxX <= minX || maxY <= minY) return null;
+
+      // Trim 2px inward for full-bleed painted squares so zero dark outer rim leaks in
+      const inset = spec.darkBleed ? 2 : 0;
+      const sx2 = Math.min(maxX, minX + inset);
+      const sy2 = Math.min(maxY, minY + inset);
+      const cropW = Math.max(4, maxX - minX + 1 - inset * 2);
+      const cropH = Math.max(4, maxY - minY + 1 - inset * 2);
+
+      const outSize = 256;
+      const out = document.createElement('canvas');
+      out.width = outSize;
+      out.height = outSize;
+      const octx = out.getContext('2d');
+      if (!octx) return null;
+
+      octx.fillStyle = `rgb(${Math.round(bgR)}, ${Math.round(bgG)}, ${Math.round(bgB)})`;
+      octx.fillRect(0, 0, outSize, outSize);
+      octx.imageSmoothingEnabled = true;
+      octx.imageSmoothingQuality = 'high';
+
+      if (spec.darkBleed) {
+        const scale = Math.max(outSize / cropW, outSize / cropH);
+        const dw = cropW * scale;
+        const dh = cropH * scale;
+        octx.drawImage(work, sx2, sy2, cropW, cropH, (outSize - dw) / 2, (outSize - dh) / 2, dw, dh);
+      } else {
+        const maxDraw = outSize * 0.9;
+        const scale = Math.min(maxDraw / cropW, maxDraw / cropH);
+        const dw = cropW * scale;
+        const dh = cropH * scale;
+        octx.drawImage(work, sx2, sy2, cropW, cropH, (outSize - dw) / 2, (outSize - dh) / 2, dw, dh);
+      }
+
+      return out.toDataURL('image/png');
+    }
+
     const total = sw * sh;
     const visited = new Uint8Array(total);
     const stack = new Int32Array(total);

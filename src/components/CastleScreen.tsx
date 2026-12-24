@@ -44,7 +44,7 @@ import type {
   ResourceType,
   WarMachineId,
 } from '../shared/gameTypes.ts';
-import { CreatureArt, HeroPortrait } from './CreatureArt.tsx';
+import { CreatureArt, HeroPortrait, SpellIcon } from './CreatureArt.tsx';
 import { ResourceBar, ResourceIcon } from './ResourceBar.tsx';
 
 interface CastleScreenProps {
@@ -887,14 +887,18 @@ export const CastleScreen: React.FC<CastleScreenProps> = ({
                               const sp = SPELLS[spId];
                               const heroKnows = visitingHero?.spells.includes(spId);
                               return (
-                                <div key={spId} className="homm-parchment p-3 space-y-1">
-                                  <div className="flex items-center justify-between gap-2">
-                                    <span className="font-display font-bold text-xs text-[#2D1A0B] truncate">
-                                      {sp.name}
-                                    </span>
-                                    <span className="font-mono-nums text-[11px] font-bold text-[#1D4ED8] shrink-0">
+                                <div
+                                  key={spId}
+                                  className="homm-parchment p-3 flex flex-col items-center text-center space-y-1"
+                                >
+                                  <div className="relative mb-1">
+                                    <SpellIcon spellId={spId} name={sp.name} size={62} className="shadow-md" />
+                                    <span className="absolute -top-1.5 -right-2 px-1 py-0.5 leading-none font-mono-nums text-[10px] font-bold bg-[#14233C] text-[#7BC4FF] border border-[#5A86C8] rounded-xs shadow">
                                       {sp.manaCost} MP
                                     </span>
+                                  </div>
+                                  <div className="font-display font-bold text-xs text-[#2D1A0B] leading-tight">
+                                    {sp.name}
                                   </div>
                                   <div className="text-[10px] text-[#6B4A23]">
                                     Elemento: {sp.element} · {sp.school === 'damage' ? 'Ataque' : sp.school === 'heal' ? 'Cura' : sp.school === 'buff' ? 'Bênção' : 'Maldição'}

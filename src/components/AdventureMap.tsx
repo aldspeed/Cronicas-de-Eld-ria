@@ -309,6 +309,24 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
     camY: 0,
     moved: false,
   });
+  const zoomRef = useRef(zoom);
+  zoomRef.current = zoom;
+  const touchStateRef = useRef<
+    | { mode: 'none' }
+    | { mode: 'pan'; startX: number; startY: number; camX: number; camY: number; moved: boolean }
+    | { mode: 'pinch'; startDist: number; startZoom: number; worldX: number; worldY: number }
+  >({ mode: 'none' });
+  const gestureHandlersRef = useRef<{
+    applyZoomAt: (nextZoom: number, clientX?: number, clientY?: number) => void;
+    clampCamera: (rawX: number, rawY: number, z?: number) => { x: number; y: number };
+    emitViewportFrom: (cx: number, cy: number, z?: number) => void;
+    applyCameraImmediate: (rawX: number, rawY: number, z?: number) => void;
+  }>({
+    applyZoomAt: () => {},
+    clampCamera: (x, y) => ({ x, y }),
+    emitViewportFrom: () => {},
+    applyCameraImmediate: () => {},
+  });
   const heroFacingRef = useRef<Map<string, { q: number; r: number; facing: 1 | -1 }>>(new Map());
   const heroMoveTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
   const heroAnimsRef = useRef<
@@ -793,97 +811,56 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
   }, [visibleBounds, getTerrainAt]);
 
   const visibleRoadData = useMemo(() => {
-    const jitter = (q: number, r: number) => {
-      const h = propHash(q * 3 + 7, r * 5 + 11);
-      const jx = (((h & 0xff) / 255) - 0.5) * 9;
-      const jy = ((((h >> 8) & 0xff) / 255) - 0.5) * 8;
-      return { jx, jy, h };
-    };
-
-    const nodes: {
+    const patches: {
       k: string;
-      x: number;
-      y: number;
-      rBed: number;
-      rCore: number;
-      h: number;
-      isEnd: boolean;
-    }[] = [];
-    const segs: {
-      k: string;
-      d: string;
-      mx: number;
-      my: number;
-      nx: number;
-      ny: number;
-      wBed: number;
-      wCore: number;
-      h: number;
-      dRutA: string;
-      dRutB: string;
+      cx: number;
+      cy: number;
+      rx: number;
+      ry: number;
+      rot: number;
     }[] = [];
 
     for (const tile of visibleTiles) {
       if (tile.terrain !== 'road') continue;
-      const { jx, jy, h } = jitter(tile.q, tile.r);
+      const h = propHash(tile.q * 3 + 7, tile.r * 5 + 11);
+      const jx = (((h & 0xff) / 255) - 0.5) * 14;
+      const jy = ((((h >> 8) & 0xff) / 255) - 0.5) * 12;
       const tx = tile.x + jx;
       const ty = tile.y + jy;
-      const neighbors = getHexNeighbors(tile.q, tile.r, state.width, state.height);
-      let roadNeighborCount = 0;
 
+      patches.push({
+        k: `n_${tile.k}`,
+        cx: tx,
+        cy: ty,
+        rx: 18 + (h % 9),
+        ry: 14 + ((h >> 3) % 8),
+        rot: ((h >> 5) % 180) - 90,
+      });
+
+      const neighbors = getHexNeighbors(tile.q, tile.r, state.width, state.height);
       for (const n of neighbors) {
         if (getTerrainAt(n.q, n.r) !== 'road') continue;
-        roadNeighborCount++;
         if (n.q < tile.q || (n.q === tile.q && n.r < tile.r)) continue;
         const np = hexToPixel(n.q, n.r, HEX_SIZE);
-        const nj = jitter(n.q, n.r);
-        const ex = np.x + nj.jx;
-        const ey = np.y + nj.jy;
-        const dx = ex - tx;
-        const dy = ey - ty;
-        const len = Math.hypot(dx, dy) || 1;
-        const nx = -dy / len;
-        const ny = dx / len;
+        const nh = propHash(n.q * 3 + 7, n.r * 5 + 11);
+        const ex = np.x + (((nh & 0xff) / 255) - 0.5) * 14;
+        const ey = np.y + ((((nh >> 8) & 0xff) / 255) - 0.5) * 12;
         const sh = propHash(tile.q + n.q * 13, tile.r + n.r * 17);
-        const bend = (((sh & 0xff) / 255) - 0.5) * 16;
-        const cx = (tx + ex) / 2 + nx * bend;
-        const cy = (ty + ey) / 2 + ny * bend;
-        const mx = 0.25 * tx + 0.5 * cx + 0.25 * ex;
-        const my = 0.25 * ty + 0.5 * cy + 0.25 * ey;
-        const wCore = 15 + ((sh >> 8) % 5);
-        const wBed = wCore + 10;
-        const rutOff = 3.2;
-        const d = `M${tx.toFixed(1)} ${ty.toFixed(1)} Q${cx.toFixed(1)} ${cy.toFixed(1)} ${ex.toFixed(1)} ${ey.toFixed(1)}`;
-        const dRutA = `M${(tx + nx * rutOff).toFixed(1)} ${(ty + ny * rutOff).toFixed(1)} Q${(cx + nx * rutOff).toFixed(1)} ${(cy + ny * rutOff).toFixed(1)} ${(ex + nx * rutOff).toFixed(1)} ${(ey + ny * rutOff).toFixed(1)}`;
-        const dRutB = `M${(tx - nx * rutOff).toFixed(1)} ${(ty - ny * rutOff).toFixed(1)} Q${(cx - nx * rutOff).toFixed(1)} ${(cy - ny * rutOff).toFixed(1)} ${(ex - nx * rutOff).toFixed(1)} ${(ey - ny * rutOff).toFixed(1)}`;
-        segs.push({
-          k: `${tile.k}_${n.q},${n.r}`,
-          d,
-          mx,
-          my,
-          nx,
-          ny,
-          wBed,
-          wCore,
-          h: sh,
-          dRutA,
-          dRutB,
+        const midX = (tx + ex) / 2 + ((((sh & 0xff) / 255) - 0.5) * 10);
+        const midY = (ty + ey) / 2 + (((((sh >> 8) & 0xff) / 255) - 0.5) * 8);
+
+        patches.push({
+          k: `m_${tile.k}_${n.q},${n.r}`,
+          cx: midX,
+          cy: midY,
+          rx: 14 + (sh % 7),
+          ry: 12 + ((sh >> 4) % 6),
+          rot: (sh % 180) - 90,
         });
       }
-
-      const rCore = roadNeighborCount <= 1 ? 8.5 : 10 + (h % 3);
-      nodes.push({
-        k: tile.k,
-        x: tx,
-        y: ty,
-        rBed: rCore + 6.5,
-        rCore,
-        h,
-        isEnd: roadNeighborCount <= 1,
-      });
     }
 
-    return { nodes, segs };
+    return patches;
   }, [visibleTiles, state.width, state.height, getTerrainAt]);
 
   const visibleCastles = useMemo(
@@ -1283,17 +1260,163 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
     }
   };
 
-  const applyZoom = (nextZoom: number) => {
-    const clamped = Math.max(0.75, Math.min(3.5, Number(nextZoom.toFixed(2))));
-    const prevVW = viewportSize.w / zoom;
-    const prevVH = viewportSize.h / zoom;
+  const applyZoomAt = (nextZoom: number, clientX?: number, clientY?: number) => {
+    const prevZoom = zoomRef.current;
+    const clamped = Math.max(0.75, Math.min(3.5, Number(nextZoom.toFixed(3))));
+    const stageEl = stageRef.current;
+
+    if (clientX !== undefined && clientY !== undefined && stageEl) {
+      const rect = stageEl.getBoundingClientRect();
+      const localX = clientX - rect.left;
+      const localY = clientY - rect.top;
+      const worldX = camRef.current.x + localX / prevZoom;
+      const worldY = camRef.current.y + localY / prevZoom;
+      zoomRef.current = clamped;
+      setZoom(clamped);
+      applyCameraImmediate(worldX - localX / clamped, worldY - localY / clamped, clamped);
+      return;
+    }
+
+    const prevVW = viewportSize.w / prevZoom;
+    const prevVH = viewportSize.h / prevZoom;
     const centerX = camRef.current.x + prevVW / 2;
     const centerY = camRef.current.y + prevVH / 2;
     const nextVW = viewportSize.w / clamped;
     const nextVH = viewportSize.h / clamped;
+    zoomRef.current = clamped;
     setZoom(clamped);
     applyCameraImmediate(centerX - nextVW / 2, centerY - nextVH / 2, clamped);
   };
+
+  const applyZoom = (nextZoom: number) => {
+    applyZoomAt(Math.round(nextZoom * 100) / 100);
+  };
+
+  // Keep latest zoom/camera helpers in a ref so native non-passive wheel & touch listeners never go stale
+  gestureHandlersRef.current = {
+    applyZoomAt,
+    clampCamera,
+    emitViewportFrom,
+    applyCameraImmediate,
+  };
+
+  // Direct scroll-wheel zoom (no Ctrl needed) & two-finger pinch-to-zoom + single-finger touch pan
+  useEffect(() => {
+    const el = stageRef.current;
+    if (!el) return;
+
+    const onWheelNative = (e: WheelEvent) => {
+      e.preventDefault();
+      const normalized =
+        e.deltaMode === 1 ? e.deltaY * 18 : e.deltaMode === 2 ? e.deltaY * 120 : e.deltaY;
+      if (Math.abs(normalized) < 0.01) return;
+      const factor = Math.exp(-normalized * 0.0014);
+      gestureHandlersRef.current.applyZoomAt(zoomRef.current * factor, e.clientX, e.clientY);
+    };
+
+    const onTouchStartNative = (e: TouchEvent) => {
+      if (e.touches.length === 2) {
+        e.preventDefault();
+        if (camRafRef.current !== null) {
+          cancelAnimationFrame(camRafRef.current);
+          camRafRef.current = null;
+          camTargetRef.current = null;
+        }
+        dragRef.current.active = false;
+        const t0 = e.touches[0];
+        const t1 = e.touches[1];
+        const dist = Math.max(10, Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY));
+        const mx = (t0.clientX + t1.clientX) / 2;
+        const my = (t0.clientY + t1.clientY) / 2;
+        const rect = el.getBoundingClientRect();
+        const curZoom = zoomRef.current;
+        touchStateRef.current = {
+          mode: 'pinch',
+          startDist: dist,
+          startZoom: curZoom,
+          worldX: camRef.current.x + (mx - rect.left) / curZoom,
+          worldY: camRef.current.y + (my - rect.top) / curZoom,
+        };
+      } else if (e.touches.length === 1) {
+        const t0 = e.touches[0];
+        touchStateRef.current = {
+          mode: 'pan',
+          startX: t0.clientX,
+          startY: t0.clientY,
+          camX: camRef.current.x,
+          camY: camRef.current.y,
+          moved: false,
+        };
+      }
+    };
+
+    const onTouchMoveNative = (e: TouchEvent) => {
+      const ts = touchStateRef.current;
+      if (ts.mode === 'pinch' && e.touches.length >= 2) {
+        e.preventDefault();
+        const t0 = e.touches[0];
+        const t1 = e.touches[1];
+        const dist = Math.max(10, Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY));
+        const mx = (t0.clientX + t1.clientX) / 2;
+        const my = (t0.clientY + t1.clientY) / 2;
+        const rect = el.getBoundingClientRect();
+        const rawZoom = ts.startZoom * (dist / ts.startDist);
+        const clamped = Math.max(0.75, Math.min(3.5, Number(rawZoom.toFixed(3))));
+        zoomRef.current = clamped;
+        setZoom(clamped);
+        gestureHandlersRef.current.applyCameraImmediate(
+          ts.worldX - (mx - rect.left) / clamped,
+          ts.worldY - (my - rect.top) / clamped,
+          clamped
+        );
+      } else if (ts.mode === 'pan' && e.touches.length === 1) {
+        const t0 = e.touches[0];
+        const dx = t0.clientX - ts.startX;
+        const dy = t0.clientY - ts.startY;
+        if (ts.moved || Math.abs(dx) > 5 || Math.abs(dy) > 5) {
+          e.preventDefault();
+          ts.moved = true;
+          const clamped = gestureHandlersRef.current.clampCamera(
+            ts.camX - dx / zoomRef.current,
+            ts.camY - dy / zoomRef.current
+          );
+          camRef.current = clamped;
+          setCam(clamped);
+          gestureHandlersRef.current.emitViewportFrom(clamped.x, clamped.y);
+        }
+      }
+    };
+
+    const onTouchEndNative = (e: TouchEvent) => {
+      if (e.touches.length === 1) {
+        const t0 = e.touches[0];
+        touchStateRef.current = {
+          mode: 'pan',
+          startX: t0.clientX,
+          startY: t0.clientY,
+          camX: camRef.current.x,
+          camY: camRef.current.y,
+          moved: true,
+        };
+      } else if (e.touches.length === 0) {
+        touchStateRef.current = { mode: 'none' };
+      }
+    };
+
+    el.addEventListener('wheel', onWheelNative, { passive: false });
+    el.addEventListener('touchstart', onTouchStartNative, { passive: false });
+    el.addEventListener('touchmove', onTouchMoveNative, { passive: false });
+    el.addEventListener('touchend', onTouchEndNative);
+    el.addEventListener('touchcancel', onTouchEndNative);
+
+    return () => {
+      el.removeEventListener('wheel', onWheelNative);
+      el.removeEventListener('touchstart', onTouchStartNative);
+      el.removeEventListener('touchmove', onTouchMoveNative);
+      el.removeEventListener('touchend', onTouchEndNative);
+      el.removeEventListener('touchcancel', onTouchEndNative);
+    };
+  }, []);
 
   const jumpToCastle = () => {
     if (ownedCastles.length === 0) return;
@@ -1318,13 +1441,6 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
       onSelectHero(target.id);
     }
     panToHexCoord(target.q, target.r, 'auto');
-  };
-
-  const handleWheel = (e: React.WheelEvent) => {
-    if (!e.ctrlKey && !e.metaKey) return;
-    e.preventDefault();
-    const delta = e.deltaY < 0 ? 0.25 : -0.25;
-    applyZoom(zoom + delta);
   };
 
   const handlePointerDown = (e: React.MouseEvent) => {
@@ -1396,7 +1512,7 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
           <span className="text-[#D4BE92] truncate">
             {hoveredInfo
               ? `${hoveredInfo.title} — ${hoveredInfo.detail}`
-              : 'Clique para cavalgar · Botão direito inspeciona · Arraste para mover câmera'}
+              : 'Clique para cavalgar · Arraste para mover · Scroll ou pinça ajusta o zoom'}
           </span>
         </div>
 
@@ -1478,12 +1594,11 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
       {/* Viewport-Culled Full-Screen SVG Camera (supports 600×600 smoothly at 60fps!) */}
       <div
         ref={stageRef}
-        onWheel={handleWheel}
         onMouseDown={handlePointerDown}
         onMouseMove={handlePointerMove}
         onMouseUp={endDrag}
         onMouseLeave={endDrag}
-        className="flex-1 min-h-0 relative overflow-hidden bg-[#091522] cursor-grab active:cursor-grabbing"
+        className="flex-1 min-h-0 relative overflow-hidden bg-[#091522] cursor-grab active:cursor-grabbing touch-none"
       >
         <svg
           width="100%"
@@ -1549,7 +1664,7 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
             <filter id="dirtTint">
               <feColorMatrix
                 type="matrix"
-                values="0.62 0.14 0.04 0 0.02  0.14 0.46 0.04 0 0.01  0.04 0.08 0.28 0 0  0 0 0 1 0"
+                values="0.48 0.22 0.06 0 0.02  0.16 0.44 0.06 0 0.02  0.04 0.09 0.24 0 0  0 0 0 1 0"
               />
             </filter>
             <pattern id="texDirtTrail" patternUnits="userSpaceOnUse" width="144" height="144">
@@ -1686,29 +1801,41 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
                 )}
               </g>
             </mask>
-            <filter id="trailEdgeFeather" x="-15%" y="-15%" width="130%" height="130%">
-              <feGaussianBlur stdDeviation="5" />
+            <filter id="trailOrganicEdge" x="-25%" y="-25%" width="150%" height="150%">
+              <feTurbulence type="fractalNoise" baseFrequency="0.045" numOctaves="2" seed="7" result="noise" />
+              <feDisplacementMap in="SourceGraphic" in2="noise" scale="14" xChannelSelector="R" yChannelSelector="G" result="disp" />
+              <feGaussianBlur in="disp" stdDeviation="8" />
             </filter>
-            <filter id="trailCoreFeather" x="-15%" y="-15%" width="130%" height="130%">
-              <feGaussianBlur stdDeviation="2.6" />
+            <filter id="trailSoftWide" x="-25%" y="-25%" width="150%" height="150%">
+              <feGaussianBlur stdDeviation="12" />
             </filter>
             <mask id="maskTrailBed" maskUnits="userSpaceOnUse" maskContentUnits="userSpaceOnUse" x={cam.x - 60} y={cam.y - 60} width={viewW + 120} height={viewH + 120}>
-              <g filter="url(#trailEdgeFeather)" strokeLinecap="round" strokeLinejoin="round">
-                {visibleRoadData.segs.map((seg) => (
-                  <path key={`mtb_${seg.k}`} d={seg.d} fill="none" stroke="#FFFFFF" strokeWidth={seg.wBed} />
-                ))}
-                {visibleRoadData.nodes.map((nd) => (
-                  <circle key={`mtn_${nd.k}`} cx={nd.x} cy={nd.y} r={nd.rBed} fill="#FFFFFF" />
+              <g filter="url(#trailSoftWide)">
+                {visibleRoadData.map((p) => (
+                  <ellipse
+                    key={`mtb_${p.k}`}
+                    cx={p.cx}
+                    cy={p.cy}
+                    rx={p.rx + 8}
+                    ry={p.ry + 6}
+                    transform={`rotate(${p.rot} ${p.cx.toFixed(1)} ${p.cy.toFixed(1)})`}
+                    fill="#FFFFFF"
+                  />
                 ))}
               </g>
             </mask>
             <mask id="maskTrailCore" maskUnits="userSpaceOnUse" maskContentUnits="userSpaceOnUse" x={cam.x - 60} y={cam.y - 60} width={viewW + 120} height={viewH + 120}>
-              <g filter="url(#trailCoreFeather)" strokeLinecap="round" strokeLinejoin="round">
-                {visibleRoadData.segs.map((seg) => (
-                  <path key={`mtc_${seg.k}`} d={seg.d} fill="none" stroke="#FFFFFF" strokeWidth={seg.wCore} />
-                ))}
-                {visibleRoadData.nodes.map((nd) => (
-                  <circle key={`mcn_${nd.k}`} cx={nd.x} cy={nd.y} r={nd.rCore} fill="#FFFFFF" />
+              <g filter="url(#trailOrganicEdge)">
+                {visibleRoadData.map((p) => (
+                  <ellipse
+                    key={`mtc_${p.k}`}
+                    cx={p.cx}
+                    cy={p.cy}
+                    rx={p.rx}
+                    ry={p.ry}
+                    transform={`rotate(${p.rot} ${p.cx.toFixed(1)} ${p.cy.toFixed(1)})`}
+                    fill="#FFFFFF"
+                  />
                 ))}
               </g>
             </mask>
@@ -1809,76 +1936,27 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
             })}
           </g>
 
-          {/* 1E. Natural Winding Dirt Roads & Earth Trails */}
-          {visibleRoadData.nodes.length > 0 && (
+          {/* 1E. Subtle Organic Worn Ground Clearings (blended invisibly with surrounding terrain, zero drawn lines) */}
+          {visibleRoadData.length > 0 && (
             <g pointerEvents="none">
-              {/* Outer worn soil & trampled grass shoulder */}
               <rect
                 x={cam.x - 16}
                 y={cam.y - 16}
                 width={viewW + 32}
                 height={viewH + 32}
-                fill="#4C3820"
-                opacity="0.52"
+                fill="#443922"
+                opacity="0.22"
                 mask="url(#maskTrailBed)"
               />
-              {/* Main packed-earth textured dirt trail */}
               <rect
                 x={cam.x - 16}
                 y={cam.y - 16}
                 width={viewW + 32}
                 height={viewH + 32}
                 fill="url(#texDirtTrail)"
-                opacity="0.96"
+                opacity="0.54"
                 mask="url(#maskTrailCore)"
               />
-              {/* Subtle wheel ruts & sunlit dusty sheen along curving tracks */}
-              <g strokeLinecap="round" fill="none">
-                {visibleRoadData.segs.map((seg) => (
-                  <g key={`rut_${seg.k}`}>
-                    <path d={seg.dRutA} stroke="#4D371F" strokeWidth="2.1" opacity="0.22" />
-                    <path d={seg.dRutB} stroke="#4D371F" strokeWidth="2.1" opacity="0.22" />
-                    <path d={seg.d} stroke="#D9B982" strokeWidth="5.5" opacity="0.16" />
-                  </g>
-                ))}
-              </g>
-              {/* Small organic pebbles, dirt clods & grass tufts bordering the trail */}
-              <g>
-                {visibleRoadData.segs.map((seg) => {
-                  const sideA = seg.h % 2 === 0 ? 1 : -1;
-                  const offA = seg.wCore * 0.56;
-                  const offB = seg.wCore * 0.48;
-                  return (
-                    <g key={`peb_${seg.k}`}>
-                      <circle
-                        cx={seg.mx + seg.nx * sideA * offA}
-                        cy={seg.my + seg.ny * sideA * offA}
-                        r={1.3 + (seg.h % 2) * 0.7}
-                        fill="#7C6E58"
-                        opacity="0.58"
-                      />
-                      <circle
-                        cx={seg.mx - seg.nx * sideA * offB}
-                        cy={seg.my - seg.ny * sideA * offB}
-                        r={1.1 + ((seg.h >> 2) % 2) * 0.6}
-                        fill="#5E4528"
-                        opacity="0.48"
-                      />
-                    </g>
-                  );
-                })}
-                {visibleRoadData.nodes.map((nd) => (
-                  <ellipse
-                    key={`pat_${nd.k}`}
-                    cx={nd.x + ((nd.h % 5) - 2)}
-                    cy={nd.y + (((nd.h >> 3) % 5) - 2)}
-                    rx={nd.isEnd ? 4.2 : 5.5}
-                    ry={nd.isEnd ? 2.6 : 3.2}
-                    fill="#D4B17A"
-                    opacity="0.2"
-                  />
-                ))}
-              </g>
             </g>
           )}
 

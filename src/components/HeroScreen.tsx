@@ -13,7 +13,7 @@ import {
 } from 'lucide-react';
 import { CREATURES, SECONDARY_SKILLS, SPELLS, WAR_MACHINES } from '../shared/gameData.ts';
 import type { ArtifactSlot, Hero, WarMachineId } from '../shared/gameTypes.ts';
-import { CreatureArt, HeroPortrait } from './CreatureArt.tsx';
+import { CreatureArt, HeroPortrait, SpellIcon } from './CreatureArt.tsx';
 
 interface HeroScreenProps {
   hero: Hero;
@@ -287,18 +287,25 @@ export const HeroScreen: React.FC<HeroScreenProps> = ({
               <div className="text-xs font-display font-semibold text-[#E8C563] mb-2.5">
                 Grimório ({hero.spells.length} magias)
               </div>
-              <div className="grid grid-cols-2 gap-1.5 max-h-40 overflow-y-auto">
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 max-h-56 overflow-y-auto pr-0.5">
                 {hero.spells.map((spId) => {
                   const sp = SPELLS[spId];
                   return (
-                    <div key={spId} className="homm-slot px-2.5 py-2">
-                      <div className="flex items-center justify-between text-xs font-semibold text-[#F4E4B9]">
-                        <span className="truncate">{sp.name}</span>
-                        <span className="font-mono-nums text-[#7BC4FF] text-[11px] shrink-0 ml-1">
+                    <div
+                      key={spId}
+                      className="homm-slot px-2 py-2.5 flex flex-col items-center text-center"
+                      title={sp.description}
+                    >
+                      <div className="relative mb-1.5">
+                        <SpellIcon spellId={spId} name={sp.name} size={48} />
+                        <span className="absolute -top-1 -right-2 px-1 py-0.5 leading-none font-mono-nums text-[9px] font-bold bg-[#14233C] text-[#7BC4FF] border border-[#5A86C8] rounded-xs">
                           {sp.manaCost} MP
                         </span>
                       </div>
-                      <div className="text-[10px] text-[#B39E7B] truncate mt-0.5">
+                      <div className="text-[11px] font-display font-semibold text-[#F4E4B9] leading-tight">
+                        {sp.name}
+                      </div>
+                      <div className="text-[9.5px] text-[#B39E7B] truncate max-w-full mt-0.5">
                         Nível {sp.level} · {sp.element}
                       </div>
                     </div>

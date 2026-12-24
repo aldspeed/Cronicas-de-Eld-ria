@@ -34,7 +34,7 @@ import {
   hexKey,
   hexToPixel,
 } from '../shared/hexMath.ts';
-import { ArticulatedSvgSprite, CreatureArt, HeroPortrait, SvgSprite } from './CreatureArt.tsx';
+import { ArticulatedSvgSprite, CreatureArt, HeroPortrait, SpellIcon, SvgSprite } from './CreatureArt.tsx';
 
 interface CombatArenaProps {
   state: GameState;
@@ -1665,19 +1665,25 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
                       type="button"
                       disabled={!enoughMana}
                       onClick={() => setSelectedSpell(spId)}
-                      className={`p-2 text-left border rounded-xs cursor-pointer disabled:opacity-40 ${
+                      className={`p-2.5 flex flex-col items-center text-center border rounded-xs cursor-pointer disabled:opacity-40 transition-colors ${
                         selectedSpell === spId
                           ? 'bg-[#C99B3B]/35 border-[#5A3A0E] ring-2 ring-[#9C6C1E]'
                           : 'bg-[#F5E6C4]/75 border-[#9B7B47] hover:bg-[#FFF3D1]'
                       }`}
                     >
-                      <div className="flex items-center justify-between text-xs font-display font-bold text-[#2D1A0B]">
-                        <span className="truncate">{sp.name}</span>
-                        <span className="font-mono-nums text-[#1D4ED8] ml-1 shrink-0">
-                          {sp.manaCost}
+                      <div className="relative mb-1.5">
+                        <SpellIcon spellId={spId} name={sp.name} size={56} className="shadow-md" />
+                        <span
+                          className="absolute -top-1.5 -right-2 px-1 py-0.5 leading-none font-mono-nums text-[9.5px] font-bold bg-[#14233C] text-[#7BC4FF] border border-[#5A86C8] rounded-xs shadow"
+                          title="Custo de Mana"
+                        >
+                          {sp.manaCost} MP
                         </span>
                       </div>
-                      <div className="text-[9.5px] text-[#7A5122] font-medium">
+                      <div className="text-xs font-display font-bold text-[#2D1A0B] leading-tight">
+                        {sp.name}
+                      </div>
+                      <div className="text-[9.5px] text-[#7A5122] font-medium mt-0.5">
                         Nv.{sp.level} · {sp.element} ·{' '}
                         {sp.school === 'heal'
                           ? 'Cura/Aliado'
@@ -1687,7 +1693,7 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
                           ? 'Área'
                           : 'Inimigo'}
                       </div>
-                      <p className="text-[10px] text-[#594023] line-clamp-2 mt-0.5">
+                      <p className="text-[10px] text-[#594023] line-clamp-2 mt-1 leading-snug">
                         {sp.description}
                       </p>
                     </button>
