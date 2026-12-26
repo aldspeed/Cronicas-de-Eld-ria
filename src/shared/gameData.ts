@@ -3726,10 +3726,8 @@ export function generateStrategicMap(
       const flipY = sp.r > height / 2 ? -1 : 1;
       const q = Math.max(4, Math.min(width - 5, sp.q + s.dx * flipX));
       const r = Math.max(4, Math.min(height - 5, sp.r + s.dy * flipY));
-      if (slot < 2 || s.spec.type === 'mine_wood' || s.spec.type === 'mine_ore' || s.spec.type === 'treasure_chest' || s.spec.type === 'resource_pile') {
-        clearDisc(q, r, 1, homeGround);
-        addObj({ ...s.spec, q, r });
-      }
+      clearDisc(q, r, 1, homeGround);
+      addObj({ ...s.spec, q, r });
     }
   }
 
@@ -3760,10 +3758,10 @@ export function generateStrategicMap(
   const artifactIds = Object.keys(ARTIFACTS);
 
   const scaleFactor = Math.min(4.2, Math.max(1, width / 120));
-  const mineCount = Math.round(18 * scaleFactor);
-  const landmarkCount = Math.round(28 * scaleFactor);
-  const pileCount = Math.round(65 * scaleFactor);
-  const guardCount = Math.round(36 * scaleFactor);
+  const mineCount = Math.round(32 * scaleFactor);
+  const landmarkCount = Math.round(50 * scaleFactor);
+  const pileCount = Math.round(210 * scaleFactor);
+  const guardCount = Math.round(62 * scaleFactor);
 
   for (let i = 0; i < mineCount; i++) {
     const cx = Math.round(6 + hash2D(i, 1, seed + 101) * (width - 12));
@@ -3820,12 +3818,22 @@ export function generateStrategicMap(
     }
   }
 
+  const resourceLabels: Record<ResourceType, string> = {
+    wood: 'Pilha de Madeira',
+    ore: 'Pilha de Minério',
+    gold: 'Bolsa de Ouro',
+    mercury: 'Frasco de Mercúrio',
+    sulfur: 'Monte de Enxofre',
+    crystal: 'Cristal Bruto',
+    gems: 'Gemas Preciosas',
+  };
+
   for (let i = 0; i < pileCount; i++) {
     const cx = Math.round(5 + hash2D(i, 5, seed + 303) * (width - 10));
     const cy = Math.round(5 + hash2D(i, 6, seed + 303) * (height - 10));
     const pos = findOpenNear(cx, cy, 0, 7, seed + i * 11);
     if (!pos) continue;
-    const roll = i % 5;
+    const roll = i % 6;
     if (roll === 0) {
       addObj({
         type: 'treasure_chest',
@@ -3840,7 +3848,7 @@ export function generateStrategicMap(
         type: 'campfire',
         q: pos.q,
         r: pos.r,
-        goldValue: 600,
+        goldValue: 600 + (i % 3) * 200,
         label: 'Acampamento',
       });
     } else {
@@ -3850,8 +3858,8 @@ export function generateStrategicMap(
         q: pos.q,
         r: pos.r,
         resourceType: rType,
-        resourceAmount: rType === 'gold' ? 750 + (i % 4) * 250 : 5 + (i % 6),
-        label: rType === 'gold' ? 'Bolsa de Ouro' : `Pilha de ${rType}`,
+        resourceAmount: rType === 'gold' ? 750 + (i % 5) * 250 : 4 + (i % 7),
+        label: resourceLabels[rType],
       });
     }
   }
@@ -3862,13 +3870,15 @@ export function generateStrategicMap(
     const pos = findOpenNear(cx, cy, 0, 9, seed + i * 13);
     if (!pos) continue;
     const g = guardPool[i % guardPool.length];
+    const rType = resourceTypes[(i * 3) % resourceTypes.length];
     addObj({
       type: 'resource_pile',
       q: pos.q,
       r: pos.r,
-      resourceType: 'gold',
-      resourceAmount: 1000,
+      resourceType: rType,
+      resourceAmount: rType === 'gold' ? 1200 + (i % 4) * 300 : 8 + (i % 6),
       guardedBy: [{ creatureId: g.creatureId, count: g.count }],
+      label: resourceLabels[rType],
     });
   }
 

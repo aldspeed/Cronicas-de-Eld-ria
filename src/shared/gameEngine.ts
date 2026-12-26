@@ -47,7 +47,7 @@ import {
   getCombatReachableHexes,
   getHexesInRadius,
   getHexNeighbors,
-  getMicroPropAt,
+  isMicroPropBlockingAt,
   hexDistance,
   hexKey,
 } from './hexMath.ts';
@@ -378,7 +378,7 @@ export function createMicroPropBlocker(
     return fallbackMap.get(hexKey(q, r));
   };
   return (q: number, r: number, terrain: TerrainType) =>
-    getMicroPropAt(q, r, terrain, clearKeys, state.width, state.height, getTerrainAt) !== null;
+    isMicroPropBlockingAt(q, r, terrain, clearKeys, state.width, state.height, getTerrainAt);
 }
 
 const ALL_SKILL_IDS = Object.keys(SECONDARY_SKILLS) as SecondarySkillId[];

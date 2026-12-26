@@ -29,6 +29,12 @@ const SHEET_CELESTIAL = '/src/assets/images/sheet_celestial_units_1798293942772.
 const SHEET_CINDER = '/src/assets/images/sheet_cinder_units_clean_1798293958841.jpg';
 const SHEET_CASTLES_NEW = '/src/assets/images/sheet_castles_new_pair_1798293944988.jpg';
 const SHEET_PORTRAITS_NEW = '/src/assets/images/sheet_portraits_new_factions_1798293944271.jpg';
+const SHEET_FORESTS_VARIED = '/src/assets/images/sheet_forests_varied_1798295585452.jpg';
+const SHEET_MOUNTAINS_VARIED = '/src/assets/images/sheet_mountains_varied_1798295584926.jpg';
+const SHEET_DECOR_NATURE = '/src/assets/images/sheet_decor_nature_1798295586166.jpg';
+const SHEET_DECOR_LANDMARKS = '/src/assets/images/sheet_decor_landmarks_1798295586301.jpg';
+const SHEET_TREES_EXTRA = '/src/assets/images/sheet_trees_biomes_extra_1798295896728.jpg';
+const SHEET_MOUNTAINS_EXTRA = '/src/assets/images/sheet_mountains_biomes_extra_1798295896442.jpg';
 
 export type SpriteSpec = {
   sheet: string;
@@ -285,6 +291,56 @@ export const SPRITE_REGISTRY: Record<string, SpriteSpec> = {
   ember_drake: { sheet: SHEET_CINDER, cols: 4, rows: 2, col: 1, row: 1, padX: 0.02, padY: 0.03, ground: true },
   colossus_forge: { sheet: SHEET_CINDER, cols: 4, rows: 2, col: 2, row: 1, padX: 0.02, padY: 0.03, ground: true },
   hero_cinder: { sheet: SHEET_CINDER, cols: 4, rows: 2, col: 3, row: 1, padX: 0.02, padY: 0.03, ground: true },
+
+  // Varied Natural Forests (8 groves)
+  forest_oak: { sheet: SHEET_FORESTS_VARIED, cols: 4, rows: 2, col: 0, row: 0, padX: 0.01, padY: 0.01, ground: true },
+  forest_autumn: { sheet: SHEET_FORESTS_VARIED, cols: 4, rows: 2, col: 1, row: 0, padX: 0.01, padY: 0.01, ground: true },
+  forest_willow: { sheet: SHEET_FORESTS_VARIED, cols: 4, rows: 2, col: 2, row: 0, padX: 0.01, padY: 0.01, ground: true },
+  forest_pine: { sheet: SHEET_FORESTS_VARIED, cols: 4, rows: 2, col: 3, row: 0, padX: 0.01, padY: 0.01, ground: true },
+  forest_blossom: { sheet: SHEET_FORESTS_VARIED, cols: 4, rows: 2, col: 0, row: 1, padX: 0.01, padY: 0.01, ground: true },
+  forest_dead: { sheet: SHEET_FORESTS_VARIED, cols: 4, rows: 2, col: 1, row: 1, padX: 0.01, padY: 0.01, ground: true },
+  forest_palm: { sheet: SHEET_FORESTS_VARIED, cols: 4, rows: 2, col: 2, row: 1, padX: 0.01, padY: 0.01, ground: true },
+  forest_redwood: { sheet: SHEET_FORESTS_VARIED, cols: 4, rows: 2, col: 3, row: 1, padX: 0.01, padY: 0.01, ground: true },
+
+  // Extra Biome & Scale-Varied Forests (8 groves)
+  forest_cypress: { sheet: SHEET_TREES_EXTRA, cols: 4, rows: 2, col: 0, row: 0, padX: 0.01, padY: 0.01, ground: true },
+  forest_saplings: { sheet: SHEET_TREES_EXTRA, cols: 4, rows: 2, col: 1, row: 0, padX: 0.01, padY: 0.01, ground: true },
+  forest_elder_oak: { sheet: SHEET_TREES_EXTRA, cols: 4, rows: 2, col: 2, row: 0, padX: 0.01, padY: 0.01, ground: true },
+  forest_taiga: { sheet: SHEET_TREES_EXTRA, cols: 4, rows: 2, col: 3, row: 0, padX: 0.01, padY: 0.01, ground: true },
+  forest_oasis: { sheet: SHEET_TREES_EXTRA, cols: 4, rows: 2, col: 0, row: 1, padX: 0.01, padY: 0.01, ground: true },
+  forest_mangrove: { sheet: SHEET_TREES_EXTRA, cols: 4, rows: 2, col: 1, row: 1, padX: 0.01, padY: 0.01, ground: true },
+  forest_acacia: { sheet: SHEET_TREES_EXTRA, cols: 4, rows: 2, col: 2, row: 1, padX: 0.01, padY: 0.01, ground: true },
+  forest_birch: { sheet: SHEET_TREES_EXTRA, cols: 4, rows: 2, col: 3, row: 1, padX: 0.01, padY: 0.01, ground: true },
+
+  // Varied Mountain Formations (8 ranges)
+  mountain_snow: { sheet: SHEET_MOUNTAINS_VARIED, cols: 2, rows: 2, col: 0, row: 0, padX: 0.01, padY: 0.01, ground: true },
+  mountain_highland: { sheet: SHEET_MOUNTAINS_VARIED, cols: 2, rows: 2, col: 1, row: 0, padX: 0.01, padY: 0.01, ground: true },
+  mountain_mesa: { sheet: SHEET_MOUNTAINS_VARIED, cols: 2, rows: 2, col: 0, row: 1, padX: 0.01, padY: 0.01, ground: true },
+  mountain_volcanic: { sheet: SHEET_MOUNTAINS_VARIED, cols: 2, rows: 2, col: 1, row: 1, padX: 0.01, padY: 0.01, ground: true },
+  mountain_icy_spire: { sheet: SHEET_MOUNTAINS_EXTRA, cols: 2, rows: 2, col: 0, row: 0, padX: 0.01, padY: 0.01, ground: true },
+  mountain_foothills: { sheet: SHEET_MOUNTAINS_EXTRA, cols: 2, rows: 2, col: 1, row: 0, padX: 0.01, padY: 0.01, ground: true },
+  mountain_spires: { sheet: SHEET_MOUNTAINS_EXTRA, cols: 2, rows: 2, col: 0, row: 1, padX: 0.01, padY: 0.01, ground: true },
+  mountain_volcano_crater: { sheet: SHEET_MOUNTAINS_EXTRA, cols: 2, rows: 2, col: 1, row: 1, padX: 0.01, padY: 0.01, ground: true },
+
+  // Varied Nature Ground Props (8 props)
+  decor_flowers: { sheet: SHEET_DECOR_NATURE, cols: 4, rows: 2, col: 0, row: 0, padX: 0.01, padY: 0.01, ground: true },
+  decor_mushrooms: { sheet: SHEET_DECOR_NATURE, cols: 4, rows: 2, col: 1, row: 0, padX: 0.01, padY: 0.01, ground: true },
+  decor_stones: { sheet: SHEET_DECOR_NATURE, cols: 4, rows: 2, col: 2, row: 0, padX: 0.01, padY: 0.01, ground: true },
+  decor_reeds: { sheet: SHEET_DECOR_NATURE, cols: 4, rows: 2, col: 3, row: 0, padX: 0.01, padY: 0.01, ground: true },
+  decor_cactus: { sheet: SHEET_DECOR_NATURE, cols: 4, rows: 2, col: 0, row: 1, padX: 0.01, padY: 0.01, ground: true },
+  decor_crystals: { sheet: SHEET_DECOR_NATURE, cols: 4, rows: 2, col: 1, row: 1, padX: 0.01, padY: 0.01, ground: true },
+  decor_hillock: { sheet: SHEET_DECOR_NATURE, cols: 4, rows: 2, col: 2, row: 1, padX: 0.01, padY: 0.01, ground: true },
+  decor_sand_rocks: { sheet: SHEET_DECOR_NATURE, cols: 4, rows: 2, col: 3, row: 1, padX: 0.01, padY: 0.01, ground: true },
+
+  // Varied Medieval Landmark Ground Props (8 props)
+  decor_signpost: { sheet: SHEET_DECOR_LANDMARKS, cols: 4, rows: 2, col: 0, row: 0, padX: 0.01, padY: 0.01, ground: true },
+  decor_well: { sheet: SHEET_DECOR_LANDMARKS, cols: 4, rows: 2, col: 1, row: 0, padX: 0.01, padY: 0.01, ground: true },
+  decor_statue: { sheet: SHEET_DECOR_LANDMARKS, cols: 4, rows: 2, col: 2, row: 0, padX: 0.01, padY: 0.01, ground: true },
+  decor_obelisk: { sheet: SHEET_DECOR_LANDMARKS, cols: 4, rows: 2, col: 3, row: 0, padX: 0.01, padY: 0.01, ground: true },
+  decor_wagon: { sheet: SHEET_DECOR_LANDMARKS, cols: 4, rows: 2, col: 0, row: 1, padX: 0.01, padY: 0.01, ground: true },
+  decor_cairn: { sheet: SHEET_DECOR_LANDMARKS, cols: 4, rows: 2, col: 1, row: 1, padX: 0.01, padY: 0.01, ground: true },
+  decor_hay: { sheet: SHEET_DECOR_LANDMARKS, cols: 4, rows: 2, col: 2, row: 1, padX: 0.01, padY: 0.01, ground: true },
+  decor_ivy_wall: { sheet: SHEET_DECOR_LANDMARKS, cols: 4, rows: 2, col: 3, row: 1, padX: 0.01, padY: 0.01, ground: true },
 };
 
 const sheetImageCache = new Map<string, Promise<HTMLImageElement>>();
