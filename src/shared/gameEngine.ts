@@ -29,6 +29,7 @@ import type {
   GameMode,
   GameState,
   Hero,
+  HeroPortraitKey,
   MapObject,
   PlayerControlType,
   PlayerState,
@@ -72,6 +73,8 @@ export interface PlayerSetupConfig {
   name: string;
   faction: FactionId;
   control: PlayerControlType;
+  portrait?: HeroPortraitKey;
+  mountSkin?: string;
 }
 
 function getHeroSkillLevel(hero: Hero | undefined, skillId: string): number {
@@ -98,7 +101,9 @@ function buildStarterHero(
   owner: PlayerState,
   name: string,
   q: number,
-  r: number
+  r: number,
+  portrait?: HeroPortraitKey,
+  mountSkin?: string
 ): Hero {
   const faction = owner.faction;
   const tierCreatures = FACTION_CREATURES[faction];
@@ -117,7 +122,8 @@ function buildStarterHero(
     heroClass: facMeta.heroClass,
     specialty: facMeta.defaultSpecialty,
     faction,
-    portrait: facMeta.defaultPortrait,
+    portrait: portrait || facMeta.defaultPortrait,
+    mountSkin: mountSkin || `hero_${faction}`,
     q,
     r,
     level: 1,
@@ -216,10 +222,60 @@ export function createGameFromMap(
     };
   });
 
-  const heroes: Hero[] = map.heroSpawns.map((hs) => {
-    const owner = players.find((p) => p.slot === hs.ownerSlot) || players[0];
-    return buildStarterHero(owner, hs.name, hs.q, hs.r);
-  });
+  // Ensure every player in playerConfigs has at least one starting castle (even on smaller custom maps)
+  for (const player of players) {
+    if (!castles.some((c) => c.ownerId === player.id)) {
+      const neutralCastle = castles.find((c) => c.ownerId === null);
+      if (neutralCastle) {
+        const effectiveFaction = player.faction;
+        const tierCreatures = FACTION_CREATURES[effectiveFaction];
+        neutralCastle.ownerId = player.id;
+        neutralCastle.faction = effectiveFaction;
+        neutralCastle.name = FACTIONS[effectiveFaction].castleNamePrefix;
+        neutralCastle.buildings = ['village_hall', 'tavern', 'fort', 'dwelling_1', 'dwelling_2'];
+        neutralCastle.availableRecruits = {
+          [tierCreatures[0]]: CREATURES[tierCreatures[0]].growth,
+          [tierCreatures[1]]: Math.max(4, Math.floor(CREATURES[tierCreatures[1]].growth * 0.7)),
+        };
+        neutralCastle.garrison = [
+          { creatureId: tierCreatures[0], count: 12 },
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+        ];
+        neutralCastle.tavernHeroPool = TAVERN_HERO_ROSTER[effectiveFaction].map((h) => ({
+          ...h,
+          faction: effectiveFaction,
+        }));
+      }
+    }
+  }
+
+  const heroes: Hero[] = [];
+  for (const player of players) {
+    const cfg = playerConfigs.find((c) => c.slot === player.slot);
+    const matchingSpawn = map.heroSpawns.find((hs) => hs.ownerSlot === player.slot);
+    if (matchingSpawn) {
+      heroes.push(
+        buildStarterHero(
+          player,
+          cfg?.name || matchingSpawn.name,
+          matchingSpawn.q,
+          matchingSpawn.r,
+          cfg?.portrait,
+          cfg?.mountSkin
+        )
+      );
+    } else {
+      const homeCastle = castles.find((c) => c.ownerId === player.id);
+      const q = homeCastle ? Math.min(map.width - 2, Math.max(1, homeCastle.q + 1)) : Math.min(map.width - 2, 2 + player.slot * 2);
+      const r = homeCastle ? homeCastle.r : Math.min(map.height - 2, 2 + player.slot * 2);
+      heroes.push(buildStarterHero(player, cfg?.name || FACTIONS[player.faction].defaultHeroName, q, r, cfg?.portrait, cfg?.mountSkin));
+    }
+  }
 
   // Reveal initial fog around owned castles and heroes
   for (const player of players) {
@@ -969,6 +1025,7 @@ export function recruitHeroFromTavern(
     specialty: candidate.specialty,
     faction: candidate.faction,
     portrait: candidate.portrait,
+    mountSkin: candidate.mountSkin || `hero_${candidate.faction}`,
     q: spawnQ,
     r: spawnR,
     level: 1,
@@ -1342,7 +1399,7 @@ export function splitHeroArmySlot(
   return state;
 }
 
-export function endPlayerTurn(prevState: GameState, playerId: string): GameState {
+export function endPlayerTurn(prevState: GameState, playerId: string, aiDepth = 0): GameState {
   let state = cloneState(prevState);
   if (state.combat || state.winnerId || state.pendingChest) return state;
 
@@ -1436,8 +1493,8 @@ export function endPlayerTurn(prevState: GameState, playerId: string): GameState
     state.turnTransitionPlayerId = nextPlayer.id;
   }
 
-  if (nextPlayer.control === 'ai' && !state.winnerId) {
-    state = runAiAdventureTurn(state, nextPlayer.id);
+  if (nextPlayer.control === 'ai' && !state.winnerId && aiDepth < state.players.length) {
+    state = runAiAdventureTurn(state, nextPlayer.id, aiDepth + 1);
   }
 
   return state;
@@ -1449,7 +1506,7 @@ export function dismissTurnTransition(prevState: GameState): GameState {
   return state;
 }
 
-function runAiAdventureTurn(state: GameState, aiPlayerId: string): GameState {
+function runAiAdventureTurn(state: GameState, aiPlayerId: string, aiDepth = 1): GameState {
   const aiPlayer = state.players.find((p) => p.id === aiPlayerId);
   if (!aiPlayer) return state;
 
@@ -1524,7 +1581,16 @@ function runAiAdventureTurn(state: GameState, aiPlayerId: string): GameState {
     for (const t of targets.slice(0, 3)) {
       const nextState = moveHeroOnMap(state, aiPlayerId, aiHero.id, t.q, t.r);
       if (nextState.combat) {
-        state = autoResolveEntireCombat(nextState);
+        const resolved = autoResolveEntireCombat(nextState);
+        // If AI fought a neutral guard or finished battle without human defender, close so turn chains cleanly
+        const defPlayer = resolved.combat?.defenderHeroId
+          ? resolved.players.find((p) => p.id === resolved.heroes.find((h) => h.id === resolved.combat!.defenderHeroId)?.ownerId)
+          : null;
+        if (resolved.combat && resolved.combat.status !== 'active' && (!defPlayer || defPlayer.control !== 'human')) {
+          state = closeFinishedCombat(resolved);
+        } else {
+          state = resolved;
+        }
         break;
       }
       const movedHero = nextState.heroes.find((h) => h.id === aiHero.id);
@@ -1535,8 +1601,19 @@ function runAiAdventureTurn(state: GameState, aiPlayerId: string): GameState {
     }
   }
 
+  // Auto-resolve any AI-owned pending dialogs so subsequent turns never stall
+  if (state.pendingChest?.playerId === aiPlayerId) {
+    state = resolveChestChoice(state, aiPlayerId, 'gold');
+  }
+  if (state.pendingArena?.playerId === aiPlayerId) {
+    state = resolveArenaChoice(state, aiPlayerId, 'attack');
+  }
+  if (state.pendingLevelUp?.playerId === aiPlayerId && state.pendingLevelUp.options.length > 0) {
+    state = resolveLevelUpChoice(state, aiPlayerId, state.pendingLevelUp.options[0].skillId);
+  }
+
   if (!state.winnerId && !state.combat) {
-    return endPlayerTurn(state, aiPlayerId);
+    return endPlayerTurn(state, aiPlayerId, aiDepth);
   }
   return state;
 }

@@ -19,6 +19,16 @@ const SHEET_RAMPART = '/src/assets/images/sheet_rampart_units_1798292576548.jpg'
 const SHEET_INFERNO = '/src/assets/images/sheet_inferno_units_1798292576667.jpg';
 const SHEET_DUNGEON = '/src/assets/images/sheet_dungeon_units_1798292577332.jpg';
 const SHEET_STRONGHOLD = '/src/assets/images/sheet_stronghold_units_1798292577892.jpg';
+const SHEET_FORTRESS = '/src/assets/images/sheet_fortress_units_1798293589087.jpg';
+const SHEET_CONFLUX = '/src/assets/images/sheet_conflux_units_1798293589357.jpg';
+const SHEET_COVE = '/src/assets/images/sheet_cove_units_1798293590728.jpg';
+const SHEET_KNIGHTS_A = '/src/assets/images/sheet_knights_pack_a_1798293593529.jpg';
+const SHEET_KNIGHTS_B = '/src/assets/images/sheet_knights_pack_b_1798293595282.jpg';
+const SHEET_PORTRAITS_KNIGHTS = '/src/assets/images/sheet_portraits_knights_1798293595285.jpg';
+const SHEET_CELESTIAL = '/src/assets/images/sheet_celestial_units_1798293942772.jpg';
+const SHEET_CINDER = '/src/assets/images/sheet_cinder_units_clean_1798293958841.jpg';
+const SHEET_CASTLES_NEW = '/src/assets/images/sheet_castles_new_pair_1798293944988.jpg';
+const SHEET_PORTRAITS_NEW = '/src/assets/images/sheet_portraits_new_factions_1798293944271.jpg';
 
 export type SpriteSpec = {
   sheet: string;
@@ -137,6 +147,8 @@ export const SPRITE_REGISTRY: Record<string, SpriteSpec> = {
   castle_conflux: { sheet: SHEET_CASTLES_EXTRA, cols: 4, rows: 2, col: 1, row: 1, ground: true },
   castle_cove: { sheet: SHEET_CASTLES_EXTRA, cols: 4, rows: 2, col: 2, row: 1, ground: true },
   castle_neutral: { sheet: SHEET_CASTLES_EXTRA, cols: 4, rows: 2, col: 3, row: 1, ground: true },
+  castle_celestial: { sheet: SHEET_CASTLES_NEW, cols: 2, rows: 2, col: 0, row: 0, ground: true },
+  castle_cinder: { sheet: SHEET_CASTLES_NEW, cols: 2, rows: 2, col: 1, row: 0, ground: true },
 
   // 8 New Hero Portraits (4x2 sheet)
   portrait_ranger: { sheet: SHEET_PORTRAITS_EXTRA, cols: 4, rows: 2, col: 0, row: 0, portraitCrop: true },
@@ -147,6 +159,22 @@ export const SPRITE_REGISTRY: Record<string, SpriteSpec> = {
   portrait_elementalist: { sheet: SHEET_PORTRAITS_EXTRA, cols: 4, rows: 2, col: 1, row: 1, portraitCrop: true },
   portrait_captain: { sheet: SHEET_PORTRAITS_EXTRA, cols: 4, rows: 2, col: 2, row: 1, portraitCrop: true },
   portrait_dragon_knight: { sheet: SHEET_PORTRAITS_EXTRA, cols: 4, rows: 2, col: 3, row: 1, portraitCrop: true },
+
+  // 8 New Knight Hero Portraits (4x2 sheet)
+  portrait_paladin_lady: { sheet: SHEET_PORTRAITS_KNIGHTS, cols: 4, rows: 2, col: 0, row: 0, portraitCrop: true },
+  portrait_crimson_templar: { sheet: SHEET_PORTRAITS_KNIGHTS, cols: 4, rows: 2, col: 1, row: 0, portraitCrop: true },
+  portrait_sun_prince: { sheet: SHEET_PORTRAITS_KNIGHTS, cols: 4, rows: 2, col: 2, row: 0, portraitCrop: true },
+  portrait_emerald_archer: { sheet: SHEET_PORTRAITS_KNIGHTS, cols: 4, rows: 2, col: 3, row: 0, portraitCrop: true },
+  portrait_frost_mage: { sheet: SHEET_PORTRAITS_KNIGHTS, cols: 4, rows: 2, col: 0, row: 1, portraitCrop: true },
+  portrait_death_commander: { sheet: SHEET_PORTRAITS_KNIGHTS, cols: 4, rows: 2, col: 1, row: 1, portraitCrop: true },
+  portrait_pirate_commodore: { sheet: SHEET_PORTRAITS_KNIGHTS, cols: 4, rows: 2, col: 2, row: 1, portraitCrop: true },
+  portrait_inferno_warlord: { sheet: SHEET_PORTRAITS_KNIGHTS, cols: 4, rows: 2, col: 3, row: 1, portraitCrop: true },
+
+  // 4 New Hero Portraits (Celestial & Volcanic Forge 2x2 sheet)
+  portrait_seraph_knight: { sheet: SHEET_PORTRAITS_NEW, cols: 2, rows: 2, col: 0, row: 0, portraitCrop: true },
+  portrait_solar_oracle: { sheet: SHEET_PORTRAITS_NEW, cols: 2, rows: 2, col: 1, row: 0, portraitCrop: true },
+  portrait_forge_thane: { sheet: SHEET_PORTRAITS_NEW, cols: 2, rows: 2, col: 0, row: 1, portraitCrop: true },
+  portrait_pyro_smith: { sheet: SHEET_PORTRAITS_NEW, cols: 2, rows: 2, col: 1, row: 1, portraitCrop: true },
 
   // Rampart (Bastião Élfico) — Bespoke Sheet
   centaur: { sheet: SHEET_RAMPART, cols: 4, rows: 2, col: 0, row: 0, ground: true },
@@ -188,35 +216,75 @@ export const SPRITE_REGISTRY: Record<string, SpriteSpec> = {
   behemoth: { sheet: SHEET_STRONGHOLD, cols: 4, rows: 2, col: 2, row: 1, ground: true },
   hero_stronghold: { sheet: SHEET_STRONGHOLD, cols: 4, rows: 2, col: 3, row: 1, ground: true },
 
-  // Fortress (Pântano Selvagem) — Swamp-tinted painted variants
-  gnoll: { sheet: SHEET_STRONGHOLD, cols: 4, rows: 2, col: 0, row: 0, ground: true, filter: 'hue-rotate(25deg) saturate(0.85) brightness(0.92)' },
-  lizardman: { sheet: SHEET_RAMPART, cols: 4, rows: 2, col: 2, row: 0, ground: true, filter: 'hue-rotate(60deg) saturate(1.15) brightness(0.92)' },
-  serpent_fly: { sheet: SHEET_DUNGEON, cols: 4, rows: 2, col: 1, row: 0, ground: true, filter: 'hue-rotate(-140deg) saturate(1.25) brightness(1.0)' },
-  basilisk: { sheet: SHEET_DUNGEON, cols: 4, rows: 2, col: 1, row: 1, ground: true, filter: 'hue-rotate(90deg) saturate(1.1) brightness(0.85)' },
-  gorgon: { sheet: SHEET_DUNGEON, cols: 4, rows: 2, col: 0, row: 1, ground: true, filter: 'hue-rotate(115deg) saturate(0.95) brightness(0.8) contrast(1.08)' },
-  wyvern: { sheet: SHEET_RAMPART, cols: 4, rows: 2, col: 2, row: 1, ground: true, filter: 'hue-rotate(-18deg) saturate(0.88) brightness(0.84)' },
-  hydra: { sheet: SHEET_DUNGEON, cols: 4, rows: 2, col: 2, row: 1, ground: true, filter: 'hue-rotate(-120deg) saturate(1.35) brightness(1.05)' },
-  hero_fortress: { sheet: SHEET_RAMPART, cols: 4, rows: 2, col: 3, row: 1, ground: true, filter: 'hue-rotate(50deg) saturate(0.85) brightness(0.86)' },
+  // Fortress (Pântano Selvagem) — Bespoke Sheet
+  gnoll: { sheet: SHEET_FORTRESS, cols: 4, rows: 2, col: 0, row: 0, ground: true },
+  lizardman: { sheet: SHEET_FORTRESS, cols: 4, rows: 2, col: 1, row: 0, ground: true },
+  serpent_fly: { sheet: SHEET_FORTRESS, cols: 4, rows: 2, col: 2, row: 0, ground: true },
+  basilisk: { sheet: SHEET_FORTRESS, cols: 4, rows: 2, col: 3, row: 0, ground: true },
+  gorgon: { sheet: SHEET_FORTRESS, cols: 4, rows: 2, col: 0, row: 1, ground: true },
+  wyvern: { sheet: SHEET_FORTRESS, cols: 4, rows: 2, col: 1, row: 1, ground: true },
+  hydra: { sheet: SHEET_FORTRESS, cols: 4, rows: 2, col: 2, row: 1, ground: true },
+  hero_fortress: { sheet: SHEET_FORTRESS, cols: 4, rows: 2, col: 3, row: 1, ground: true },
 
-  // Conflux (Confluência) — Planar cyan/solar tinted variants
-  pixie: { sheet: SHEET_INFERNO, cols: 4, rows: 2, col: 0, row: 0, ground: true, filter: 'hue-rotate(180deg) saturate(1.35) brightness(1.22)' },
-  air_elemental: { sheet: SHEET_TOWER, cols: 4, rows: 2, col: 0, row: 1, ground: true, filter: 'hue-rotate(12deg) saturate(1.2) brightness(1.16)' },
-  water_elemental: { sheet: SHEET_TOWER, cols: 4, rows: 2, col: 1, row: 1, ground: true, filter: 'hue-rotate(50deg) saturate(1.25) brightness(1.12)' },
-  fire_elemental: { sheet: SHEET_INFERNO, cols: 4, rows: 2, col: 1, row: 1, ground: true, filter: 'hue-rotate(-6deg) saturate(1.35) brightness(1.08)' },
-  earth_elemental: { sheet: SHEET_TOWER, cols: 4, rows: 2, col: 2, row: 0, ground: true, filter: 'hue-rotate(-28deg) saturate(1.2) brightness(0.88)' },
-  psychic_elemental: { sheet: SHEET_DUNGEON, cols: 4, rows: 2, col: 2, row: 0, ground: true, filter: 'hue-rotate(-68deg) saturate(1.28) brightness(1.14)' },
-  phoenix: { sheet: SHEET_CASTLE, cols: 4, rows: 2, col: 2, row: 1, ground: true, filter: 'hue-rotate(-165deg) saturate(1.65) brightness(1.08)' },
-  hero_conflux: { sheet: SHEET_TOWER, cols: 4, rows: 2, col: 3, row: 1, ground: true, filter: 'hue-rotate(18deg) saturate(1.32) brightness(1.12)' },
+  // Conflux (Confluência) — Bespoke Sheet
+  pixie: { sheet: SHEET_CONFLUX, cols: 4, rows: 2, col: 0, row: 0, ground: true },
+  air_elemental: { sheet: SHEET_CONFLUX, cols: 4, rows: 2, col: 1, row: 0, ground: true },
+  water_elemental: { sheet: SHEET_CONFLUX, cols: 4, rows: 2, col: 2, row: 0, ground: true },
+  fire_elemental: { sheet: SHEET_CONFLUX, cols: 4, rows: 2, col: 3, row: 0, ground: true },
+  earth_elemental: { sheet: SHEET_CONFLUX, cols: 4, rows: 2, col: 0, row: 1, ground: true },
+  psychic_elemental: { sheet: SHEET_CONFLUX, cols: 4, rows: 2, col: 1, row: 1, ground: true },
+  phoenix: { sheet: SHEET_CONFLUX, cols: 4, rows: 2, col: 2, row: 1, ground: true },
+  hero_conflux: { sheet: SHEET_CONFLUX, cols: 4, rows: 2, col: 3, row: 1, ground: true },
 
-  // Cove (Enseada Pirata) — Coastal teal/navy/gold tinted variants
-  nymph: { sheet: SHEET_RAMPART, cols: 4, rows: 2, col: 3, row: 0, ground: true, filter: 'hue-rotate(165deg) saturate(1.28) brightness(0.96)' },
-  crew_mate: { sheet: SHEET_CASTLE, cols: 4, rows: 2, col: 1, row: 0, ground: true, filter: 'hue-rotate(155deg) saturate(1.15) brightness(0.95)' },
-  pirate: { sheet: SHEET_CASTLE, cols: 4, rows: 2, col: 3, row: 0, ground: true, filter: 'hue-rotate(175deg) saturate(1.08) brightness(0.92)' },
-  stormbird: { sheet: SHEET_STRONGHOLD, cols: 4, rows: 2, col: 0, row: 1, ground: true, filter: 'hue-rotate(182deg) saturate(1.22) brightness(0.96)' },
-  sea_witch: { sheet: SHEET_DUNGEON, cols: 4, rows: 2, col: 3, row: 0, ground: true, filter: 'hue-rotate(65deg) saturate(1.15) brightness(0.95)' },
-  nix: { sheet: SHEET_STRONGHOLD, cols: 4, rows: 2, col: 3, row: 0, ground: true, filter: 'hue-rotate(90deg) saturate(1.15) brightness(0.94)' },
-  sea_serpent: { sheet: SHEET_EXTRAS, cols: 2, rows: 2, col: 1, row: 0, ground: true, filter: 'hue-rotate(185deg) saturate(1.35) brightness(0.98)' },
-  hero_cove: { sheet: SHEET_CASTLE, cols: 4, rows: 2, col: 3, row: 1, ground: true, filter: 'hue-rotate(168deg) saturate(1.22) brightness(0.95)' },
+  // Cove (Enseada Pirata) — Bespoke Sheet
+  nymph: { sheet: SHEET_COVE, cols: 4, rows: 2, col: 0, row: 0, ground: true },
+  crew_mate: { sheet: SHEET_COVE, cols: 4, rows: 2, col: 1, row: 0, ground: true },
+  pirate: { sheet: SHEET_COVE, cols: 4, rows: 2, col: 2, row: 0, ground: true },
+  stormbird: { sheet: SHEET_COVE, cols: 4, rows: 2, col: 3, row: 0, ground: true },
+  sea_witch: { sheet: SHEET_COVE, cols: 4, rows: 2, col: 0, row: 1, ground: true },
+  nix: { sheet: SHEET_COVE, cols: 4, rows: 2, col: 1, row: 1, ground: true },
+  sea_serpent: { sheet: SHEET_COVE, cols: 4, rows: 2, col: 2, row: 1, ground: true },
+  hero_cove: { sheet: SHEET_COVE, cols: 4, rows: 2, col: 3, row: 1, ground: true },
+
+  // Varied Mounted Knight Options — Pack A (Classic & Noble Riders)
+  knight_royal_paladin: { sheet: SHEET_KNIGHTS_A, cols: 4, rows: 2, col: 0, row: 0, ground: true },
+  knight_crimson_templar: { sheet: SHEET_KNIGHTS_A, cols: 4, rows: 2, col: 1, row: 0, ground: true },
+  knight_sun_cavalier: { sheet: SHEET_KNIGHTS_A, cols: 4, rows: 2, col: 2, row: 0, ground: true },
+  knight_emerald_warden: { sheet: SHEET_KNIGHTS_A, cols: 4, rows: 2, col: 3, row: 0, ground: true },
+  knight_frost_arcane: { sheet: SHEET_KNIGHTS_A, cols: 4, rows: 2, col: 0, row: 1, ground: true },
+  knight_obsidian_black: { sheet: SHEET_KNIGHTS_A, cols: 4, rows: 2, col: 1, row: 1, ground: true },
+  knight_valkyrie: { sheet: SHEET_KNIGHTS_A, cols: 4, rows: 2, col: 2, row: 1, ground: true },
+  knight_desert_nomad: { sheet: SHEET_KNIGHTS_A, cols: 4, rows: 2, col: 3, row: 1, ground: true },
+
+  // Varied Mounted Knight Options — Pack B (Mythic & Beast Riders)
+  knight_hellknight: { sheet: SHEET_KNIGHTS_B, cols: 4, rows: 2, col: 0, row: 0, ground: true },
+  knight_death_rider: { sheet: SHEET_KNIGHTS_B, cols: 4, rows: 2, col: 1, row: 0, ground: true },
+  knight_wolf_warchief: { sheet: SHEET_KNIGHTS_B, cols: 4, rows: 2, col: 2, row: 0, ground: true },
+  knight_sky_pegasus: { sheet: SHEET_KNIGHTS_B, cols: 4, rows: 2, col: 3, row: 0, ground: true },
+  knight_unicorn_ranger: { sheet: SHEET_KNIGHTS_B, cols: 4, rows: 2, col: 0, row: 1, ground: true },
+  knight_drake_overlord: { sheet: SHEET_KNIGHTS_B, cols: 4, rows: 2, col: 1, row: 1, ground: true },
+  knight_boar_dwarf: { sheet: SHEET_KNIGHTS_B, cols: 4, rows: 2, col: 2, row: 1, ground: true },
+  knight_shadow_wyvern: { sheet: SHEET_KNIGHTS_B, cols: 4, rows: 2, col: 3, row: 1, ground: true },
+
+  // Celestial (Cidadela Celestial) — Bespoke Sheet
+  cherub: { sheet: SHEET_CELESTIAL, cols: 4, rows: 2, col: 0, row: 0, padX: 0.02, padY: 0.03, ground: true },
+  sky_lancer: { sheet: SHEET_CELESTIAL, cols: 4, rows: 2, col: 1, row: 0, padX: 0.02, padY: 0.03, ground: true },
+  solar_griffin: { sheet: SHEET_CELESTIAL, cols: 4, rows: 2, col: 2, row: 0, padX: 0.02, padY: 0.03, ground: true },
+  valkyrie_guard: { sheet: SHEET_CELESTIAL, cols: 4, rows: 2, col: 3, row: 0, padX: 0.02, padY: 0.03, ground: true },
+  sun_priest: { sheet: SHEET_CELESTIAL, cols: 4, rows: 2, col: 0, row: 1, padX: 0.02, padY: 0.03, ground: true },
+  radiant_pegasus: { sheet: SHEET_CELESTIAL, cols: 4, rows: 2, col: 1, row: 1, padX: 0.02, padY: 0.03, ground: true },
+  seraphim: { sheet: SHEET_CELESTIAL, cols: 4, rows: 2, col: 2, row: 1, padX: 0.02, padY: 0.03, ground: true },
+  hero_celestial: { sheet: SHEET_CELESTIAL, cols: 4, rows: 2, col: 3, row: 1, padX: 0.02, padY: 0.03, ground: true },
+
+  // Cinder (Forja Vulcânica) — Bespoke Clean Sheet
+  ember_goblin: { sheet: SHEET_CINDER, cols: 4, rows: 2, col: 0, row: 0, padX: 0.02, padY: 0.03, ground: true },
+  forge_dwarf: { sheet: SHEET_CINDER, cols: 4, rows: 2, col: 1, row: 0, padX: 0.02, padY: 0.03, ground: true },
+  lava_hound: { sheet: SHEET_CINDER, cols: 4, rows: 2, col: 2, row: 0, padX: 0.02, padY: 0.03, ground: true },
+  iron_automaton: { sheet: SHEET_CINDER, cols: 4, rows: 2, col: 3, row: 0, padX: 0.02, padY: 0.03, ground: true },
+  magma_golem: { sheet: SHEET_CINDER, cols: 4, rows: 2, col: 0, row: 1, padX: 0.02, padY: 0.03, ground: true },
+  ember_drake: { sheet: SHEET_CINDER, cols: 4, rows: 2, col: 1, row: 1, padX: 0.02, padY: 0.03, ground: true },
+  colossus_forge: { sheet: SHEET_CINDER, cols: 4, rows: 2, col: 2, row: 1, padX: 0.02, padY: 0.03, ground: true },
+  hero_cinder: { sheet: SHEET_CINDER, cols: 4, rows: 2, col: 3, row: 1, padX: 0.02, padY: 0.03, ground: true },
 };
 
 const sheetImageCache = new Map<string, Promise<HTMLImageElement>>();

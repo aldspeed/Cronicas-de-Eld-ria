@@ -8,7 +8,9 @@ export type FactionId =
   | 'stronghold'
   | 'fortress'
   | 'conflux'
-  | 'cove';
+  | 'cove'
+  | 'celestial'
+  | 'cinder';
 
 export type TerrainType =
   | 'grass'
@@ -164,7 +166,19 @@ export type HeroPortraitKey =
   | 'witch'
   | 'elementalist'
   | 'captain'
-  | 'dragon_knight';
+  | 'dragon_knight'
+  | 'paladin_lady'
+  | 'crimson_templar'
+  | 'sun_prince'
+  | 'emerald_archer'
+  | 'frost_mage'
+  | 'death_commander'
+  | 'pirate_commodore'
+  | 'inferno_warlord'
+  | 'seraph_knight'
+  | 'solar_oracle'
+  | 'forge_thane'
+  | 'pyro_smith';
 
 export interface Hero {
   id: string;
@@ -174,6 +188,7 @@ export interface Hero {
   specialty: string;
   faction: FactionId;
   portrait: HeroPortraitKey;
+  mountSkin?: string;
   q: number;
   r: number;
   level: number;
@@ -251,6 +266,7 @@ export interface Castle {
     bio: string;
     faction: FactionId;
     portrait: HeroPortraitKey;
+    mountSkin?: string;
     attack: number;
     defense: number;
     spellPower: number;
@@ -315,7 +331,7 @@ export interface CustomMapDefinition {
     id: string;
     name: string;
     faction: FactionId;
-    ownerSlot: number | null; // 0 = P1, 1 = P2, null = Neutral
+    ownerSlot: number | null; // 0..7 = Jogadores 1–8, null = Neutro
     q: number;
     r: number;
   }[];
@@ -508,12 +524,14 @@ export interface OnlineRoomLobby {
   roomName: string;
   mapId: string;
   mapName: string;
+  maxPlayers: number;
   status: 'lobby' | 'playing';
   players: {
     clientId: string;
     slot: number;
     name: string;
     faction: FactionId;
+    control: 'human' | 'ai';
     ready: boolean;
     connected: boolean;
   }[];

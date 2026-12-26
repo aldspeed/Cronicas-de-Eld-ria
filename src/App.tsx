@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BookOpen,
+  Bot,
   Castle as CastleIcon,
   Crown,
   Globe,
@@ -32,11 +33,17 @@ import {
   FACTIONS,
   GAME_BRAND,
   getCreatureEffectiveDef,
+  HERO_MOUNT_OPTIONS,
+  HERO_PORTRAIT_OPTIONS,
   MAP_SIZE_PRESETS,
   type MapSizePresetId,
+  PLAYER_COLORS,
   resolveScenarioById,
+  RESOURCE_META,
   SCENARIO_CATALOG,
   SECONDARY_SKILLS,
+  SPELLS,
+  TAVERN_HERO_ROSTER,
 } from './shared/gameData.ts';
 import {
   autoResolveEntireCombat,
@@ -77,6 +84,7 @@ import type {
   FactionId,
   GameMode,
   GameState,
+  HeroPortraitKey,
   OnlineRoomLobby,
   ResourceType,
   SkillLevel,
@@ -108,10 +116,65 @@ export default function App() {
   const [setupMode, setSetupMode] = useState<'solo' | 'hotseat'>('solo');
   const [selectedMapId, setSelectedMapId] = useState<string>(SCENARIO_CATALOG[0].id);
   const [sizeFilter, setSizeFilter] = useState<MapSizePresetId>('small');
-  const [p1Name, setP1Name] = useState('Christian');
-  const [p1Faction, setP1Faction] = useState<FactionId>('order');
-  const [p2Name, setP2Name] = useState('Sandro');
-  const [p2Faction, setP2Faction] = useState<FactionId>('necropolis');
+  const DEFAULT_SLOT_FACTIONS: FactionId[] = [
+    'order',
+    'necropolis',
+    'arcane',
+    'rampart',
+    'celestial',
+    'cinder',
+    'inferno',
+    'dungeon',
+  ];
+  const DEFAULT_SLOT_MOUNTS: string[] = [
+    'knight_royal_paladin',
+    'knight_death_rider',
+    'knight_frost_arcane',
+    'knight_emerald_warden',
+    'hero_celestial',
+    'hero_cinder',
+    'knight_hellknight',
+    'knight_drake_overlord',
+  ];
+  const [playerCount, setPlayerCount] = useState<number>(2);
+  const [playerSlots, setPlayerSlots] = useState<
+    {
+      name: string;
+      faction: FactionId;
+      portrait: HeroPortraitKey;
+      mountSkin: string;
+      control: 'human' | 'ai';
+    }[]
+  >(() =>
+    DEFAULT_SLOT_FACTIONS.map((f, idx) => ({
+      name: FACTIONS[f].defaultHeroName,
+      faction: f,
+      portrait: FACTIONS[f].defaultPortrait,
+      mountSkin: DEFAULT_SLOT_MOUNTS[idx] || `hero_${f}`,
+      control: idx === 0 ? 'human' : 'ai',
+    }))
+  );
+  const updatePlayerSlot = (
+    idx: number,
+    patch: Partial<{
+      name: string;
+      faction: FactionId;
+      portrait: HeroPortraitKey;
+      mountSkin: string;
+      control: 'human' | 'ai';
+    }>
+  ) => {
+    setPlayerSlots((prev) => prev.map((s, i) => (i === idx ? { ...s, ...patch } : s)));
+  };
+  const applyModePreset = (nextMode: 'solo' | 'hotseat') => {
+    setSetupMode(nextMode);
+    setPlayerSlots((prev) =>
+      prev.map((s, idx) => ({
+        ...s,
+        control: nextMode === 'solo' ? (idx === 0 ? 'human' : 'ai') : 'human',
+      }))
+    );
+  };
   const [bestiaryFaction, setBestiaryFaction] = useState<FactionId>('order');
   const [bestiaryShowUpgraded, setBestiaryShowUpgraded] = useState<boolean>(false);
 
@@ -228,23 +291,29 @@ export default function App() {
       resolveScenarioById(selectedMapId) ||
       maps.find((m) => m.id === selectedMapId) ||
       resolveScenarioById(SCENARIO_CATALOG[0].id)!;
-    const state = createGameFromMap(map, mode, [
-      {
-        slot: 0,
-        name: p1Name.trim() || FACTIONS[p1Faction].defaultHeroName,
-        faction: p1Faction,
-        control: 'human',
-      },
-      {
-        slot: 1,
-        name:
-          mode === 'solo'
-            ? 'Sandro (IA)'
-            : p2Name.trim() || FACTIONS[p2Faction].defaultHeroName,
-        faction: p2Faction,
-        control: mode === 'solo' ? 'ai' : 'human',
-      },
-    ]);
+    const activeConfigs = playerSlots.slice(0, playerCount).map((s, slot) => {
+      const fMeta = FACTIONS[s.faction];
+      const baseName = s.name.trim() || fMeta.defaultHeroName;
+      return {
+        slot,
+        name: s.control === 'ai' ? `${baseName} (IA)` : baseName,
+        faction: s.faction,
+        control: s.control,
+        portrait: s.portrait,
+        mountSkin: s.mountSkin,
+      };
+    });
+    if (!activeConfigs.some((c) => c.control === 'human')) {
+      activeConfigs[0].control = 'human';
+      activeConfigs[0].name = playerSlots[0].name.trim() || FACTIONS[playerSlots[0].faction].defaultHeroName;
+    }
+    const effectiveMode: GameMode =
+      mode === 'online'
+        ? 'online'
+        : activeConfigs.filter((c) => c.control === 'human').length > 1
+        ? 'hotseat'
+        : 'solo';
+    const state = createGameFromMap(map, effectiveMode, activeConfigs);
     setGameState(state);
     setOpenCastleId(null);
     setOpenHeroId(null);
@@ -1331,9 +1400,26 @@ export default function App() {
             </h1>
           </div>
 
-          <div className="text-xs text-[#E8D5B0]/90 homm-text-shadow max-w-md">
-            3 Cidades clássicas (Castle, Necropolis, Tower) · 7 Recursos · 21 Criaturas · Taverna · Mercado · Cerco Hexagonal · Editor de Mapas · Online
-          </div>
+          {(() => {
+            const factionList = Object.values(FACTIONS);
+            const factionCount = factionList.length;
+            const creatureCount = Object.values(FACTION_CREATURES).reduce(
+              (acc, list) => acc + list.length,
+              0
+            );
+            const resourceCount = RESOURCE_META.length;
+            const spellCount = Object.keys(SPELLS).length;
+            const heroCount = Object.values(TAVERN_HERO_ROSTER).reduce(
+              (acc, list) => acc + list.length,
+              0
+            );
+            const scenarioCount = SCENARIO_CATALOG.length;
+            return (
+              <div className="text-xs text-[#E8D5B0]/90 homm-text-shadow max-w-2xl leading-relaxed">
+                {factionCount} Cidades ({factionList.map((f) => f.name).join(', ')}) · {resourceCount} Recursos · {creatureCount} Criaturas (+ Evoluções ★) · {spellCount} Magias · {heroCount} Heróis · {scenarioCount} Mapas (P/M/G/GG) · Até 8 Jogadores (Pessoas/IA) · Taverna · Mercado · Editor de Mapas · Online
+              </div>
+            );
+          })()}
         </div>
 
         {/* Right: Classic HoMM3 Floating Vertical Bronze/Wood Menu Column */}
@@ -1357,7 +1443,7 @@ export default function App() {
             <button
               type="button"
               onClick={() => {
-                setSetupMode('solo');
+                applyModePreset('solo');
                 setScreen('setup');
               }}
               className={`${gameState ? 'homm-btn' : 'homm-btn-gold'} w-full py-3 px-4 text-sm font-display flex items-center justify-center gap-2 cursor-pointer`}
@@ -1369,7 +1455,7 @@ export default function App() {
             <button
               type="button"
               onClick={() => {
-                setSetupMode('hotseat');
+                applyModePreset('hotseat');
                 setScreen('setup');
               }}
               className="homm-btn w-full py-3 px-4 text-sm font-display flex items-center justify-center gap-2 cursor-pointer"
@@ -1474,7 +1560,7 @@ export default function App() {
           lobby={onlineLobby}
           connected={wsConnected}
           errorMsg={wsError}
-          onCreateRoom={(playerName, roomName, mapId, faction) =>
+          onCreateRoom={(playerName, roomName, mapId, faction, maxPlayers) =>
             sendWs({
               type: 'room:create',
               clientId: clientIdRef.current,
@@ -1482,6 +1568,7 @@ export default function App() {
               roomName,
               mapId,
               faction,
+              maxPlayers,
             })
           }
           onJoinRoom={(playerName, roomId, faction) =>
@@ -1494,6 +1581,11 @@ export default function App() {
             })
           }
           onUpdateFaction={(faction) => sendWs({ type: 'room:update_faction', faction })}
+          onAddAi={() => sendWs({ type: 'room:add_ai' })}
+          onRemoveAi={(targetClientId) => sendWs({ type: 'room:remove_ai', targetClientId })}
+          onUpdateAiFaction={(targetClientId, faction) =>
+            sendWs({ type: 'room:update_ai_faction', targetClientId, faction })
+          }
           onToggleReady={() => sendWs({ type: 'room:toggle_ready' })}
           onSendChat={(text) => sendWs({ type: 'room:chat', text })}
           onStartGame={() => sendWs({ type: 'room:start' })}
@@ -1520,20 +1612,35 @@ export default function App() {
       )}
 
       {screen === 'setup' && (
-        <div className="max-w-4xl mx-auto w-full px-4 py-8 space-y-5">
-          <div className="flex items-center justify-between pb-3 border-b border-[#6E5225]">
+        <div className="max-w-6xl mx-auto w-full px-4 py-8 space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[#6E5225]">
             <div>
               <h2 className="text-2xl font-display font-bold text-[#F5D677]">
-                {setupMode === 'solo' ? 'Novo Cenário vs IA' : 'Partida Local (Hotseat)'}
+                {setupMode === 'solo' ? 'Novo Cenário vs IA' : 'Multiplayer Local (Hotseat / IA)'}
               </h2>
               <p className="text-xs text-[#C8B288] mt-1">
-                Escolha o mapa, as cidades e os heróis iniciais.
+                Escolha até 8 jogadores (Pessoas ou IA), tamanho (P/M/G/GG), {SCENARIO_CATALOG.length} mapas, {Object.keys(FACTIONS).length} cidades e {Object.values(TAVERN_HERO_ROSTER).reduce((acc, list) => acc + list.length, 0)} heróis.
               </p>
             </div>
-            <div className="flex items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="flex items-center gap-1.5 mr-2">
+                <span className="text-[11px] text-[#C8B288] font-medium">Jogadores:</span>
+                {[2, 3, 4, 5, 6, 7, 8].map((n) => (
+                  <button
+                    key={n}
+                    type="button"
+                    onClick={() => setPlayerCount(n)}
+                    className={`w-7 h-7 text-xs font-mono-nums font-bold cursor-pointer ${
+                      playerCount === n ? 'homm-btn-gold' : 'homm-btn'
+                    }`}
+                  >
+                    {n}
+                  </button>
+                ))}
+              </div>
               <button
                 type="button"
-                onClick={() => setSetupMode('solo')}
+                onClick={() => applyModePreset('solo')}
                 className={`px-3 py-1.5 text-xs cursor-pointer ${
                   setupMode === 'solo' ? 'homm-btn-gold' : 'homm-btn'
                 }`}
@@ -1542,7 +1649,7 @@ export default function App() {
               </button>
               <button
                 type="button"
-                onClick={() => setSetupMode('hotseat')}
+                onClick={() => applyModePreset('hotseat')}
                 className={`px-3 py-1.5 text-xs cursor-pointer ${
                   setupMode === 'hotseat' ? 'homm-btn-gold' : 'homm-btn'
                 }`}
@@ -1657,80 +1764,90 @@ export default function App() {
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div className="homm-panel p-5 space-y-3">
-              <div className="text-xs font-display font-bold text-[#75B2FF]">Jogador 1</div>
-              <input
-                type="text"
-                value={p1Name}
-                onChange={(e) => setP1Name(e.target.value)}
-                className="w-full bg-[#120C07] border border-[#7A5C28] px-3 py-2 text-sm text-[#FFF2CE]"
-              />
-              <select
-                value={p1Faction}
-                onChange={(e) => setP1Faction(e.target.value as FactionId)}
-                className="w-full bg-[#120C07] border border-[#7A5C28] px-3 py-2 text-sm text-[#FFF2CE]"
-              >
-                {Object.values(FACTIONS).map((f) => (
-                  <option key={f.id} value={f.id}>
-                    {f.name} — {f.heroClass}
-                  </option>
-                ))}
-              </select>
-              {(() => {
-                const f = FACTIONS[p1Faction];
-                return (
-                  <div className="homm-inset p-2.5 flex items-center gap-3 text-xs">
-                    <HeroPortrait portrait={f.defaultPortrait} name={f.defaultHeroName} sizeClass="w-12 h-12" />
-                    <div className="min-w-0 flex-1 space-y-0.5">
-                      <div className="font-display font-bold text-[#FFF2CE] truncate">
-                        {f.defaultHeroName} · <span className="text-[#F0CE68] font-normal">{f.heroClass}</span>
-                      </div>
-                      <div className="text-[10.5px] text-[#C8B288] truncate">{f.defaultSpecialty}</div>
-                      <div className="flex flex-wrap items-center gap-2 font-mono-nums text-[10px] text-[#E8D5B0]">
-                        <span>ATQ {f.startStats.atk}</span>
-                        <span>DEF {f.startStats.def}</span>
-                        <span className="text-[#7BC4FF]">POD {f.startStats.pow}</span>
-                        <span className="text-[#93C5FD]">CON {f.startStats.know}</span>
-                      </div>
-                    </div>
-                  </div>
-                );
-              })()}
-            </div>
+            {playerSlots.slice(0, playerCount).map((slotCfg, idx) => {
+              const f = FACTIONS[slotCfg.faction];
+              const slotColor = PLAYER_COLORS[idx % PLAYER_COLORS.length];
+              const isAi = slotCfg.control === 'ai';
+              const humanCount = playerSlots.slice(0, playerCount).filter((s) => s.control === 'human').length;
+              const lockHuman = !isAi && humanCount <= 1;
 
-            <div className="homm-panel p-5 space-y-3">
-              <div className="text-xs font-display font-bold text-[#FF8C8C]">
-                {setupMode === 'solo' ? 'Oponente IA' : 'Jogador 2'}
-              </div>
-              <input
-                type="text"
-                value={setupMode === 'solo' ? FACTIONS[p2Faction].defaultHeroName + ' (IA)' : p2Name}
-                disabled={setupMode === 'solo'}
-                onChange={(e) => setP2Name(e.target.value)}
-                className="w-full bg-[#120C07] border border-[#7A5C28] px-3 py-2 text-sm text-[#FFF2CE] disabled:opacity-60"
-              />
-              <select
-                value={p2Faction}
-                onChange={(e) => setP2Faction(e.target.value as FactionId)}
-                className="w-full bg-[#120C07] border border-[#7A5C28] px-3 py-2 text-sm text-[#FFF2CE]"
-              >
-                {Object.values(FACTIONS).map((f) => (
-                  <option key={f.id} value={f.id}>
-                    {f.name} — {f.heroClass}
-                  </option>
-                ))}
-              </select>
-              {(() => {
-                const f = FACTIONS[p2Faction];
-                return (
-                  <div className="homm-inset p-2.5 flex items-center gap-3 text-xs">
-                    <HeroPortrait portrait={f.defaultPortrait} name={f.defaultHeroName} sizeClass="w-12 h-12" />
+              return (
+                <div
+                  key={idx}
+                  className="homm-panel p-4 space-y-2.5"
+                  style={{ borderTop: `3px solid ${slotColor}` }}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 text-xs font-display font-bold" style={{ color: slotColor }}>
+                      <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: slotColor }} />
+                      Jogador {idx + 1}
+                    </div>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => updatePlayerSlot(idx, { control: 'human' })}
+                        className={`flex items-center gap-1 px-2 py-0.5 text-[10.5px] cursor-pointer ${
+                          !isAi ? 'homm-btn-gold' : 'homm-btn opacity-75'
+                        }`}
+                      >
+                        <User className="w-3 h-3" />
+                        Pessoa
+                      </button>
+                      <button
+                        type="button"
+                        disabled={lockHuman}
+                        onClick={() => updatePlayerSlot(idx, { control: 'ai' })}
+                        className={`flex items-center gap-1 px-2 py-0.5 text-[10.5px] disabled:opacity-40 cursor-pointer ${
+                          isAi ? 'homm-btn-gold' : 'homm-btn opacity-75'
+                        }`}
+                      >
+                        <Bot className="w-3 h-3" />
+                        IA
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <input
+                      type="text"
+                      value={slotCfg.name}
+                      onChange={(e) => updatePlayerSlot(idx, { name: e.target.value })}
+                      placeholder={f.defaultHeroName}
+                      className="w-full bg-[#120C07] border border-[#7A5C28] px-2.5 py-1.5 text-xs text-[#FFF2CE]"
+                    />
+                    <select
+                      value={slotCfg.faction}
+                      onChange={(e) => {
+                        const next = e.target.value as FactionId;
+                        updatePlayerSlot(idx, {
+                          faction: next,
+                          name: FACTIONS[next].defaultHeroName,
+                          portrait: FACTIONS[next].defaultPortrait,
+                          mountSkin: `hero_${next}`,
+                        });
+                      }}
+                      className="w-full bg-[#120C07] border border-[#7A5C28] px-2.5 py-1.5 text-xs text-[#FFF2CE]"
+                    >
+                      {Object.values(FACTIONS).map((fac) => (
+                        <option key={fac.id} value={fac.id}>
+                          {fac.name} — {fac.heroClass}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="homm-inset p-2 flex items-center gap-2.5 text-xs">
+                    <HeroPortrait portrait={slotCfg.portrait} name={f.defaultHeroName} sizeClass="w-11 h-11" />
+                    <div className="homm-slot w-11 h-11 flex items-center justify-center shrink-0">
+                      <CreatureArt creatureId={slotCfg.mountSkin} size={38} />
+                    </div>
                     <div className="min-w-0 flex-1 space-y-0.5">
-                      <div className="font-display font-bold text-[#FFF2CE] truncate">
-                        {f.defaultHeroName} · <span className="text-[#F0CE68] font-normal">{f.heroClass}</span>
+                      <div className="font-display font-bold text-[#FFF2CE] text-[11.5px] truncate">
+                        {slotCfg.name || f.defaultHeroName} {isAi ? '(IA)' : ''} ·{' '}
+                        <span className="text-[#F0CE68] font-normal">{f.heroClass}</span>
                       </div>
-                      <div className="text-[10.5px] text-[#C8B288] truncate">{f.defaultSpecialty}</div>
-                      <div className="flex flex-wrap items-center gap-2 font-mono-nums text-[10px] text-[#E8D5B0]">
+                      <div className="text-[10px] text-[#C8B288] truncate">{f.defaultSpecialty}</div>
+                      <div className="flex flex-wrap items-center gap-2 font-mono-nums text-[9.5px] text-[#E8D5B0]">
                         <span>ATQ {f.startStats.atk}</span>
                         <span>DEF {f.startStats.def}</span>
                         <span className="text-[#7BC4FF]">POD {f.startStats.pow}</span>
@@ -1738,9 +1855,40 @@ export default function App() {
                       </div>
                     </div>
                   </div>
-                );
-              })()}
-            </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <label className="space-y-0.5 text-[10px] text-[#C8B288]">
+                      <span>Cavaleiro no Mapa</span>
+                      <select
+                        value={slotCfg.mountSkin}
+                        onChange={(e) => updatePlayerSlot(idx, { mountSkin: e.target.value })}
+                        className="w-full bg-[#120C07] border border-[#7A5C28] px-2 py-1 text-[11px] text-[#FFF2CE]"
+                      >
+                        {HERO_MOUNT_OPTIONS.map((m) => (
+                          <option key={m.id} value={m.id}>
+                            {m.label}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="space-y-0.5 text-[10px] text-[#C8B288]">
+                      <span>Retrato do Herói</span>
+                      <select
+                        value={slotCfg.portrait}
+                        onChange={(e) => updatePlayerSlot(idx, { portrait: e.target.value as HeroPortraitKey })}
+                        className="w-full bg-[#120C07] border border-[#7A5C28] px-2 py-1 text-[11px] text-[#FFF2CE]"
+                      >
+                        {HERO_PORTRAIT_OPTIONS.map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.label}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  </div>
+                </div>
+              );
+            })}
           </div>
 
           <div className="flex items-center justify-end gap-3">
@@ -1768,10 +1916,10 @@ export default function App() {
             <div>
               <h2 className="text-2xl font-display font-bold text-[#F5D677]">
                 Bestiário das {Object.keys(FACTIONS).length} Cidades (
-                {Object.values(FACTION_CREATURES).reduce((acc, list) => acc + list.length, 0)} Criaturas)
+                {Object.values(FACTION_CREATURES).reduce((acc, list) => acc + list.length, 0)} Criaturas · Base e Evoluído ★)
               </h2>
               <p className="text-xs text-[#C8B288] mt-1">
-                Escolha um castelo abaixo para explorar seus 7 níveis de criaturas e atributos.
+                Escolha um castelo abaixo para explorar seus {Math.max(...Object.values(FACTION_CREATURES).map((list) => list.length))} níveis de criaturas, custos e atributos evoluídos.
               </p>
               <div className="flex items-center gap-2 mt-2">
                 <button

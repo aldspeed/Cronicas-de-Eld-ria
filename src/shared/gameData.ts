@@ -31,7 +31,16 @@ export const GAME_BRAND = {
   subtitle: 'O Despertar das Cinzas',
 };
 
-export const PLAYER_COLORS = ['#2F6CD6', '#C93434', '#26945A', '#D6951D'];
+export const PLAYER_COLORS = [
+  '#2F6CD6', // 1 Azul
+  '#C93434', // 2 Vermelho
+  '#26945A', // 3 Verde
+  '#D6951D', // 4 Ouro
+  '#7C3AED', // 5 Roxo
+  '#0891B2', // 6 Ciano
+  '#DB2777', // 7 Rosa
+  '#65A30D', // 8 Lima
+];
 
 export const RESOURCE_META: {
   id: ResourceType;
@@ -444,7 +453,111 @@ export const FACTIONS: Record<
     defaultWarMachines: ['ammo_cart'],
     levelStatBias: 'might',
   },
+  celestial: {
+    id: 'celestial',
+    name: 'Cidadela Celestial',
+    subtitle: 'Querubins, Lanceiros do Céu, Grifos Solares, Valquírias, Pégasos e Serafins',
+    heroClass: 'Arcanjo Comandante',
+    defaultSpecialty: 'Bênção Solar (+1 Moral & +1 Poder)',
+    accentColor: '#FACC15',
+    defaultHeroName: 'Aurelia',
+    defaultPortrait: 'seraph_knight',
+    castleNamePrefix: 'Aethergard',
+    townBackdrop: '/src/assets/images/castle_haven_interior_1797622186826.jpg',
+    townBackdropFilter: 'brightness(1.12) saturate(1.18) sepia(0.18)',
+    townTintOverlay: 'rgba(180, 140, 28, 0.2)',
+    siloResource: 'crystal',
+    siloAmount: 1,
+    startStats: { atk: 2, def: 2, pow: 2, know: 2 },
+    startMorale: 2,
+    startLuck: 1,
+    defaultSkills: [{ id: 'leadership', level: 2 }, { id: 'wisdom', level: 1 }],
+    defaultSpells: ['bless', 'cure', 'magic_arrow', 'haste'],
+    defaultWarMachines: ['first_aid_tent'],
+    levelStatBias: 'balanced',
+  },
+  cinder: {
+    id: 'cinder',
+    name: 'Forja Vulcânica',
+    subtitle: 'Goblins de Brasa, Anões da Forja, Cães de Lava, Autômatos, Drakes e Colossos',
+    heroClass: 'Thane da Forja',
+    defaultSpecialty: 'Couraça de Obsidiana (+2 Defesa)',
+    accentColor: '#F97316',
+    defaultHeroName: 'Balgor',
+    defaultPortrait: 'forge_thane',
+    castleNamePrefix: 'Ignis Hold',
+    townBackdrop: '/src/assets/images/castle_necropolis_interior_1797622186997.jpg',
+    townBackdropFilter: 'hue-rotate(-155deg) saturate(1.45) brightness(0.9)',
+    townTintOverlay: 'rgba(146, 54, 12, 0.36)',
+    siloResource: 'ore',
+    siloAmount: 2,
+    startStats: { atk: 3, def: 3, pow: 1, know: 1 },
+    startMorale: 0,
+    startLuck: 0,
+    defaultSkills: [{ id: 'armorer', level: 2 }, { id: 'offense', level: 1 }],
+    defaultSpells: ['stone_skin', 'shield', 'fireball'],
+    defaultWarMachines: ['ballista'],
+    levelStatBias: 'might',
+  },
 };
+
+export const HERO_MOUNT_OPTIONS: { id: string; label: string }[] = [
+  { id: 'hero_order', label: 'Cavaleiro de Erathia' },
+  { id: 'knight_royal_paladin', label: 'Paladino Real (Corcel Branco)' },
+  { id: 'knight_crimson_templar', label: 'Templário Carmesim' },
+  { id: 'knight_sun_cavalier', label: 'Cavaleiro do Sol Dourado' },
+  { id: 'knight_valkyrie', label: 'Valquíria de Bronze' },
+  { id: 'knight_sky_pegasus', label: 'Cavaleiro de Pégaso Alado' },
+  { id: 'hero_necropolis', label: 'Cavaleiro de Necropolis' },
+  { id: 'knight_death_rider', label: 'Cavaleiro da Morte (Corcel Ósseo)' },
+  { id: 'knight_obsidian_black', label: 'Cavaleiro Negro de Obsidiana' },
+  { id: 'hero_arcane', label: 'Mago Montado de Tower' },
+  { id: 'knight_frost_arcane', label: 'Cavaleiro Glacial Arcano' },
+  { id: 'knight_desert_nomad', label: 'Nômade do Deserto Dourado' },
+  { id: 'hero_rampart', label: 'Patrulheiro de Bastião' },
+  { id: 'knight_emerald_warden', label: 'Guardião Esmeralda' },
+  { id: 'knight_unicorn_ranger', label: 'Arqueiro de Unicórnio' },
+  { id: 'hero_inferno', label: 'Senhor de Inferno' },
+  { id: 'knight_hellknight', label: 'Cavaleiro Infernal (Pesadelo)' },
+  { id: 'hero_dungeon', label: 'Overlord de Masmorra' },
+  { id: 'knight_drake_overlord', label: 'Senhor Dracônico de Obsidiana' },
+  { id: 'knight_shadow_wyvern', label: 'Domador de Wyvern Sombria' },
+  { id: 'hero_stronghold', label: 'Bárbaro da Fortaleza' },
+  { id: 'knight_wolf_warchief', label: 'Chefe-Lobo Bárbaro' },
+  { id: 'knight_boar_dwarf', label: 'Paladino Anão de Javali' },
+  { id: 'hero_fortress', label: 'Mestre das Feras (Pântano)' },
+  { id: 'hero_conflux', label: 'Caminhante Planar (Confluência)' },
+  { id: 'hero_cove', label: 'Capitão Corsário (Enseada)' },
+  { id: 'hero_celestial', label: 'Comandante Celestial (Aethergard)' },
+  { id: 'hero_cinder', label: 'Warlord de Carneiro (Forja Vulcânica)' },
+];
+
+export const HERO_PORTRAIT_OPTIONS: { id: HeroPortraitKey; label: string }[] = [
+  { id: 'paladin', label: 'Paladino Real' },
+  { id: 'paladin_lady', label: 'Lady Paladina' },
+  { id: 'crimson_templar', label: 'Templário Carmesim' },
+  { id: 'sun_prince', label: 'Príncipe do Sol' },
+  { id: 'warden', label: 'Clériga / Guardiã' },
+  { id: 'necromancer', label: 'Necromante' },
+  { id: 'death_commander', label: 'Comandante da Morte' },
+  { id: 'warlock', label: 'Feiticeiro Arcano' },
+  { id: 'frost_mage', label: 'Maga Glacial' },
+  { id: 'ranger', label: 'Patrulheiro Élfico' },
+  { id: 'emerald_archer', label: 'Arqueiro Esmeralda' },
+  { id: 'demoniac', label: 'Demoníaco' },
+  { id: 'inferno_warlord', label: 'Senhor Infernal' },
+  { id: 'overlord', label: 'Senhor Sombrio' },
+  { id: 'dragon_knight', label: 'Cavaleiro Dragão' },
+  { id: 'barbarian', label: 'Bárbaro' },
+  { id: 'witch', label: 'Bruxa do Pântano' },
+  { id: 'elementalist', label: 'Elementalista' },
+  { id: 'captain', label: 'Capitão Corsário' },
+  { id: 'pirate_commodore', label: 'Comodora Pirata' },
+  { id: 'seraph_knight', label: 'Cavaleira Serafim' },
+  { id: 'solar_oracle', label: 'Oráculo Solar' },
+  { id: 'forge_thane', label: 'Thane da Forja' },
+  { id: 'pyro_smith', label: 'Ferreiro Vulcânico' },
+];
 
 export const TAVERN_HERO_ROSTER: Record<
   FactionId,
@@ -454,6 +567,7 @@ export const TAVERN_HERO_ROSTER: Record<
     specialty: string;
     bio: string;
     portrait: HeroPortraitKey;
+    mountSkin?: string;
     attack: number;
     defense: number;
     spellPower: number;
@@ -468,7 +582,8 @@ export const TAVERN_HERO_ROSTER: Record<
       heroClass: 'Cavaleiro',
       specialty: 'Arquearia (+15% dano à distância)',
       bio: 'Veterano mestre dos Arqueiros Reais de Steadwick.',
-      portrait: 'paladin',
+      portrait: 'crimson_templar',
+      mountSkin: 'knight_crimson_templar',
       attack: 3,
       defense: 2,
       spellPower: 1,
@@ -478,10 +593,11 @@ export const TAVERN_HERO_ROSTER: Record<
     },
     {
       name: 'Adela',
-      heroClass: 'Clériga',
+      heroClass: 'Paladina',
       specialty: 'Bênção (+2 Duração & Cura)',
       bio: 'Comandante devota conhecida por inspirar legiões em desvantagem.',
-      portrait: 'warden',
+      portrait: 'paladin_lady',
+      mountSkin: 'knight_valkyrie',
       attack: 1,
       defense: 1,
       spellPower: 3,
@@ -496,7 +612,8 @@ export const TAVERN_HERO_ROSTER: Record<
       heroClass: 'Necromante',
       specialty: 'Ressurreição das Sombras',
       bio: 'Sábio sombrio que manipula almas antigas nos pântanos de Deyja.',
-      portrait: 'necromancer',
+      portrait: 'death_commander',
+      mountSkin: 'knight_death_rider',
       attack: 1,
       defense: 1,
       spellPower: 3,
@@ -510,6 +627,7 @@ export const TAVERN_HERO_ROSTER: Record<
       specialty: 'Necromancia (+10% esqueletos)',
       bio: 'Estrategista implacável que comanda legiões incansáveis.',
       portrait: 'necromancer',
+      mountSkin: 'knight_obsidian_black',
       attack: 3,
       defense: 2,
       spellPower: 1,
@@ -521,10 +639,11 @@ export const TAVERN_HERO_ROSTER: Record<
   arcane: [
     {
       name: 'Cyra',
-      heroClass: 'Maga',
+      heroClass: 'Maga Glacial',
       specialty: 'Aceleração Arcana',
       bio: 'Estudiosa das academias celestes de Bracada.',
-      portrait: 'warden',
+      portrait: 'frost_mage',
+      mountSkin: 'knight_frost_arcane',
       attack: 0,
       defense: 1,
       spellPower: 3,
@@ -537,7 +656,8 @@ export const TAVERN_HERO_ROSTER: Record<
       heroClass: 'Alquimista',
       specialty: 'Golems Blindados',
       bio: 'Mestre construtor das oficinas arcanas nas montanhas geladas.',
-      portrait: 'warlock',
+      portrait: 'sun_prince',
+      mountSkin: 'knight_sun_cavalier',
       attack: 2,
       defense: 3,
       spellPower: 2,
@@ -552,7 +672,8 @@ export const TAVERN_HERO_ROSTER: Record<
       heroClass: 'Patrulheiro',
       specialty: 'Elfos da Floresta (+Velocidade)',
       bio: 'Guardião incansável dos antigos bosques de AvLee.',
-      portrait: 'ranger',
+      portrait: 'emerald_archer',
+      mountSkin: 'knight_unicorn_ranger',
       attack: 2,
       defense: 2,
       spellPower: 1,
@@ -566,6 +687,7 @@ export const TAVERN_HERO_ROSTER: Record<
       specialty: 'Sorte & Bênção Natural',
       bio: 'Sábia cantora das raízes milenares que protege unicórnios e pégasos.',
       portrait: 'warden',
+      mountSkin: 'knight_emerald_warden',
       attack: 1,
       defense: 2,
       spellPower: 2,
@@ -577,10 +699,11 @@ export const TAVERN_HERO_ROSTER: Record<
   inferno: [
     {
       name: 'Ignatius',
-      heroClass: 'Demoníaco',
+      heroClass: 'Cavaleiro Infernal',
       specialty: 'Legião de Diabretes',
       bio: 'Lorde menor que comanda enxames flamejantes vindos da fenda.',
-      portrait: 'demoniac',
+      portrait: 'inferno_warlord',
+      mountSkin: 'knight_hellknight',
       attack: 3,
       defense: 1,
       spellPower: 1,
@@ -593,7 +716,8 @@ export const TAVERN_HERO_ROSTER: Record<
       heroClass: 'Herege',
       specialty: 'Fogo Infernal (Bola de Fogo)',
       bio: 'Piromante voraz que transforma campos inteiros em cinzas.',
-      portrait: 'warlock',
+      portrait: 'demoniac',
+      mountSkin: 'knight_obsidian_black',
       attack: 1,
       defense: 1,
       spellPower: 3,
@@ -605,10 +729,11 @@ export const TAVERN_HERO_ROSTER: Record<
   dungeon: [
     {
       name: 'Gunnar',
-      heroClass: 'Senhor Sombrio',
+      heroClass: 'Senhor Dracônico',
       specialty: 'Logística Subterrânea',
       bio: 'Mestre dos túneis de Nighon, famoso por emboscadas fulminantes.',
       portrait: 'overlord',
+      mountSkin: 'knight_drake_overlord',
       attack: 3,
       defense: 2,
       spellPower: 1,
@@ -618,10 +743,11 @@ export const TAVERN_HERO_ROSTER: Record<
     },
     {
       name: 'Jeddite',
-      heroClass: 'Bruxo das Cavernas',
+      heroClass: 'Domador de Wyvern',
       specialty: 'Ressurreição Sombria',
       bio: 'Conjurador lendário que extrai mana de cristais violetas.',
       portrait: 'dragon_knight',
+      mountSkin: 'knight_shadow_wyvern',
       attack: 1,
       defense: 1,
       spellPower: 3,
@@ -637,6 +763,7 @@ export const TAVERN_HERO_ROSTER: Record<
       specialty: 'Fúria de Batalha (+Ataque)',
       bio: 'Campeã temida das tribos do desfiladeiro vermelho.',
       portrait: 'barbarian',
+      mountSkin: 'knight_wolf_warchief',
       attack: 4,
       defense: 1,
       spellPower: 0,
@@ -646,10 +773,11 @@ export const TAVERN_HERO_ROSTER: Record<
     },
     {
       name: 'Saurug',
-      heroClass: 'Xamã de Guerra',
+      heroClass: 'Campeão de Ferro',
       specialty: 'Behemoths & Trovões',
       bio: 'Invoca a fúria dos ancestrais para endurecer suas tropas.',
-      portrait: 'dragon_knight',
+      portrait: 'crimson_templar',
+      mountSkin: 'knight_boar_dwarf',
       attack: 2,
       defense: 2,
       spellPower: 2,
@@ -664,7 +792,8 @@ export const TAVERN_HERO_ROSTER: Record<
       heroClass: 'Mestre das Feras',
       specialty: 'Basiliscos do Brejo',
       bio: 'Domador silencioso que conhece cada trilha oculta de Tatalia.',
-      portrait: 'witch',
+      portrait: 'ranger',
+      mountSkin: 'hero_fortress',
       attack: 2,
       defense: 3,
       spellPower: 1,
@@ -678,6 +807,7 @@ export const TAVERN_HERO_ROSTER: Record<
       specialty: 'Cura Ancestral & Maldições',
       bio: 'Curandeira mística que comanda serpentes e enxerga através da névoa.',
       portrait: 'witch',
+      mountSkin: 'knight_desert_nomad',
       attack: 0,
       defense: 2,
       spellPower: 2,
@@ -693,6 +823,7 @@ export const TAVERN_HERO_ROSTER: Record<
       specialty: 'Tempestade Planar (Relâmpago)',
       bio: 'Canaliza raios diretos do plano elemental do ar.',
       portrait: 'elementalist',
+      mountSkin: 'hero_conflux',
       attack: 0,
       defense: 1,
       spellPower: 3,
@@ -702,10 +833,11 @@ export const TAVERN_HERO_ROSTER: Record<
     },
     {
       name: 'Erdamon',
-      heroClass: 'Caminhante Planar',
+      heroClass: 'Cavaleiro Celeste',
       specialty: 'Elementais da Terra',
       bio: 'Comandante estóico de pele marcada por runas de granito vivo.',
-      portrait: 'elementalist',
+      portrait: 'sun_prince',
+      mountSkin: 'knight_sky_pegasus',
       attack: 2,
       defense: 2,
       spellPower: 2,
@@ -721,6 +853,7 @@ export const TAVERN_HERO_ROSTER: Record<
       specialty: 'Abordagem Rápida (+Ofensiva)',
       bio: 'Corsário destemido que liderou dezenas de saques no Mar Infinito.',
       portrait: 'captain',
+      mountSkin: 'hero_cove',
       attack: 3,
       defense: 1,
       spellPower: 1,
@@ -730,10 +863,11 @@ export const TAVERN_HERO_ROSTER: Record<
     },
     {
       name: 'Astra',
-      heroClass: 'Navegadora',
+      heroClass: 'Comodora Pirata',
       specialty: 'Cura das Marés & Ventos',
       bio: 'Leitora de estrelas e correntes marítimas temida até pelos tritões.',
-      portrait: 'warden',
+      portrait: 'pirate_commodore',
+      mountSkin: 'knight_royal_paladin',
       attack: 1,
       defense: 1,
       spellPower: 2,
@@ -742,10 +876,70 @@ export const TAVERN_HERO_ROSTER: Record<
       skills: [{ id: 'wisdom', level: 2 }, { id: 'logistics', level: 1 }],
     },
   ],
+  celestial: [
+    {
+      name: 'Lyra Solar',
+      heroClass: 'Arcanjo Comandante',
+      specialty: 'Luz da Aurora (+Moral & Cura)',
+      bio: 'Guardiã dos pilares de Aethergard, abençoada com asas douradas e fé inabalável.',
+      portrait: 'seraph_knight',
+      mountSkin: 'hero_celestial',
+      attack: 2,
+      defense: 2,
+      spellPower: 2,
+      knowledge: 2,
+      spells: ['bless', 'cure', 'haste'],
+      skills: [{ id: 'leadership', level: 2 }, { id: 'archery', level: 1 }],
+    },
+    {
+      name: 'Orin do Sol',
+      heroClass: 'Oráculo Celestial',
+      specialty: 'Sabedoria das Nuvens (+Mana)',
+      bio: 'Profeta que interpreta a luz solar para curar aliados e fulminar invasores.',
+      portrait: 'solar_oracle',
+      mountSkin: 'knight_sky_pegasus',
+      attack: 1,
+      defense: 1,
+      spellPower: 3,
+      knowledge: 3,
+      spells: ['magic_arrow', 'lightning', 'cure', 'shield'],
+      skills: [{ id: 'wisdom', level: 2 }, { id: 'mysticism', level: 1 }],
+    },
+  ],
+  cinder: [
+    {
+      name: 'Thordak Brasa',
+      heroClass: 'Thane da Forja',
+      specialty: 'Muralha de Bronze (+Armadura)',
+      bio: 'Mestre das grandes fornalhas rúnicas, lidera carneiros blindados em cargas imparáveis.',
+      portrait: 'forge_thane',
+      mountSkin: 'hero_cinder',
+      attack: 3,
+      defense: 3,
+      spellPower: 1,
+      knowledge: 1,
+      spells: ['stone_skin', 'shield'],
+      skills: [{ id: 'armorer', level: 2 }, { id: 'offense', level: 1 }],
+    },
+    {
+      name: 'Kael Piroforja',
+      heroClass: 'Artífice Vulcânico',
+      specialty: 'Mestre do Magma (+Bola de Fogo)',
+      bio: 'Alquimista e ferreiro de obsidiana que combina autômatos a vapor com chamas antigas.',
+      portrait: 'pyro_smith',
+      mountSkin: 'knight_boar_dwarf',
+      attack: 2,
+      defense: 2,
+      spellPower: 3,
+      knowledge: 2,
+      spells: ['fireball', 'magic_arrow', 'haste'],
+      skills: [{ id: 'offense', level: 1 }, { id: 'wisdom', level: 2 }],
+    },
+  ],
 };
 
 // ============================================================================
-// 21 CRIATURAS OFICIAIS (7 Tiers × 3 Facções) + Bosses Neutros Compatíveis
+// CRIATURAS OFICIAIS (84 de Cidade + Neutras) — 12 Cidades × 7 Tiers
 // ============================================================================
 export const CREATURES: Record<string, CreatureDef> = {
   // --- CASTLE (order) ---
@@ -2009,6 +2203,251 @@ export const CREATURES: Record<string, CreatureDef> = {
     abilities: ['flying', 'death_stare'],
     description: 'Leviatã escamoso capaz de engolir tropas inteiras de um só bote.',
   },
+
+  // --- CELESTIAL (Cidadela Celestial) ---
+  cherub: {
+    id: 'cherub',
+    name: 'Querubim',
+    faction: 'celestial',
+    tier: 1,
+    isLegendary: false,
+    attack: 4,
+    defense: 4,
+    minDamage: 1,
+    maxDamage: 3,
+    hp: 6,
+    speed: 7,
+    growth: 16,
+    shots: 12,
+    cost: { gold: 60 },
+    abilities: ['flying', 'ranged'],
+    description: 'Mensageiro alado veloz que dispara flechas de luz dourada.',
+  },
+  sky_lancer: {
+    id: 'sky_lancer',
+    name: 'Lanceiro do Céu',
+    faction: 'celestial',
+    tier: 2,
+    isLegendary: false,
+    attack: 7,
+    defense: 7,
+    minDamage: 3,
+    maxDamage: 5,
+    hp: 16,
+    speed: 7,
+    growth: 10,
+    cost: { gold: 130 },
+    abilities: ['jousting'],
+    description: 'Cavalaria nobre das nuvens com investida precisa e armadura alva.',
+  },
+  solar_griffin: {
+    id: 'solar_griffin',
+    name: 'Grifo Solar',
+    faction: 'celestial',
+    tier: 3,
+    isLegendary: false,
+    attack: 10,
+    defense: 9,
+    minDamage: 4,
+    maxDamage: 8,
+    hp: 30,
+    speed: 8,
+    growth: 7,
+    cost: { gold: 240 },
+    abilities: ['flying', 'unlimited_retaliation'],
+    description: 'Guardião alado radiante que revida todos os ataques que sofre.',
+  },
+  valkyrie_guard: {
+    id: 'valkyrie_guard',
+    name: 'Guardiã Valquíria',
+    faction: 'celestial',
+    tier: 4,
+    isLegendary: false,
+    attack: 12,
+    defense: 13,
+    minDamage: 7,
+    maxDamage: 12,
+    hp: 42,
+    speed: 6,
+    growth: 5,
+    cost: { gold: 420 },
+    abilities: ['no_retaliation'],
+    description: 'Guerreira celestial com escudo solar que perfura defesas inimigas sem retaliação.',
+  },
+  sun_priest: {
+    id: 'sun_priest',
+    name: 'Sacerdote Solar',
+    faction: 'celestial',
+    tier: 5,
+    isLegendary: false,
+    attack: 13,
+    defense: 11,
+    minDamage: 12,
+    maxDamage: 18,
+    hp: 46,
+    speed: 6,
+    growth: 3,
+    shots: 16,
+    cost: { gold: 600 },
+    abilities: ['ranged', 'magic_resist'],
+    description: 'Clérigo elevado que canaliza raios solares puros à distância.',
+  },
+  radiant_pegasus: {
+    id: 'radiant_pegasus',
+    name: 'Pégaso Radiante',
+    faction: 'celestial',
+    tier: 6,
+    isLegendary: false,
+    attack: 16,
+    defense: 15,
+    minDamage: 16,
+    maxDamage: 26,
+    hp: 95,
+    speed: 10,
+    growth: 2,
+    cost: { gold: 1200 },
+    abilities: ['flying', 'jousting'],
+    description: 'Corcel alado de prata que cruza todo o campo de batalha em um instante.',
+  },
+  seraphim: {
+    id: 'seraphim',
+    name: 'Serafim',
+    faction: 'celestial',
+    tier: 7,
+    isLegendary: true,
+    attack: 26,
+    defense: 26,
+    minDamage: 45,
+    maxDamage: 55,
+    hp: 220,
+    speed: 13,
+    growth: 1,
+    cost: { gold: 3200, crystal: 2 },
+    abilities: ['flying', 'double_strike'],
+    description: 'Campeão supremo de seis asas douradas com espada flamejante de luz pura.',
+  },
+
+  // --- CINDER (Forja Vulcânica) ---
+  ember_goblin: {
+    id: 'ember_goblin',
+    name: 'Goblin de Brasa',
+    faction: 'cinder',
+    tier: 1,
+    isLegendary: false,
+    attack: 5,
+    defense: 3,
+    minDamage: 2,
+    maxDamage: 4,
+    hp: 6,
+    speed: 5,
+    growth: 16,
+    shots: 8,
+    cost: { gold: 55 },
+    abilities: ['ranged'],
+    description: 'Mineiro ágil equipado com bombas incandescentes e óculos de latão.',
+  },
+  forge_dwarf: {
+    id: 'forge_dwarf',
+    name: 'Anão da Forja',
+    faction: 'cinder',
+    tier: 2,
+    isLegendary: false,
+    attack: 7,
+    defense: 9,
+    minDamage: 3,
+    maxDamage: 6,
+    hp: 20,
+    speed: 4,
+    growth: 9,
+    cost: { gold: 140 },
+    abilities: ['magic_resist'],
+    description: 'Infantaria pesada com martelo incandescente e resistência natural a feitiços.',
+  },
+  lava_hound: {
+    id: 'lava_hound',
+    name: 'Cão de Lava',
+    faction: 'cinder',
+    tier: 3,
+    isLegendary: false,
+    attack: 11,
+    defense: 7,
+    minDamage: 5,
+    maxDamage: 8,
+    hp: 24,
+    speed: 8,
+    growth: 7,
+    cost: { gold: 250 },
+    abilities: ['no_retaliation'],
+    description: 'Fera basáltica de crina flamejante que ataca ferozmente sem deixar abertura.',
+  },
+  iron_automaton: {
+    id: 'iron_automaton',
+    name: 'Autômato de Ferro',
+    faction: 'cinder',
+    tier: 4,
+    isLegendary: false,
+    attack: 12,
+    defense: 15,
+    minDamage: 8,
+    maxDamage: 12,
+    hp: 48,
+    speed: 5,
+    growth: 5,
+    cost: { gold: 430 },
+    abilities: ['magic_resist'],
+    description: 'Constructo mecânico movido a fornalha, imune a medos e com lâmina colossal.',
+  },
+  magma_golem: {
+    id: 'magma_golem',
+    name: 'Golem de Magma',
+    faction: 'cinder',
+    tier: 5,
+    isLegendary: false,
+    attack: 14,
+    defense: 14,
+    minDamage: 13,
+    maxDamage: 20,
+    hp: 75,
+    speed: 5,
+    growth: 3,
+    cost: { gold: 620 },
+    abilities: ['fear_decay'],
+    description: 'Bruto elemental de obsidiana cortado por veias de lava derretida.',
+  },
+  ember_drake: {
+    id: 'ember_drake',
+    name: 'Drake de Brasa',
+    faction: 'cinder',
+    tier: 6,
+    isLegendary: false,
+    attack: 17,
+    defense: 16,
+    minDamage: 20,
+    maxDamage: 30,
+    hp: 115,
+    speed: 10,
+    growth: 2,
+    cost: { gold: 1350 },
+    abilities: ['flying', 'no_retaliation'],
+    description: 'Dragão vulcânico ágil que sobrevoa muralhas e exala chamas sulfurosas.',
+  },
+  colossus_forge: {
+    id: 'colossus_forge',
+    name: 'Colosso da Forja',
+    faction: 'cinder',
+    tier: 7,
+    isLegendary: true,
+    attack: 25,
+    defense: 27,
+    minDamage: 40,
+    maxDamage: 60,
+    hp: 250,
+    speed: 8,
+    growth: 1,
+    cost: { gold: 3100, ore: 2 },
+    abilities: ['unlimited_retaliation', 'magic_resist'],
+    description: 'Titã ancestral de aço enegrecido empunhando um martelo-bigorna em brasa.',
+  },
 };
 
 export const FACTION_CREATURES: Record<FactionId, string[]> = {
@@ -2022,6 +2461,8 @@ export const FACTION_CREATURES: Record<FactionId, string[]> = {
   fortress: ['gnoll', 'lizardman', 'serpent_fly', 'basilisk', 'gorgon', 'wyvern', 'hydra'],
   conflux: ['pixie', 'air_elemental', 'water_elemental', 'fire_elemental', 'earth_elemental', 'psychic_elemental', 'phoenix'],
   cove: ['nymph', 'crew_mate', 'pirate', 'stormbird', 'sea_witch', 'nix', 'sea_serpent'],
+  celestial: ['cherub', 'sky_lancer', 'solar_griffin', 'valkyrie_guard', 'sun_priest', 'radiant_pegasus', 'seraphim'],
+  cinder: ['ember_goblin', 'forge_dwarf', 'lava_hound', 'iron_automaton', 'magma_golem', 'ember_drake', 'colossus_forge'],
 };
 
 const DWELLING_NAMES: Record<FactionId, string[]> = {
@@ -2114,6 +2555,24 @@ const DWELLING_NAMES: Record<FactionId, string[]> = {
     'Santuário da Maré',
     'Forte dos Nix',
     'Recife da Serpente',
+  ],
+  celestial: [
+    'Nuvem dos Querubins',
+    'Justa Celeste',
+    'Pináculo Solar',
+    'Altar das Valquírias',
+    'Catedral da Aurora',
+    'Estábulo dos Pégasos',
+    'Santuário dos Serafins',
+  ],
+  cinder: [
+    'Túnel de Brasa',
+    'Salão da Bigorna',
+    'Fosso de Lava',
+    'Fundição Mecânica',
+    'Câmara do Magma',
+    'Cratera do Drake',
+    'Fornalha do Colosso',
   ],
 };
 
@@ -3084,29 +3543,56 @@ export function generateStrategicMap(
   const southY = Math.min(height - 10, Math.round(height * 0.77));
 
   const homeGround: TerrainType = theme === 'desert_oasis' ? 'sand' : 'grass';
-  clearDisc(p1X, p1Y, 6, homeGround);
-  clearDisc(p2X, p2Y, 6, homeGround);
+  const neutralPool: FactionId[] = [
+    'order',
+    'necropolis',
+    'arcane',
+    'rampart',
+    'inferno',
+    'dungeon',
+    'stronghold',
+    'fortress',
+    'conflux',
+    'cove',
+    'celestial',
+    'cinder',
+  ];
+  const pickNeutralFaction = (offset: number): FactionId => neutralPool[(seed + offset) % neutralPool.length];
+
+  // Up to 8 starting player positions distributed symmetrically around the realm
+  const spawnCoords: { q: number; r: number; hx: number; hy: number }[] = [
+    { q: p1X, r: p1Y, hx: 1, hy: 0 }, // Slot 0: West
+    { q: p2X, r: p2Y, hx: -1, hy: 0 }, // Slot 1: East
+    { q: northX, r: Math.max(9, Math.round(height * 0.14)), hx: 0, hy: 1 }, // Slot 2: North
+    { q: southX, r: Math.min(height - 10, Math.round(height * 0.86)), hx: 0, hy: -1 }, // Slot 3: South
+    { q: Math.max(9, Math.round(width * 0.2)), r: Math.max(9, Math.round(height * 0.18)), hx: 1, hy: 1 }, // Slot 4: NW
+    { q: Math.min(width - 10, Math.round(width * 0.8)), r: Math.min(height - 10, Math.round(height * 0.82)), hx: -1, hy: -1 }, // Slot 5: SE
+    { q: Math.min(width - 10, Math.round(width * 0.8)), r: Math.max(9, Math.round(height * 0.18)), hx: -1, hy: 1 }, // Slot 6: NE
+    { q: Math.max(9, Math.round(width * 0.2)), r: Math.min(height - 10, Math.round(height * 0.82)), hx: 1, hy: -1 }, // Slot 7: SW
+  ];
+
+  for (const sp of spawnCoords) {
+    clearDisc(sp.q, sp.r, 6, homeGround);
+  }
   clearDisc(midX, midY, 5, 'grass');
   clearDisc(northX, northY, 5, 'sand');
   clearDisc(southX, southY, 5, 'grass');
 
-  const neutralPool: FactionId[] = ['rampart', 'inferno', 'dungeon', 'stronghold', 'fortress', 'conflux', 'cove', 'arcane'];
-  const pickNeutralFaction = (offset: number): FactionId => neutralPool[(seed + offset) % neutralPool.length];
   const extraCastles: { id: string; name: string; faction: FactionId; q: number; r: number }[] = [];
   if (width >= 250) {
-    const fNW = pickNeutralFaction(1);
-    const fSE = pickNeutralFaction(2);
+    const fMidN = pickNeutralFaction(4);
+    const fMidS = pickNeutralFaction(5);
     extraCastles.push(
-      { id: 'c_nw', name: FACTIONS[fNW].castleNamePrefix, faction: fNW, q: Math.round(width * 0.26), r: Math.round(height * 0.24) },
-      { id: 'c_se', name: FACTIONS[fSE].castleNamePrefix, faction: fSE, q: Math.round(width * 0.74), r: Math.round(height * 0.76) }
+      { id: 'c_center_n', name: FACTIONS[fMidN].castleNamePrefix, faction: fMidN, q: Math.round(width * 0.5), r: Math.round(height * 0.36) },
+      { id: 'c_center_s', name: FACTIONS[fMidS].castleNamePrefix, faction: fMidS, q: Math.round(width * 0.5), r: Math.round(height * 0.64) }
     );
   }
   if (width >= 400) {
-    const fSW = pickNeutralFaction(3);
-    const fNE = pickNeutralFaction(4);
+    const fMidW = pickNeutralFaction(6);
+    const fMidE = pickNeutralFaction(7);
     extraCastles.push(
-      { id: 'c_sw', name: FACTIONS[fSW].castleNamePrefix, faction: fSW, q: Math.round(width * 0.24), r: Math.round(height * 0.78) },
-      { id: 'c_ne', name: FACTIONS[fNE].castleNamePrefix, faction: fNE, q: Math.round(width * 0.76), r: Math.round(height * 0.22) }
+      { id: 'c_center_w', name: FACTIONS[fMidW].castleNamePrefix, faction: fMidW, q: Math.round(width * 0.34), r: Math.round(height * 0.5) },
+      { id: 'c_center_e', name: FACTIONS[fMidE].castleNamePrefix, faction: fMidE, q: Math.round(width * 0.66), r: Math.round(height * 0.5) }
     );
   }
 
@@ -3116,11 +3602,16 @@ export function generateStrategicMap(
 
   carveRoad(p1X, p1Y, midX, midY, Math.round(height * 0.08));
   carveRoad(midX, midY, p2X, p2Y, -Math.round(height * 0.08));
-  carveRoad(p1X, p1Y, northX, northY, -Math.round(height * 0.06));
-  carveRoad(northX, northY, p2X, p2Y, Math.round(height * 0.05));
-  carveRoad(p1X, p1Y, southX, southY, Math.round(height * 0.06));
-  carveRoad(southX, southY, p2X, p2Y, -Math.round(height * 0.05));
-  carveRoad(northX, northY, southX, southY, Math.round(width * 0.03));
+  carveRoad(spawnCoords[2].q, spawnCoords[2].r, midX, midY, -Math.round(width * 0.05));
+  carveRoad(spawnCoords[3].q, spawnCoords[3].r, midX, midY, Math.round(width * 0.05));
+  for (let i = 4; i < spawnCoords.length; i++) {
+    const sp = spawnCoords[i];
+    carveRoad(sp.q, sp.r, midX, midY, Math.round((i % 2 === 0 ? 1 : -1) * height * 0.05));
+  }
+  carveRoad(spawnCoords[0].q, spawnCoords[0].r, spawnCoords[4].q, spawnCoords[4].r, Math.round(width * 0.03));
+  carveRoad(spawnCoords[1].q, spawnCoords[1].r, spawnCoords[5].q, spawnCoords[5].r, -Math.round(width * 0.03));
+  carveRoad(spawnCoords[4].q, spawnCoords[4].r, spawnCoords[6].q, spawnCoords[6].r, Math.round(height * 0.03));
+  carveRoad(spawnCoords[5].q, spawnCoords[5].r, spawnCoords[7].q, spawnCoords[7].r, -Math.round(height * 0.03));
 
   for (const ec of extraCastles) {
     carveRoad(ec.q, ec.r, midX, midY, Math.round(width * 0.03));
@@ -3131,10 +3622,17 @@ export function generateStrategicMap(
   const markUsed = (q: number, r: number) => used.add(r * width + q);
 
   const castles: CustomMapDefinition['castles'] = [
-    { id: 'castle_p1', name: 'Steadwick', faction: 'order', ownerSlot: 0, q: p1X, r: p1Y },
-    { id: 'castle_p2', name: 'Deyja Keep', faction: 'necropolis', ownerSlot: 1, q: p2X, r: p2Y },
-    { id: 'castle_north', name: 'Bracada', faction: 'arcane', ownerSlot: null, q: northX, r: northY },
-    { id: 'castle_south', name: 'Erathia', faction: 'order', ownerSlot: null, q: southX, r: southY },
+    ...spawnCoords.map((sp, slot) => {
+      const f = neutralPool[slot % neutralPool.length];
+      return {
+        id: `castle_p${slot + 1}`,
+        name: FACTIONS[f].castleNamePrefix,
+        faction: f,
+        ownerSlot: slot,
+        q: sp.q,
+        r: sp.r,
+      };
+    }),
     ...extraCastles.map((ec) => ({ ...ec, ownerSlot: null })),
   ];
   for (const c of castles) {
@@ -3142,14 +3640,28 @@ export function generateStrategicMap(
     markUsed(c.q, c.r);
   }
 
-  const p1HeroQ = p1X + 1;
-  const p1HeroR = p1Y;
-  const p2HeroQ = p2X - 1;
-  const p2HeroR = p2Y;
-  setTile(p1HeroQ, p1HeroR, 'road');
-  setTile(p2HeroQ, p2HeroR, 'road');
-  markUsed(p1HeroQ, p1HeroR);
-  markUsed(p2HeroQ, p2HeroR);
+  const heroSpawns: CustomMapDefinition['heroSpawns'] = spawnCoords.map((sp, slot) => {
+    const f = neutralPool[slot % neutralPool.length];
+    const hq = Math.max(3, Math.min(width - 4, sp.q + sp.hx));
+    const hr = Math.max(3, Math.min(height - 4, sp.r + sp.hy));
+    setTile(hq, hr, 'road');
+    markUsed(hq, hr);
+    return {
+      ownerSlot: slot,
+      name: FACTIONS[f].defaultHeroName,
+      faction: f,
+      q: hq,
+      r: hr,
+    };
+  });
+  const p1HeroQ = heroSpawns[0].q;
+  const p1HeroR = heroSpawns[0].r;
+  const p2HeroQ = heroSpawns[1].q;
+  const p2HeroR = heroSpawns[1].r;
+  void p1HeroQ;
+  void p1HeroR;
+  void p2HeroQ;
+  void p2HeroR;
 
   const findOpenNear = (cx: number, cy: number, minR: number, maxR: number, attemptSeed: number): { q: number; r: number } | null => {
     for (let i = 0; i < 40; i++) {
@@ -3208,15 +3720,17 @@ export function generateStrategicMap(
   ];
 
   for (const s of starterSpecs) {
-    const q1 = Math.max(4, Math.min(width - 5, p1X + s.dx));
-    const r1 = Math.max(4, Math.min(height - 5, p1Y + s.dy));
-    clearDisc(q1, r1, 1, homeGround);
-    addObj({ ...s.spec, q: q1, r: r1 });
-
-    const q2 = Math.max(4, Math.min(width - 5, p2X - s.dx));
-    const r2 = Math.max(4, Math.min(height - 5, p2Y - s.dy));
-    clearDisc(q2, r2, 1, homeGround);
-    addObj({ ...s.spec, q: q2, r: r2 });
+    for (let slot = 0; slot < spawnCoords.length; slot++) {
+      const sp = spawnCoords[slot];
+      const flipX = sp.q > width / 2 ? -1 : 1;
+      const flipY = sp.r > height / 2 ? -1 : 1;
+      const q = Math.max(4, Math.min(width - 5, sp.q + s.dx * flipX));
+      const r = Math.max(4, Math.min(height - 5, sp.r + s.dy * flipY));
+      if (slot < 2 || s.spec.type === 'mine_wood' || s.spec.type === 'mine_ore' || s.spec.type === 'treasure_chest' || s.spec.type === 'resource_pile') {
+        clearDisc(q, r, 1, homeGround);
+        addObj({ ...s.spec, q, r });
+      }
+    }
   }
 
   const mineTypes: { type: MapObject['type']; label: string; guard: string; count: number }[] = [
@@ -3366,10 +3880,7 @@ export function generateStrategicMap(
     height,
     tiles,
     castles,
-    heroSpawns: [
-      { ownerSlot: 0, name: 'Christian', faction: 'order', q: p1HeroQ, r: p1HeroR },
-      { ownerSlot: 1, name: 'Sandro', faction: 'necropolis', q: p2HeroQ, r: p2HeroR },
-    ],
+    heroSpawns,
     objects,
     createdAt: new Date().toISOString(),
     isBuiltIn: true,

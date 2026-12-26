@@ -1,6 +1,6 @@
 {
   "name": "Remix Crônicas de Eldoria",
-  "description": "RPG tático de estratégia em turnos inspirado em Heroes of Might and Magic III, com castelos, criaturas míticas e lendárias, exploração hexagonal, multiplayer local e online e editor de mapas.",
+  "description": "Estratégia tática em turnos com 12 cidades, 84 criaturas e evoluções, 7 recursos, 12 magias, 24 heróis, 12 mapas (P/M/G/GG), editor de mapas e multiplayer local e online para até 8 jogadores (Pessoas ou IA).",
   "requestFramePermissions": [],
   "majorCapabilities": [
     "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"

@@ -2443,7 +2443,7 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
                       />
                       <g>
                         <ArticulatedSvgSprite
-                          spriteKey={`hero_${hero.faction}`}
+                          spriteKey={hero.mountSkin || `hero_${hero.faction}`}
                           x={-33}
                           y={-51}
                           width={66}

@@ -842,6 +842,12 @@ export const CastleScreen: React.FC<CastleScreenProps> = ({
                                 name={cand.name}
                                 sizeClass="w-16 h-16"
                               />
+                              <div
+                                className="homm-slot w-16 h-16 flex items-center justify-center shrink-0"
+                                title="Aparência do cavaleiro no mapa"
+                              >
+                                <CreatureArt creatureId={cand.mountSkin || `hero_${cand.faction}`} size={54} />
+                              </div>
                               <div className="min-w-0 flex-1">
                                 <div className="font-display font-bold text-base text-[#F8E08A] truncate">
                                   {cand.name}

@@ -83,6 +83,7 @@ interface RoomMember {
   slot: number;
   name: string;
   faction: FactionId;
+  control: 'human' | 'ai';
   ready: boolean;
   ws: WebSocket | null;
 }
@@ -92,11 +93,35 @@ interface ServerRoom {
   roomName: string;
   mapId: string;
   mapName: string;
+  maxPlayers: number;
   status: 'lobby' | 'playing';
   members: RoomMember[];
   chat: { id: string; sender: string; text: string; timestamp: number }[];
   gameState: GameState | null;
   aiTimer?: ReturnType<typeof setTimeout> | null;
+}
+
+const AI_FACTION_CYCLE: FactionId[] = [
+  'necropolis',
+  'arcane',
+  'rampart',
+  'inferno',
+  'dungeon',
+  'stronghold',
+  'fortress',
+  'conflux',
+  'cove',
+  'celestial',
+  'cinder',
+  'order',
+];
+
+function getNextFreeSlot(room: ServerRoom): number {
+  const used = new Set(room.members.map((m) => m.slot));
+  for (let s = 0; s < room.maxPlayers; s++) {
+    if (!used.has(s)) return s;
+  }
+  return -1;
 }
 
 const rooms = new Map<string, ServerRoom>();
@@ -116,15 +141,19 @@ function toLobbyPayload(room: ServerRoom): OnlineRoomLobby {
     roomName: room.roomName,
     mapId: room.mapId,
     mapName: room.mapName,
+    maxPlayers: room.maxPlayers,
     status: room.status,
-    players: room.members.map((m) => ({
-      clientId: m.clientId,
-      slot: m.slot,
-      name: m.name,
-      faction: m.faction,
-      ready: m.ready,
-      connected: m.ws !== null && m.ws.readyState === WebSocket.OPEN,
-    })),
+    players: [...room.members]
+      .sort((a, b) => a.slot - b.slot)
+      .map((m) => ({
+        clientId: m.clientId,
+        slot: m.slot,
+        name: m.name,
+        faction: m.faction,
+        control: m.control,
+        ready: m.ready,
+        connected: m.control === 'ai' || (m.ws !== null && m.ws.readyState === WebSocket.OPEN),
+      })),
     chat: room.chat,
   };
 }
@@ -199,15 +228,15 @@ async function startServer() {
   app.get('/api/rooms', (_req, res) => {
     const list: OnlineRoomSummary[] = [];
     for (const r of rooms.values()) {
-      const activeCount = r.members.filter((m) => m.ws && m.ws.readyState === WebSocket.OPEN).length;
+      const activeCount = r.members.filter((m) => m.control === 'human' && m.ws && m.ws.readyState === WebSocket.OPEN).length;
       if (activeCount === 0 && r.status === 'lobby') continue;
       list.push({
         roomId: r.roomId,
         roomName: r.roomName,
         mapName: r.mapName,
-        hostName: r.members[0]?.name || 'Anfitrião',
+        hostName: r.members.find((m) => m.slot === 0)?.name || r.members[0]?.name || 'Anfitrião',
         playerCount: r.members.length,
-        maxPlayers: 2,
+        maxPlayers: r.maxPlayers,
         status: r.status,
       });
     }
@@ -231,6 +260,8 @@ async function startServer() {
           roomId?: string;
           mapId?: string;
           faction?: FactionId;
+          maxPlayers?: number;
+          targetClientId?: string;
           text?: string;
           action?: Record<string, unknown>;
         };
@@ -244,11 +275,13 @@ async function startServer() {
             allMaps[0] ||
             resolveScenarioById(SCENARIO_CATALOG[0].id)!;
           const roomId = makeRoomCode();
+          const maxPlayers = Math.max(2, Math.min(8, Math.round(Number(msg.maxPlayers) || 8)));
           const room: ServerRoom = {
             roomId,
             roomName: (msg.roomName || 'Mesa de Eldoria').slice(0, 40),
             mapId: map.id,
             mapName: map.name,
+            maxPlayers,
             status: 'lobby',
             members: [
               {
@@ -256,6 +289,7 @@ async function startServer() {
                 slot: 0,
                 name: (msg.playerName || 'Soberano 1').slice(0, 24),
                 faction: msg.faction || 'order',
+                control: 'human',
                 ready: true,
                 ws,
               },
@@ -264,7 +298,7 @@ async function startServer() {
               {
                 id: `msg_${Date.now()}`,
                 sender: 'Sistema',
-                text: `Sala ${roomId} criada no mapa "${map.name}". Compartilhe o código para um oponente entrar.`,
+                text: `Sala ${roomId} criada (até ${maxPlayers} jogadores: pessoas ou IA) no mapa "${map.name}".`,
                 timestamp: Date.now(),
               },
             ],
@@ -298,16 +332,18 @@ async function startServer() {
             return;
           }
 
-          if (room.members.length >= 2 || room.status === 'playing') {
+          const freeSlot = getNextFreeSlot(room);
+          if (freeSlot < 0 || room.status === 'playing') {
             ws.send(JSON.stringify({ type: 'room:error', error: 'Sala lotada ou partida já iniciada.' }));
             return;
           }
 
           room.members.push({
             clientId,
-            slot: room.members.length,
-            name: (msg.playerName || 'Desafiante').slice(0, 24),
-            faction: msg.faction || 'necropolis',
+            slot: freeSlot,
+            name: (msg.playerName || `Desafiante ${freeSlot + 1}`).slice(0, 24),
+            faction: msg.faction || AI_FACTION_CYCLE[freeSlot % AI_FACTION_CYCLE.length],
+            control: 'human',
             ready: false,
             ws,
           });
@@ -357,9 +393,51 @@ async function startServer() {
           return;
         }
 
+        if (msg.type === 'room:add_ai' && member.slot === 0 && room.status === 'lobby') {
+          const freeSlot = getNextFreeSlot(room);
+          if (freeSlot < 0) {
+            ws.send(JSON.stringify({ type: 'room:error', error: 'Todos os espaços da sala já estão ocupados.' }));
+            return;
+          }
+          const usedFactions = new Set(room.members.map((m) => m.faction));
+          const aiFaction = msg.faction || AI_FACTION_CYCLE.find((f) => !usedFactions.has(f)) || AI_FACTION_CYCLE[freeSlot % AI_FACTION_CYCLE.length];
+          const aiId = `ai_${freeSlot}_${Date.now().toString(36)}`;
+          room.members.push({
+            clientId: aiId,
+            slot: freeSlot,
+            name: `Computador ${freeSlot + 1} (IA)`,
+            faction: aiFaction,
+            control: 'ai',
+            ready: true,
+            ws: null,
+          });
+          broadcastToRoom(room, { type: 'room:lobby', lobby: toLobbyPayload(room) });
+          return;
+        }
+
+        if (msg.type === 'room:remove_ai' && member.slot === 0 && room.status === 'lobby' && msg.targetClientId) {
+          room.members = room.members.filter((m) => !(m.clientId === msg.targetClientId && m.control === 'ai'));
+          broadcastToRoom(room, { type: 'room:lobby', lobby: toLobbyPayload(room) });
+          return;
+        }
+
+        if (msg.type === 'room:update_ai_faction' && member.slot === 0 && room.status === 'lobby' && msg.targetClientId && msg.faction) {
+          const aiTarget = room.members.find((m) => m.clientId === msg.targetClientId && m.control === 'ai');
+          if (aiTarget) {
+            aiTarget.faction = msg.faction;
+            broadcastToRoom(room, { type: 'room:lobby', lobby: toLobbyPayload(room) });
+          }
+          return;
+        }
+
         if (msg.type === 'room:start' && member.slot === 0) {
           if (room.members.length < 2) {
-            ws.send(JSON.stringify({ type: 'room:error', error: 'Aguarde o segundo jogador entrar na sala.' }));
+            ws.send(JSON.stringify({ type: 'room:error', error: 'Adicione ao menos 1 oponente (Pessoa ou IA) para iniciar.' }));
+            return;
+          }
+          const allHumansReady = room.members.every((m) => m.control === 'ai' || m.ready);
+          if (!allHumansReady) {
+            ws.send(JSON.stringify({ type: 'room:error', error: 'Aguarde todos os jogadores humanos marcarem Pronto.' }));
             return;
           }
           const allMaps = getAllMaps();
@@ -368,12 +446,13 @@ async function startServer() {
             allMaps.find((m) => m.id === room.mapId) ||
             allMaps[0] ||
             resolveScenarioById(SCENARIO_CATALOG[0].id)!;
-          const configs = room.members.map((m) => ({
+          const ordered = [...room.members].sort((a, b) => a.slot - b.slot);
+          const configs = ordered.map((m) => ({
             id: m.clientId,
             slot: m.slot,
             name: m.name,
             faction: m.faction,
-            control: 'human' as const,
+            control: m.control,
           }));
           room.status = 'playing';
           room.gameState = createGameFromMap(map, 'online', configs);
