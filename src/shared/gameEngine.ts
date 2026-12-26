@@ -3,8 +3,12 @@ import {
   CREATURES,
   FACTION_CREATURES,
   FACTIONS,
+  getCreatureEffectiveDef,
+  getCreatureUpgradeCost,
+  getDwellingUpgradeCost,
   getFactionBuildings,
   INITIAL_RESOURCES,
+  isDwellingTierUpgraded,
   PLAYER_COLORS,
   SECONDARY_SKILLS,
   SPELLS,
@@ -1046,19 +1050,147 @@ export function tradeResourceAtMarket(
   return state;
 }
 
+export function upgradeCastleDwelling(
+  prevState: GameState,
+  playerId: string,
+  castleId: string,
+  tier: number
+): GameState {
+  const state = cloneState(prevState);
+  const activePlayer = state.players[state.activePlayerIndex];
+  if (!activePlayer || activePlayer.id !== playerId) return state;
+
+  const castle = state.castles.find((c) => c.id === castleId && c.ownerId === playerId);
+  if (!castle || tier < 1 || tier > 7) return state;
+
+  const buildingId = `dwelling_${tier}` as BuildingId;
+  if (!castle.buildings.includes(buildingId)) return state;
+  if (isDwellingTierUpgraded(castle, tier)) return state;
+
+  const upgradeCost = getDwellingUpgradeCost(castle.faction, tier);
+  if (!canAfford(activePlayer.resources, upgradeCost)) return state;
+
+  deductResources(activePlayer.resources, upgradeCost);
+  castle.upgradedDwellings = [...(castle.upgradedDwellings || []), tier];
+
+  const def = getFactionBuildings(castle.faction)[buildingId];
+  if (def?.creatureId) {
+    castle.availableRecruits[def.creatureId] = (castle.availableRecruits[def.creatureId] || 0) + 1;
+    const evolvedName = getCreatureEffectiveDef(def.creatureId, true).name;
+    addEvent(state, `${castle.name} evoluiu ${def.name} para ${evolvedName}!`);
+  }
+  return state;
+}
+
+export function upgradeArmyStack(
+  prevState: GameState,
+  playerId: string,
+  castleId: string,
+  zone: 'hero' | 'garrison',
+  slotIndex: number
+): GameState {
+  const state = cloneState(prevState);
+  const activePlayer = state.players[state.activePlayerIndex];
+  if (!activePlayer || activePlayer.id !== playerId) return state;
+
+  const castle = state.castles.find((c) => c.id === castleId && c.ownerId === playerId);
+  if (!castle) return state;
+
+  const visitingHero = state.heroes.find(
+    (h) => h.q === castle.q && h.r === castle.r && h.ownerId === playerId
+  );
+  const arr = zone === 'hero' ? visitingHero?.army : castle.garrison;
+  if (!arr || slotIndex < 0 || slotIndex >= arr.length) return state;
+
+  const stack = arr[slotIndex];
+  if (!stack || stack.count <= 0 || stack.upgraded) return state;
+
+  const baseDef = CREATURES[stack.creatureId];
+  if (!baseDef) return state;
+  if (!isDwellingTierUpgraded(castle, baseDef.tier)) return state;
+  if (baseDef.faction !== castle.faction) return state;
+
+  const goldCost = getCreatureUpgradeCost(stack.creatureId, stack.count);
+  if (activePlayer.resources.gold < goldCost) return state;
+
+  activePlayer.resources.gold -= goldCost;
+  stack.upgraded = true;
+
+  // Merge with an identical upgraded stack if one exists in the same army
+  const mergeTargetIdx = arr.findIndex(
+    (s, i) =>
+      i !== slotIndex &&
+      s !== null &&
+      s.creatureId === stack.creatureId &&
+      Boolean(s.upgraded) === true
+  );
+  if (mergeTargetIdx !== -1 && arr[mergeTargetIdx]) {
+    arr[mergeTargetIdx]!.count += stack.count;
+    arr[slotIndex] = null;
+  }
+
+  const evolvedName = getCreatureEffectiveDef(stack.creatureId, true).name;
+  addEvent(state, `${castle.name} evoluiu ${stack.count}x ${baseDef.name} → ${evolvedName}.`);
+  return state;
+}
+
+export function upgradeAllCastleStacks(
+  prevState: GameState,
+  playerId: string,
+  castleId: string
+): GameState {
+  let state = cloneState(prevState);
+  const activePlayer = state.players[state.activePlayerIndex];
+  if (!activePlayer || activePlayer.id !== playerId) return state;
+
+  const castle = state.castles.find((c) => c.id === castleId && c.ownerId === playerId);
+  if (!castle) return state;
+
+  const visitingHero = state.heroes.find(
+    (h) => h.q === castle.q && h.r === castle.r && h.ownerId === playerId
+  );
+
+  // Upgrade highest-tier or hero stacks first
+  const zones: Array<'hero' | 'garrison'> = visitingHero ? ['hero', 'garrison'] : ['garrison'];
+  let upgradedAny = false;
+
+  for (const zone of zones) {
+    const arr = zone === 'hero' ? visitingHero!.army : castle.garrison;
+    for (let i = 0; i < arr.length; i++) {
+      const s = arr[i];
+      if (!s || s.count <= 0 || s.upgraded) continue;
+      const baseDef = CREATURES[s.creatureId];
+      if (!baseDef || baseDef.faction !== castle.faction) continue;
+      if (!isDwellingTierUpgraded(castle, baseDef.tier)) continue;
+      const costGold = getCreatureUpgradeCost(s.creatureId, s.count);
+      const curPlayer = state.players[state.activePlayerIndex];
+      if (curPlayer.resources.gold >= costGold) {
+        state = upgradeArmyStack(state, playerId, castleId, zone, i);
+        upgradedAny = true;
+      }
+    }
+  }
+
+  return upgradedAny ? state : prevState;
+}
+
 export function addCreatureToArmy(
   army: (ArmyStack | null)[],
   creatureId: string,
-  amount: number
+  amount: number,
+  upgraded?: boolean
 ): boolean {
-  const existing = army.find((s) => s !== null && s.creatureId === creatureId);
+  const isUpg = Boolean(upgraded);
+  const existing = army.find(
+    (s) => s !== null && s.creatureId === creatureId && Boolean(s.upgraded) === isUpg
+  );
   if (existing) {
     existing.count += amount;
     return true;
   }
   const emptyIdx = army.findIndex((s) => s === null);
   if (emptyIdx !== -1) {
-    army[emptyIdx] = { creatureId, count: amount };
+    army[emptyIdx] = isUpg ? { creatureId, count: amount, upgraded: true } : { creatureId, count: amount };
     return true;
   }
   return false;
@@ -1082,8 +1214,12 @@ export function recruitCastleCreature(
   const qty = Math.min(amount, avail);
   if (qty <= 0) return state;
 
-  const cDef = CREATURES[creatureId];
-  if (!cDef) return state;
+  const baseDef = CREATURES[creatureId];
+  if (!baseDef) return state;
+
+  const upgraded =
+    baseDef.faction === castle.faction && isDwellingTierUpgraded(castle, baseDef.tier);
+  const cDef = getCreatureEffectiveDef(creatureId, upgraded);
 
   const totalCost: Partial<Resources> = {
     gold: cDef.cost.gold * qty,
@@ -1102,7 +1238,7 @@ export function recruitCastleCreature(
   );
   const targetArmy = visitingHero ? visitingHero.army : castle.garrison;
 
-  const added = addCreatureToArmy(targetArmy, creatureId, qty);
+  const added = addCreatureToArmy(targetArmy, creatureId, qty, upgraded);
   if (!added) return state;
 
   deductResources(activePlayer.resources, totalCost);
@@ -1142,7 +1278,10 @@ export function transferArmySlot(
   if (!dstStack) {
     dstArr[toSlot] = { ...srcStack };
     srcArr[fromSlot] = null;
-  } else if (dstStack.creatureId === srcStack.creatureId) {
+  } else if (
+    dstStack.creatureId === srcStack.creatureId &&
+    Boolean(dstStack.upgraded) === Boolean(srcStack.upgraded)
+  ) {
     dstStack.count += srcStack.count;
     srcArr[fromSlot] = null;
   } else {
@@ -1171,7 +1310,7 @@ export function moveHeroArmySlot(
   if (!dst) {
     hero.army[toSlot] = { ...src };
     hero.army[fromSlot] = null;
-  } else if (dst.creatureId === src.creatureId) {
+  } else if (dst.creatureId === src.creatureId && Boolean(dst.upgraded) === Boolean(src.upgraded)) {
     dst.count += src.count;
     hero.army[fromSlot] = null;
   } else {
@@ -1197,7 +1336,9 @@ export function splitHeroArmySlot(
 
   const splitAmt = Math.floor(stack.count / 2);
   stack.count -= splitAmt;
-  hero.army[emptyIdx] = { creatureId: stack.creatureId, count: splitAmt };
+  hero.army[emptyIdx] = stack.upgraded
+    ? { creatureId: stack.creatureId, count: splitAmt, upgraded: true }
+    : { creatureId: stack.creatureId, count: splitAmt };
   return state;
 }
 
@@ -1405,7 +1546,7 @@ function runAiAdventureTurn(state: GameState, aiPlayerId: string): GameState {
 // ============================================================================
 
 export function computeUnitSpeed(unit: CombatUnit): number {
-  const base = CREATURES[unit.creatureId].speed;
+  const base = getCreatureEffectiveDef(unit.creatureId, unit.upgraded).speed;
   let spd = base;
   if (unit.buffHasteRounds > 0) spd += 3;
   if (unit.debuffSlowRounds > 0) spd = Math.max(1, Math.floor(spd / 2));
@@ -1462,12 +1603,13 @@ export function createCombatState(
   let aIdx = 0;
   for (const stack of attackerHero.army) {
     if (!stack || stack.count <= 0) continue;
-    const def = CREATURES[stack.creatureId];
+    const def = getCreatureEffectiveDef(stack.creatureId, stack.upgraded);
     units.push({
       uid: uid('u_atk'),
       side: 'attacker',
       ownerId: attackerHero.ownerId,
       creatureId: stack.creatureId,
+      upgraded: stack.upgraded ? true : undefined,
       count: stack.count,
       initialCount: stack.count,
       currentHp: def.hp,
@@ -1517,12 +1659,13 @@ export function createCombatState(
   let dIdx = 0;
   for (const stack of defenderStacks) {
     if (!stack || stack.count <= 0) continue;
-    const def = CREATURES[stack.creatureId];
+    const def = getCreatureEffectiveDef(stack.creatureId, stack.upgraded);
     units.push({
       uid: uid('u_def'),
       side: 'defender',
       ownerId: defenderOwnerId,
       creatureId: stack.creatureId,
+      upgraded: stack.upgraded ? true : undefined,
       count: stack.count,
       initialCount: stack.count,
       currentHp: def.hp,
@@ -1739,8 +1882,8 @@ export function estimateAttackDamage(
   rangedPenalty: boolean;
   joustBonus: number;
 } {
-  const aDef = CREATURES[attacker.creatureId];
-  const dDef = CREATURES[defender.creatureId];
+  const aDef = getCreatureEffectiveDef(attacker.creatureId, attacker.upgraded);
+  const dDef = getCreatureEffectiveDef(defender.creatureId, defender.upgraded);
   const atkStat = aDef.attack + (attackerHero ? attackerHero.attack : 0);
   const defStat =
     dDef.defense +
@@ -1867,7 +2010,7 @@ function finalizeCombatIfOver(state: GameState): boolean {
   let defeatedCount = 0;
   for (const u of combat.units) {
     if (u.side === defeatedSide) {
-      xpTotal += u.initialCount * CREATURES[u.creatureId].hp;
+      xpTotal += u.initialCount * getCreatureEffectiveDef(u.creatureId, u.upgraded).hp;
       defeatedCount += u.initialCount;
     }
   }
@@ -1882,7 +2025,9 @@ function finalizeCombatIfOver(state: GameState): boolean {
       let idx = 0;
       for (const u of combat.units) {
         if (u.side === 'attacker' && u.count > 0 && idx < 7) {
-          survivingStacks[idx++] = { creatureId: u.creatureId, count: u.count };
+          survivingStacks[idx++] = u.upgraded
+            ? { creatureId: u.creatureId, count: u.count, upgraded: true }
+            : { creatureId: u.creatureId, count: u.count };
         }
       }
       // Necromancy raises skeletons after victory!
@@ -1931,7 +2076,9 @@ function finalizeCombatIfOver(state: GameState): boolean {
       let idx = 0;
       for (const u of combat.units) {
         if (u.side === 'defender' && u.count > 0 && idx < 7) {
-          survivingStacks[idx++] = { creatureId: u.creatureId, count: u.count };
+          survivingStacks[idx++] = u.upgraded
+            ? { creatureId: u.creatureId, count: u.count, upgraded: true }
+            : { creatureId: u.creatureId, count: u.count };
         }
       }
       defHero.army = survivingStacks;
@@ -1941,7 +2088,9 @@ function finalizeCombatIfOver(state: GameState): boolean {
       let idx = 0;
       for (const u of combat.units) {
         if (u.side === 'defender' && u.count > 0 && idx < 7) {
-          survivingStacks[idx++] = { creatureId: u.creatureId, count: u.count };
+          survivingStacks[idx++] = u.upgraded
+            ? { creatureId: u.creatureId, count: u.count, upgraded: true }
+            : { creatureId: u.creatureId, count: u.count };
         }
       }
       castle.garrison = survivingStacks;
@@ -2133,7 +2282,11 @@ export function performCombatAction(
       addCombatLog(combat, `${atkHero?.name || 'Atacante'} bateu em retirada.`, 'info');
       if (atkHero) {
         atkHero.army = atkHero.army.map((s) =>
-          s ? { creatureId: s.creatureId, count: Math.max(1, Math.floor(s.count * 0.5)) } : null
+          s
+            ? s.upgraded
+              ? { creatureId: s.creatureId, count: Math.max(1, Math.floor(s.count * 0.5)), upgraded: true }
+              : { creatureId: s.creatureId, count: Math.max(1, Math.floor(s.count * 0.5)) }
+            : null
         );
       }
     }
@@ -2397,8 +2550,8 @@ function executeUnitAttack(
   defHero: Hero | undefined,
   preferredFromHex?: { q: number; r: number }
 ) {
-  const aDef = CREATURES[attacker.creatureId];
-  const dDef = CREATURES[target.creatureId];
+  const aDef = getCreatureEffectiveDef(attacker.creatureId, attacker.upgraded);
+  const dDef = getCreatureEffectiveDef(target.creatureId, target.upgraded);
   const isRangedUnit = aDef.abilities.includes('ranged') && attacker.shotsLeft > 0;
   const engagedInMelee = isUnitAdjacentToEnemy(combat, attacker);
 

@@ -73,6 +73,7 @@ export interface CreatureDef {
 export interface ArmyStack {
   creatureId: string;
   count: number;
+  upgraded?: boolean;
 }
 
 export type SpellId =
@@ -238,6 +239,7 @@ export interface Castle {
   q: number;
   r: number;
   buildings: BuildingId[];
+  upgradedDwellings?: number[];
   builtToday: boolean;
   availableRecruits: Record<string, number>;
   garrison: (ArmyStack | null)[];
@@ -348,6 +350,7 @@ export interface CombatUnit {
   side: 'attacker' | 'defender';
   ownerId: string;
   creatureId: string;
+  upgraded?: boolean;
   count: number;
   initialCount: number;
   currentHp: number;

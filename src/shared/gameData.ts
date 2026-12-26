@@ -2,6 +2,7 @@ import type {
   ArtifactDef,
   BuildingDef,
   BuildingId,
+  Castle,
   CreatureDef,
   CustomMapDefinition,
   FactionId,
@@ -2302,6 +2303,87 @@ export function getFactionBuildings(faction: FactionId): Record<BuildingId, Buil
       creatureId: tierCreatures[6],
     },
   };
+}
+
+const MASC_A_WORDS = new Set(['fantasma', 'druida', 'guarda', 'sentinela', 'nômada', 'nomada', 'patriarca', 'monarca', 'profeta', 'alquimista']);
+
+function isLikelyFeminineCreatureName(name: string): boolean {
+  const firstWord = name.trim().split(/\s+/)[0]?.toLowerCase() || '';
+  if (!firstWord || MASC_A_WORDS.has(firstWord)) return false;
+  if (firstWord === 'morte' || firstWord === 'fênix' || firstWord === 'fenix' || firstWord === 'esfinge' || firstWord === 'sirene') {
+    return true;
+  }
+  return firstWord.endsWith('a') || firstWord.endsWith('ã');
+}
+
+export function getUpgradedCreatureName(base: CreatureDef): string {
+  const fem = isLikelyFeminineCreatureName(base.name);
+  const suffixMap: Record<number, string> = {
+    1: fem ? 'Veterana' : 'Veterano',
+    2: fem ? 'Guardiã' : 'Guardião',
+    3: 'Real',
+    4: 'de Elite',
+    5: fem ? 'Soberana' : 'Soberano',
+    6: 'Imperial',
+    7: fem ? 'Suprema' : 'Supremo',
+  };
+  const suffix = suffixMap[base.tier] || (fem ? 'Evoluída' : 'Evoluído');
+  return `${base.name} ${suffix}`;
+}
+
+export function getCreatureEffectiveDef(creatureId: string, upgraded?: boolean): CreatureDef {
+  const base = CREATURES[creatureId];
+  if (!base || !upgraded) return base;
+
+  const hpBonus = Math.max(3, Math.round(base.hp * 0.25));
+  const minDmgBonus = Math.max(1, Math.round(base.minDamage * 0.25));
+  const maxDmgBonus = Math.max(1, Math.round(base.maxDamage * 0.25));
+  const atkBonus = base.tier >= 5 ? 3 : 2;
+  const defBonus = base.tier >= 5 ? 3 : 2;
+  const spdBonus = base.tier >= 7 ? 2 : 1;
+  const goldUpgradeDelta = Math.max(15, Math.round(base.cost.gold * 0.3));
+
+  return {
+    ...base,
+    name: getUpgradedCreatureName(base),
+    attack: base.attack + atkBonus,
+    defense: base.defense + defBonus,
+    minDamage: base.minDamage + minDmgBonus,
+    maxDamage: base.maxDamage + maxDmgBonus,
+    hp: base.hp + hpBonus,
+    speed: base.speed + spdBonus,
+    shots: base.shots ? base.shots + (base.shots < 24 ? 4 : 0) : undefined,
+    cost: {
+      ...base.cost,
+      gold: base.cost.gold + goldUpgradeDelta,
+    },
+  };
+}
+
+export function getDwellingUpgradeCost(faction: FactionId, tier: number): Resources {
+  const buildingId = `dwelling_${Math.min(7, Math.max(1, tier))}` as BuildingId;
+  const baseCost = getFactionBuildings(faction)[buildingId]?.cost || cost(1000, 5, 5);
+  const scale = 0.7;
+  return {
+    gold: Math.max(300, Math.round((baseCost.gold * scale) / 50) * 50),
+    wood: baseCost.wood > 0 ? Math.max(2, Math.round(baseCost.wood * 0.6)) : tier >= 2 ? 2 : 0,
+    ore: baseCost.ore > 0 ? Math.max(2, Math.round(baseCost.ore * 0.6)) : tier >= 2 ? 2 : 0,
+    mercury: baseCost.mercury > 0 ? Math.max(1, Math.round(baseCost.mercury * 0.5)) : tier === 5 ? 2 : 0,
+    sulfur: baseCost.sulfur > 0 ? Math.max(1, Math.round(baseCost.sulfur * 0.5)) : tier === 6 ? 2 : 0,
+    crystal: baseCost.crystal > 0 ? Math.max(1, Math.round(baseCost.crystal * 0.5)) : tier === 4 ? 2 : 0,
+    gems: baseCost.gems > 0 ? Math.max(1, Math.round(baseCost.gems * 0.5)) : tier === 7 ? 3 : 0,
+  };
+}
+
+export function getCreatureUpgradeCost(creatureId: string, count: number): number {
+  const base = CREATURES[creatureId];
+  if (!base || count <= 0) return 0;
+  const perUnit = Math.max(15, Math.round(base.cost.gold * 0.3));
+  return perUnit * count;
+}
+
+export function isDwellingTierUpgraded(castle: Castle, tier: number): boolean {
+  return Boolean(castle.upgradedDwellings?.includes(tier));
 }
 
 export const SPELLS: Record<SpellId, SpellDef> = {

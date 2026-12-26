@@ -31,6 +31,7 @@ import {
   FACTION_CREATURES,
   FACTIONS,
   GAME_BRAND,
+  getCreatureEffectiveDef,
   MAP_SIZE_PRESETS,
   type MapSizePresetId,
   resolveScenarioById,
@@ -66,6 +67,9 @@ import {
   tradeResourceAtMarket,
   transferArmySlot,
   unequipArtifact,
+  upgradeAllCastleStacks,
+  upgradeArmyStack,
+  upgradeCastleDwelling,
 } from './shared/gameEngine.ts';
 import type {
   BuildingId,
@@ -109,6 +113,7 @@ export default function App() {
   const [p2Name, setP2Name] = useState('Sandro');
   const [p2Faction, setP2Faction] = useState<FactionId>('necropolis');
   const [bestiaryFaction, setBestiaryFaction] = useState<FactionId>('order');
+  const [bestiaryShowUpgraded, setBestiaryShowUpgraded] = useState<boolean>(false);
 
   const [gameState, setGameState] = useState<GameState | null>(null);
   const [openCastleId, setOpenCastleId] = useState<string | null>(null);
@@ -844,24 +849,34 @@ export default function App() {
                 </div>
 
                 <div className="grid grid-cols-7 gap-0.5">
-                  {selectedHero.army.map((stack, idx) => (
-                    <div
-                      key={idx}
-                      title={stack ? `${CREATURES[stack.creatureId].name} (${stack.count})` : 'Vazio'}
-                      className="homm-slot h-11 flex flex-col items-center justify-center p-0.5"
-                    >
-                      {stack ? (
-                        <>
-                          <CreatureArt creatureId={stack.creatureId} size={22} />
-                          <span className="text-[9px] font-mono-nums font-bold text-[#FFF2CE] leading-none">
-                            {stack.count}
-                          </span>
-                        </>
-                      ) : (
-                        <span className="text-[8px] text-[#5C4B32]">—</span>
-                      )}
-                    </div>
-                  ))}
+                  {selectedHero.army.map((stack, idx) => {
+                    const eff = stack ? getCreatureEffectiveDef(stack.creatureId, stack.upgraded) : null;
+                    return (
+                      <div
+                        key={idx}
+                        title={stack && eff ? `${eff.name}${stack.upgraded ? ' ★' : ''} (${stack.count})` : 'Vazio'}
+                        className={`relative homm-slot h-11 flex flex-col items-center justify-center p-0.5 ${
+                          stack?.upgraded ? 'border-[#F5D677]' : ''
+                        }`}
+                      >
+                        {stack ? (
+                          <>
+                            {stack.upgraded && (
+                              <span className="absolute top-0 right-0.5 text-[8px] leading-none text-[#F5D677] font-bold">
+                                ★
+                              </span>
+                            )}
+                            <CreatureArt creatureId={stack.creatureId} size={22} />
+                            <span className="text-[9px] font-mono-nums font-bold text-[#FFF2CE] leading-none">
+                              {stack.count}
+                            </span>
+                          </>
+                        ) : (
+                          <span className="text-[8px] text-[#5C4B32]">—</span>
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
               </>
             ) : (
@@ -902,6 +917,27 @@ export default function App() {
               dispatchGameAction(
                 (prev) => recruitCastleCreature(prev, viewingPlayerId, castleId, creatureId, amount),
                 { kind: 'recruit', castleId, creatureId, amount }
+              );
+            }}
+            onUpgradeDwelling={(castleId, tier) => {
+              soundFx.playTurnStart();
+              dispatchGameAction(
+                (prev) => upgradeCastleDwelling(prev, viewingPlayerId, castleId, tier),
+                { kind: 'upgradeDwelling', castleId, tier }
+              );
+            }}
+            onUpgradeStack={(castleId, zone, slotIndex) => {
+              soundFx.playGold();
+              dispatchGameAction(
+                (prev) => upgradeArmyStack(prev, viewingPlayerId, castleId, zone, slotIndex),
+                { kind: 'upgradeStack', castleId, zone, slotIndex }
+              );
+            }}
+            onUpgradeAllStacks={(castleId) => {
+              soundFx.playTurnStart();
+              dispatchGameAction(
+                (prev) => upgradeAllCastleStacks(prev, viewingPlayerId, castleId),
+                { kind: 'upgradeAllStacks', castleId }
               );
             }}
             onRecruitHero={(castleId, poolIndex) => {
@@ -1737,6 +1773,26 @@ export default function App() {
               <p className="text-xs text-[#C8B288] mt-1">
                 Escolha um castelo abaixo para explorar seus 7 níveis de criaturas e atributos.
               </p>
+              <div className="flex items-center gap-2 mt-2">
+                <button
+                  type="button"
+                  onClick={() => setBestiaryShowUpgraded(false)}
+                  className={`px-2.5 py-1 text-[11px] font-display cursor-pointer ${
+                    !bestiaryShowUpgraded ? 'homm-btn-gold' : 'homm-btn'
+                  }`}
+                >
+                  Base
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setBestiaryShowUpgraded(true)}
+                  className={`px-2.5 py-1 text-[11px] font-display cursor-pointer ${
+                    bestiaryShowUpgraded ? 'homm-btn-gold' : 'homm-btn'
+                  }`}
+                >
+                  Evoluído ★
+                </button>
+              </div>
             </div>
             <div className="flex flex-wrap gap-1.5">
               {(Object.keys(FACTIONS) as FactionId[]).map((fid) => (
@@ -1756,18 +1812,32 @@ export default function App() {
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3.5">
             {FACTION_CREATURES[bestiaryFaction].map((cId) => {
-              const c = CREATURES[cId];
+              const c = getCreatureEffectiveDef(cId, bestiaryShowUpgraded);
               return (
-                <div key={cId} className="homm-panel p-4 space-y-2.5">
+                <div
+                  key={cId}
+                  className={`homm-panel p-4 space-y-2.5 ${
+                    bestiaryShowUpgraded ? 'border-[#F5D677]' : ''
+                  }`}
+                >
                   <div className="flex items-center gap-3">
-                    <div className="homm-slot w-16 h-16 flex items-center justify-center shrink-0">
+                    <div
+                      className={`homm-slot w-16 h-16 flex items-center justify-center shrink-0 relative ${
+                        bestiaryShowUpgraded ? 'border-[#F5D677] shadow-[0_0_10px_rgba(245,214,119,0.35)]' : ''
+                      }`}
+                    >
                       <CreatureArt creatureId={cId} size={52} />
+                      {bestiaryShowUpgraded && (
+                        <span className="absolute top-0.5 right-1 text-[11px] text-[#F5D677] font-bold">
+                          ★
+                        </span>
+                      )}
                     </div>
                     <div className="min-w-0">
                       <div className="text-[11px] text-[#E5C25C] font-mono-nums">
-                        Tier {c.tier} {c.isLegendary ? '· Campeão' : ''}
+                        Tier {c.tier} {bestiaryShowUpgraded ? '· Evoluído ★' : ''} {c.isLegendary ? '· Campeão' : ''}
                       </div>
-                      <h3 className="font-display font-bold text-sm text-[#FFF2CE] truncate">
+                      <h3 className={`font-display font-bold text-sm truncate ${bestiaryShowUpgraded ? 'text-[#FFE28A]' : 'text-[#FFF2CE]'}`}>
                         {c.name}
                       </h3>
                       <div className="text-[11px] font-mono-nums text-[#C9B38A]">

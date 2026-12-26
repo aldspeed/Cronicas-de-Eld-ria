@@ -11,7 +11,7 @@ import {
   ScrollText,
   X,
 } from 'lucide-react';
-import { CREATURES, getSpellEffectInfo, SPELLS, WAR_MACHINES } from '../shared/gameData.ts';
+import { CREATURES, getCreatureEffectiveDef, getSpellEffectInfo, SPELLS, WAR_MACHINES } from '../shared/gameData.ts';
 import {
   computeUnitSpeed,
   estimateAttackDamage,
@@ -523,13 +523,14 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
     const sp = SPELLS[selectedSpell];
     const power = Math.max(1, activeHero.spellPower);
     const hasMagicResist = CREATURES[hoveredUnit.creatureId].abilities.includes('magic_resist');
+    const hoveredName = `${getCreatureEffectiveDef(hoveredUnit.creatureId, hoveredUnit.upgraded).name}${hoveredUnit.upgraded ? ' ★' : ''}`;
     const isFriendly = sp.school === 'buff' || sp.school === 'heal';
 
     if (sp.id === 'fireball') {
       let dmg = sp.powerMultiplier * power;
       if (hasMagicResist) dmg = Math.round(dmg * 0.5);
       return {
-        text: `${sp.name} em ${CREATURES[hoveredUnit.creatureId].name}: −${dmg} PV${hasMagicResist ? ' (½ Resist.)' : ''}`,
+        text: `${sp.name} em ${hoveredName}: −${dmg} PV${hasMagicResist ? ' (½ Resist.)' : ''}`,
         tone: 'damage' as const,
       };
     }
@@ -539,7 +540,7 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
       let dmg = sp.powerMultiplier * power;
       if (hasMagicResist) dmg = Math.round(dmg * 0.5);
       return {
-        text: `${sp.name} em ${CREATURES[hoveredUnit.creatureId].name}: −${dmg} PV${hasMagicResist ? ' (½ Resist.)' : ''}`,
+        text: `${sp.name} em ${hoveredName}: −${dmg} PV${hasMagicResist ? ' (½ Resist.)' : ''}`,
         tone: 'damage' as const,
       };
     }
@@ -549,7 +550,7 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
       let dmg = sp.powerMultiplier * power;
       if (hasMagicResist) dmg = Math.round(dmg * 0.5);
       return {
-        text: `${sp.name} em ${CREATURES[hoveredUnit.creatureId].name}: −${dmg} PV (salta para mais 2)${hasMagicResist ? ' (½ Resist.)' : ''}`,
+        text: `${sp.name} em ${hoveredName}: −${dmg} PV (salta para mais 2)${hasMagicResist ? ' (½ Resist.)' : ''}`,
         tone: 'damage' as const,
       };
     }
@@ -557,7 +558,7 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
     if (isFriendly && hoveredUnit.side === activeUnit.side) {
       const eff = getSpellEffectInfo(selectedSpell, power);
       return {
-        text: `${sp.name} em ${CREATURES[hoveredUnit.creatureId].name}: ${eff.label}`,
+        text: `${sp.name} em ${hoveredName}: ${eff.label}`,
         tone: 'heal' as const,
       };
     }
@@ -565,7 +566,7 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
     if (!isFriendly && hoveredUnit.side !== activeUnit.side) {
       const eff = getSpellEffectInfo(selectedSpell, power);
       return {
-        text: `${sp.name} em ${CREATURES[hoveredUnit.creatureId].name}: ${eff.label}`,
+        text: `${sp.name} em ${hoveredName}: ${eff.label}`,
         tone: 'debuff' as const,
       };
     }
@@ -756,7 +757,8 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
                 <span>
                   Turno:{' '}
                   <strong className="text-[#FFF3CD]">
-                    {CREATURES[activeUnit.creatureId].name}
+                    {getCreatureEffectiveDef(activeUnit.creatureId, activeUnit.upgraded).name}
+                    {activeUnit.upgraded ? ' ★' : ''}
                   </strong>
                 </span>
               )}
@@ -844,7 +846,8 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
                 </div>
                 <div className="min-w-0">
                   <div className="text-[11px] font-display font-bold text-[#F5D677] truncate">
-                    {CREATURES[inspectedUnit.creatureId].name}
+                    {getCreatureEffectiveDef(inspectedUnit.creatureId, inspectedUnit.upgraded).name}
+                    {inspectedUnit.upgraded ? ' ★' : ''}
                   </div>
                   <div className="text-[10px] font-mono-nums text-[#D8C59B]">
                     ×{inspectedUnit.count}{' '}
@@ -856,7 +859,7 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
               </div>
 
               {(() => {
-                const def = CREATURES[inspectedUnit.creatureId];
+                const def = getCreatureEffectiveDef(inspectedUnit.creatureId, inspectedUnit.upgraded);
                 const tags = getActiveStatusTags(inspectedUnit);
                 return (
                   <>
@@ -1525,8 +1528,8 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
                       height="13.5"
                       rx="2"
                       fill={unit.side === 'attacker' ? '#1E3A8A' : '#7F1D1D'}
-                      stroke="#F0CE68"
-                      strokeWidth="1"
+                      stroke={unit.upgraded ? '#FFE27A' : '#F0CE68'}
+                      strokeWidth={unit.upgraded ? 1.6 : 1}
                     />
                     <text
                       x={0}
@@ -1534,10 +1537,25 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
                       textAnchor="middle"
                       fontSize="9.8"
                       fontWeight="700"
-                      fill="#FFFFFF"
+                      fill={unit.upgraded ? '#FFF3B0' : '#FFFFFF'}
                     >
                       {unit.count}
                     </text>
+                    {unit.upgraded && (
+                      <text
+                        x={16}
+                        y={11}
+                        textAnchor="middle"
+                        fontSize="11"
+                        fontWeight="900"
+                        fill="#FDE047"
+                        stroke="#1A120B"
+                        strokeWidth="2"
+                        paintOrder="stroke"
+                      >
+                        ★
+                      </text>
+                    )}
 
                     {/* Compact HP Bar above unit head */}
                     <rect x={-16} y={feetY - spriteSize - 4} width="32" height="3.5" fill="#0F0A06" />
@@ -1948,7 +1966,8 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
               <span className="font-semibold text-[#FDE047] inline-flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5">
                 <span className="inline-flex items-center gap-1">
                   <Crosshair className="w-3.5 h-3.5" />
-                  {CREATURES[hoveredUnit.creatureId].name}: {hoverDamagePreview.min}–{hoverDamagePreview.max} (~{hoverDamagePreview.minKills}–{hoverDamagePreview.maxKills})
+                  {getCreatureEffectiveDef(hoveredUnit.creatureId, hoveredUnit.upgraded).name}
+                  {hoveredUnit.upgraded ? ' ★' : ''}: {hoverDamagePreview.min}–{hoverDamagePreview.max} (~{hoverDamagePreview.minKills}–{hoverDamagePreview.maxKills})
                 </span>
                 {hoverDamagePreview.rangedPenalty && (
                   <span className="text-rose-300 font-normal">½ Dano (Alcance/Muralha)</span>
@@ -2020,7 +2039,7 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
                   borderBottomWidth: 2,
                   borderBottomColor: u.side === 'attacker' ? '#3B82F6' : '#DC2626',
                 }}
-                title={`${CREATURES[u.creatureId].name} (${u.count})${u.waitedThisRound ? ' — Esperou' : ''}`}
+                title={`${getCreatureEffectiveDef(u.creatureId, u.upgraded).name}${u.upgraded ? ' ★' : ''} (${u.count})${u.waitedThisRound ? ' — Esperou' : ''}`}
               >
                 <CreatureArt creatureId={u.creatureId} size={22} />
                 <div className="flex flex-col leading-none">

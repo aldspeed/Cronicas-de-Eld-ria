@@ -11,7 +11,7 @@ import {
   Backpack,
   Star,
 } from 'lucide-react';
-import { CREATURES, getSpellEffectInfo, SECONDARY_SKILLS, SPELLS, WAR_MACHINES } from '../shared/gameData.ts';
+import { getCreatureEffectiveDef, getSpellEffectInfo, SECONDARY_SKILLS, SPELLS, WAR_MACHINES } from '../shared/gameData.ts';
 import type { ArtifactSlot, Hero, WarMachineId } from '../shared/gameTypes.ts';
 import { CreatureArt, HeroPortrait, SpellIcon } from './CreatureArt.tsx';
 
@@ -351,31 +351,45 @@ export const HeroScreen: React.FC<HeroScreenProps> = ({
             )}
           </div>
           <div className="grid grid-cols-7 gap-2">
-            {hero.army.map((stack, idx) => (
-              <button
-                key={idx}
-                type="button"
-                onClick={() => handleSlotClick(idx)}
-                className={`homm-slot h-20 flex flex-col items-center justify-center p-1 cursor-pointer ${
-                  selectedSlot === idx ? 'homm-slot-selected' : ''
-                }`}
-                title={stack ? `${CREATURES[stack.creatureId].name} (${stack.count})` : 'Espaço vazio'}
-              >
-                {stack ? (
-                  <>
-                    <CreatureArt creatureId={stack.creatureId} size={42} />
-                    <span className="text-[11px] font-mono-nums font-bold text-[#F8E7BD] leading-none mt-0.5">
-                      {stack.count}
-                    </span>
-                    <span className="text-[9px] text-[#BBA57E] truncate max-w-full">
-                      {CREATURES[stack.creatureId].name}
-                    </span>
-                  </>
-                ) : (
-                  <span className="text-[10px] text-[#5C4B32]">Vazio</span>
-                )}
-              </button>
-            ))}
+            {hero.army.map((stack, idx) => {
+              const eff = stack ? getCreatureEffectiveDef(stack.creatureId, stack.upgraded) : null;
+              return (
+                <button
+                  key={idx}
+                  type="button"
+                  onClick={() => handleSlotClick(idx)}
+                  className={`relative homm-slot h-20 flex flex-col items-center justify-center p-1 cursor-pointer ${
+                    selectedSlot === idx
+                      ? 'homm-slot-selected'
+                      : stack?.upgraded
+                      ? 'border-[#F5D677] shadow-[0_0_8px_rgba(245,214,119,0.4)]'
+                      : ''
+                  }`}
+                  title={stack && eff ? `${eff.name}${stack.upgraded ? ' ★' : ''} (${stack.count})` : 'Espaço vazio'}
+                >
+                  {stack && eff ? (
+                    <>
+                      {stack.upgraded && (
+                        <Star className="w-3 h-3 text-[#F5D677] fill-[#F5D677] absolute top-1 right-1 drop-shadow" />
+                      )}
+                      <CreatureArt creatureId={stack.creatureId} size={42} />
+                      <span className="text-[11px] font-mono-nums font-bold text-[#F8E7BD] leading-none mt-0.5">
+                        {stack.count}
+                      </span>
+                      <span
+                        className={`text-[9px] truncate max-w-full ${
+                          stack.upgraded ? 'text-[#FFE28A]' : 'text-[#BBA57E]'
+                        }`}
+                      >
+                        {eff.name}
+                      </span>
+                    </>
+                  ) : (
+                    <span className="text-[10px] text-[#5C4B32]">Vazio</span>
+                  )}
+                </button>
+              );
+            })}
           </div>
         </div>
       </div>

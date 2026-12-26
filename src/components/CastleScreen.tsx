@@ -18,13 +18,19 @@ import {
   Lock,
   ChevronDown,
   ChevronUp,
+  ArrowUpCircle,
+  Star,
 } from 'lucide-react';
 import {
   CREATURES,
   FACTION_CREATURES,
   FACTIONS,
+  getCreatureEffectiveDef,
+  getCreatureUpgradeCost,
+  getDwellingUpgradeCost,
   getFactionBuildings,
   getSpellEffectInfo,
+  isDwellingTierUpgraded,
   RESOURCE_META,
   SECONDARY_SKILLS,
   SPELLS,
@@ -55,6 +61,9 @@ interface CastleScreenProps {
   canControl: boolean;
   onBuild: (castleId: string, buildingId: BuildingId) => void;
   onRecruit: (castleId: string, creatureId: string, amount: number) => void;
+  onUpgradeDwelling: (castleId: string, tier: number) => void;
+  onUpgradeStack: (castleId: string, zone: 'hero' | 'garrison', slotIndex: number) => void;
+  onUpgradeAllStacks: (castleId: string) => void;
   onRecruitHero: (castleId: string, poolIndex: number) => void;
   onBuyWarMachine: (castleId: string, machineId: WarMachineId) => void;
   onTradeMarket: (
@@ -145,6 +154,9 @@ export const CastleScreen: React.FC<CastleScreenProps> = ({
   canControl,
   onBuild,
   onRecruit,
+  onUpgradeDwelling,
+  onUpgradeStack,
+  onUpgradeAllStacks,
   onRecruitHero,
   onBuyWarMachine,
   onTradeMarket,
@@ -198,8 +210,18 @@ export const CastleScreen: React.FC<CastleScreenProps> = ({
     ? 'Prefeitura'
     : 'Salão da Vila';
 
+  const isCreatureUpgraded = (cId: string) => {
+    const base = CREATURES[cId];
+    return Boolean(base && base.faction === castle.faction && isDwellingTierUpgraded(castle, base.tier));
+  };
+
+  const canStackUpgrade = (stack: { creatureId: string; count: number; upgraded?: boolean } | null) => {
+    if (!stack || stack.count <= 0 || stack.upgraded) return false;
+    return isCreatureUpgraded(stack.creatureId);
+  };
+
   const getMaxRecruitable = (cId: string) => {
-    const def = CREATURES[cId];
+    const def = getCreatureEffectiveDef(cId, isCreatureUpgraded(cId));
     const avail = castle.availableRecruits[cId] || 0;
     const maxByGold = Math.floor(resources.gold / def.cost.gold);
     const maxByAll = RESOURCE_META.reduce((min, r) => {
@@ -209,6 +231,23 @@ export const CastleScreen: React.FC<CastleScreenProps> = ({
     }, maxByGold);
     return Math.min(avail, maxByAll);
   };
+
+  const upgradableTotal = useMemo(() => {
+    let count = 0;
+    let gold = 0;
+    const lists = visitingHero ? [visitingHero.army, castle.garrison] : [castle.garrison];
+    for (const arr of lists) {
+      for (const s of arr) {
+        if (!s || s.count <= 0 || s.upgraded) continue;
+        const base = CREATURES[s.creatureId];
+        if (!base || base.faction !== castle.faction) continue;
+        if (!isDwellingTierUpgraded(castle, base.tier)) continue;
+        count += 1;
+        gold += getCreatureUpgradeCost(s.creatureId, s.count);
+      }
+    }
+    return { count, gold };
+  }, [castle, visitingHero]);
 
   const openRecruitModal = (cId: string) => {
     const max = getMaxRecruitable(cId);
@@ -346,7 +385,10 @@ export const CastleScreen: React.FC<CastleScreenProps> = ({
     },
   ];
 
-  const modalCreature = recruitModalCreatureId ? CREATURES[recruitModalCreatureId] : null;
+  const modalUpgraded = recruitModalCreatureId ? isCreatureUpgraded(recruitModalCreatureId) : false;
+  const modalCreature = recruitModalCreatureId
+    ? getCreatureEffectiveDef(recruitModalCreatureId, modalUpgraded)
+    : null;
   const modalMax = recruitModalCreatureId ? getMaxRecruitable(recruitModalCreatureId) : 0;
   const modalAvail = recruitModalCreatureId
     ? castle.availableRecruits[recruitModalCreatureId] || 0
@@ -437,6 +479,8 @@ export const CastleScreen: React.FC<CastleScreenProps> = ({
             {factionCreatures.map((cId, idx) => {
               const dwellingId = `dwelling_${idx + 1}` as BuildingId;
               const isBuilt = castle.buildings.includes(dwellingId);
+              const isUpgraded = isDwellingTierUpgraded(castle, idx + 1);
+              const effDef = getCreatureEffectiveDef(cId, isUpgraded);
               const avail = castle.availableRecruits[cId] || 0;
               return (
                 <button
@@ -445,11 +489,13 @@ export const CastleScreen: React.FC<CastleScreenProps> = ({
                   onClick={() => (isBuilt ? openRecruitModal(cId) : setTab('build'))}
                   title={
                     isBuilt
-                      ? `${CREATURES[cId].name} — ${avail} disponíveis (clique para recrutar)`
+                      ? `${effDef.name}${isUpgraded ? ' ★' : ''} — ${avail} disponíveis (clique para recrutar)`
                       : `Construa o covil de ${CREATURES[cId].name}`
                   }
-                  className={`flex items-center gap-1 px-1.5 py-0.5 border text-[10px] cursor-pointer transition-colors ${
-                    isBuilt
+                  className={`relative flex items-center gap-1 px-1.5 py-0.5 border text-[10px] cursor-pointer transition-colors ${
+                    isUpgraded
+                      ? 'bg-[#2B1F09]/95 border-[#F5D677] shadow-[0_0_8px_rgba(245,214,119,0.4)] hover:bg-[#3D2C0F] text-[#FFF3C4]'
+                      : isBuilt
                       ? 'bg-[#1D130B]/90 border-[#D4AF37] hover:bg-[#352414] text-[#FFF2CE]'
                       : 'bg-[#0F0A06]/75 border-[#5A462A] opacity-60 hover:opacity-100 text-[#B8A17A]'
                   }`}
@@ -458,6 +504,9 @@ export const CastleScreen: React.FC<CastleScreenProps> = ({
                   <span className="font-mono-nums font-bold">
                     {isBuilt ? avail : `T${idx + 1}`}
                   </span>
+                  {isUpgraded && (
+                    <Star className="w-2.5 h-2.5 text-[#F5D677] fill-[#F5D677]" />
+                  )}
                 </button>
               );
             })}
@@ -509,17 +558,26 @@ export const CastleScreen: React.FC<CastleScreenProps> = ({
           {tab === 'recruit' && (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
               {factionCreatures.map((cId, idx) => {
-                const def = CREATURES[cId];
-                const dwellingId = `dwelling_${idx + 1}` as BuildingId;
+                const tier = idx + 1;
+                const dwellingId = `dwelling_${tier}` as BuildingId;
                 const isBuilt = castle.buildings.includes(dwellingId);
+                const isUpgraded = isBuilt && isDwellingTierUpgraded(castle, tier);
+                const def = getCreatureEffectiveDef(cId, isUpgraded);
                 const avail = castle.availableRecruits[cId] || 0;
                 const maxRecruitable = getMaxRecruitable(cId);
+                const upgradeCost = getDwellingUpgradeCost(castle.faction, tier);
+                const canUpgradeDwelling =
+                  canControl && isBuilt && !isUpgraded && canAfford(resources, upgradeCost);
 
                 return (
                   <div
                     key={cId}
                     className={`homm-inset p-3 flex flex-col justify-between gap-2.5 ${
-                      isBuilt ? 'hover:border-[#D4AF37]' : 'opacity-60'
+                      isUpgraded
+                        ? 'border-[#F5D677] bg-[#241B0D] shadow-[inset_0_0_16px_rgba(245,214,119,0.12)]'
+                        : isBuilt
+                        ? 'hover:border-[#D4AF37]'
+                        : 'opacity-60'
                     }`}
                   >
                     <button
@@ -527,12 +585,23 @@ export const CastleScreen: React.FC<CastleScreenProps> = ({
                       onClick={() => (isBuilt ? openRecruitModal(cId) : setTab('build'))}
                       className="flex items-start gap-2.5 text-left w-full cursor-pointer"
                     >
-                      <div className="homm-slot w-14 h-14 flex items-center justify-center shrink-0">
+                      <div
+                        className={`homm-slot w-14 h-14 flex items-center justify-center shrink-0 relative ${
+                          isUpgraded ? 'border-[#F5D677] shadow-[0_0_10px_rgba(245,214,119,0.35)]' : ''
+                        }`}
+                      >
                         <CreatureArt creatureId={cId} size={46} />
+                        {isUpgraded && (
+                          <Star className="w-3.5 h-3.5 text-[#F5D677] fill-[#F5D677] absolute top-0.5 right-0.5 drop-shadow" />
+                        )}
                       </div>
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center justify-between gap-1">
-                          <h4 className="font-display font-bold text-xs text-[#F8E7BD] truncate">
+                          <h4
+                            className={`font-display font-bold text-xs truncate ${
+                              isUpgraded ? 'text-[#FFE28A]' : 'text-[#F8E7BD]'
+                            }`}
+                          >
                             {def.name}
                           </h4>
                           <span className="text-[11px] font-mono-nums text-[#E5C25C] shrink-0">
@@ -540,34 +609,60 @@ export const CastleScreen: React.FC<CastleScreenProps> = ({
                           </span>
                         </div>
                         <p className="text-[10px] font-mono-nums text-[#C9B38A] mt-0.5">
-                          ATQ {def.attack} · DEF {def.defense} · {def.minDamage}-{def.maxDamage} · PV {def.hp}
+                          ATQ {def.attack} · DEF {def.defense} · {def.minDamage}-{def.maxDamage} · PV {def.hp} · VEL {def.speed}
                         </p>
                         <div className="mt-1.5">{renderCostSummary(def.cost)}</div>
                       </div>
                     </button>
 
-                    <div className="flex items-center justify-between pt-2 border-t border-[#4B391C]">
-                      <span className="text-[11px] font-mono-nums text-[#E2CE9F]">
-                        {isBuilt ? `Disp: ${avail}` : 'Construa o covil'}
-                      </span>
-                      {isBuilt && (
-                        <div className="flex items-center gap-1">
-                          <button
-                            type="button"
-                            disabled={!canControl || avail < 1}
-                            onClick={() => openRecruitModal(cId)}
-                            className="homm-btn px-2 py-1 text-[11px] whitespace-nowrap cursor-pointer"
-                          >
-                            Escolher
-                          </button>
-                          <button
-                            type="button"
-                            disabled={!canControl || maxRecruitable < 1}
-                            onClick={() => onRecruit(castle.id, cId, maxRecruitable)}
-                            className="homm-btn-gold px-2 py-1 text-[11px] whitespace-nowrap cursor-pointer"
-                          >
-                            Máx ({maxRecruitable})
-                          </button>
+                    <div className="space-y-1.5 pt-2 border-t border-[#4B391C]">
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="text-[11px] font-mono-nums text-[#E2CE9F]">
+                          {isBuilt ? `Disp: ${avail}` : 'Construa o covil'}
+                        </span>
+                        {isBuilt && (
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              disabled={!canControl || avail < 1}
+                              onClick={() => openRecruitModal(cId)}
+                              className="homm-btn px-2 py-1 text-[11px] whitespace-nowrap cursor-pointer"
+                            >
+                              Escolher
+                            </button>
+                            <button
+                              type="button"
+                              disabled={!canControl || maxRecruitable < 1}
+                              onClick={() => onRecruit(castle.id, cId, maxRecruitable)}
+                              className="homm-btn-gold px-2 py-1 text-[11px] whitespace-nowrap cursor-pointer"
+                            >
+                              Máx ({maxRecruitable})
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                      {isBuilt && !isUpgraded && (
+                        <button
+                          type="button"
+                          disabled={!canUpgradeDwelling}
+                          onClick={() => onUpgradeDwelling(castle.id, tier)}
+                          className="homm-btn w-full py-1 px-2 text-[10.5px] flex items-center justify-between gap-1.5 cursor-pointer border-[#C9A238]/70 text-[#FFE28A]"
+                          title="Evolui esta casinha para recrutar a versão aprimorada (+ATQ, +DEF, +Dano, +PV, +VEL e +1 tropa grátis)"
+                        >
+                          <span className="inline-flex items-center gap-1 font-display font-semibold">
+                            <ArrowUpCircle className="w-3 h-3" />
+                            Evoluir Casinha
+                          </span>
+                          <span className="inline-flex items-center gap-0.5 font-mono-nums text-[#F5D677]">
+                            <ResourceIcon type="gold" size={11} />
+                            {upgradeCost.gold.toLocaleString('pt-BR')}
+                          </span>
+                        </button>
+                      )}
+                      {isUpgraded && (
+                        <div className="text-[10px] font-display font-semibold text-[#F5D677] flex items-center gap-1">
+                          <Star className="w-3 h-3 fill-[#F5D677]" />
+                          Casinha Evoluída
                         </div>
                       )}
                     </div>
@@ -582,7 +677,7 @@ export const CastleScreen: React.FC<CastleScreenProps> = ({
             <div className="space-y-5">
               {castle.builtToday && (
                 <div className="homm-inset px-4 py-2 text-xs text-amber-200 border-amber-700/60 bg-[#2B1D0E]">
-                  Uma estrutura já foi erguida hoje em {castle.name}. Aguarde o próximo dia para construir novamente.
+                  Uma nova estrutura já foi erguida hoje em {castle.name}. Você ainda pode <strong>evoluir casinhas</strong> já construídas.
                 </div>
               )}
               {groupedBuildings.map((group) => (
@@ -594,6 +689,24 @@ export const CastleScreen: React.FC<CastleScreenProps> = ({
                     {group.ids.map((bId) => {
                       const def = buildingsDef[bId];
                       const built = castle.buildings.includes(bId);
+                      const isDwelling = def.category === 'dwelling' && Boolean(def.creatureId);
+                      const dwellingTier = isDwelling ? Number(bId.split('_')[1]) : 0;
+                      const dwellingUpgraded = isDwelling && isDwellingTierUpgraded(castle, dwellingTier);
+                      const baseCreature = def.creatureId ? CREATURES[def.creatureId] : null;
+                      const evolvedCreature = def.creatureId
+                        ? getCreatureEffectiveDef(def.creatureId, true)
+                        : null;
+                      const upgCost = isDwelling
+                        ? getDwellingUpgradeCost(castle.faction, dwellingTier)
+                        : null;
+                      const canUpgradeNow =
+                        canControl &&
+                        built &&
+                        isDwelling &&
+                        !dwellingUpgraded &&
+                        Boolean(upgCost) &&
+                        canAfford(resources, upgCost!);
+
                       const reqsMet =
                         !def.requires || def.requires.every((r) => castle.buildings.includes(r));
                       const affordable = canAfford(resources, def.cost);
@@ -604,7 +717,11 @@ export const CastleScreen: React.FC<CastleScreenProps> = ({
                         <div
                           key={bId}
                           className={`homm-inset p-3.5 flex flex-col justify-between gap-2.5 ${
-                            built ? 'border-emerald-700/70 bg-[#142316]' : ''
+                            dwellingUpgraded
+                              ? 'border-[#F5D677] bg-[#211A0E]'
+                              : built
+                              ? 'border-emerald-700/70 bg-[#142316]'
+                              : ''
                           }`}
                         >
                           <div>
@@ -613,11 +730,20 @@ export const CastleScreen: React.FC<CastleScreenProps> = ({
                                 {def.name}
                               </h4>
                               <span
-                                className={`text-[11px] font-medium flex items-center gap-1 ${
-                                  built ? 'text-emerald-400' : 'text-[#BBA57E]'
+                                className={`text-[11px] font-medium flex items-center gap-1 shrink-0 ${
+                                  dwellingUpgraded
+                                    ? 'text-[#F5D677]'
+                                    : built
+                                    ? 'text-emerald-400'
+                                    : 'text-[#BBA57E]'
                                 }`}
                               >
-                                {built ? (
+                                {dwellingUpgraded ? (
+                                  <>
+                                    <Star className="w-3 h-3 fill-[#F5D677]" />
+                                    Evoluída
+                                  </>
+                                ) : built ? (
                                   <>
                                     <Check className="w-3 h-3" />
                                     Construído
@@ -628,6 +754,23 @@ export const CastleScreen: React.FC<CastleScreenProps> = ({
                               </span>
                             </div>
                             <p className="text-[11px] text-[#C8B288] mt-1">{def.description}</p>
+                            {isDwelling && baseCreature && evolvedCreature && built && (
+                              <div className="mt-2 p-2 bg-[#120C07]/75 border border-[#5E4722] flex items-center gap-2">
+                                <CreatureArt creatureId={baseCreature.id} size={28} />
+                                <div className="min-w-0 flex-1 text-[10px] leading-snug">
+                                  <div className="font-display font-bold text-[#FFE28A] truncate">
+                                    {dwellingUpgraded ? 'Ativa: ' : 'Evolui para: '}
+                                    {evolvedCreature.name} ★
+                                  </div>
+                                  <div className="font-mono-nums text-[#C9B38A]">
+                                    ATQ +{evolvedCreature.attack - baseCreature.attack} · DEF +
+                                    {evolvedCreature.defense - baseCreature.defense} · PV +
+                                    {evolvedCreature.hp - baseCreature.hp} · VEL +
+                                    {evolvedCreature.speed - baseCreature.speed}
+                                  </div>
+                                </div>
+                              </div>
+                            )}
                             {!reqsMet && def.requires && (
                               <p className="text-[10px] text-amber-300 mt-1.5 flex items-center gap-1">
                                 <Lock className="w-3 h-3 shrink-0" />
@@ -647,6 +790,23 @@ export const CastleScreen: React.FC<CastleScreenProps> = ({
                               >
                                 Construir
                               </button>
+                            </div>
+                          )}
+
+                          {built && isDwelling && !dwellingUpgraded && upgCost && (
+                            <div className="space-y-2 pt-2 border-t border-[#4B391C]">
+                              <div className="flex items-center justify-between gap-2">
+                                {renderCostSummary(upgCost)}
+                                <button
+                                  type="button"
+                                  disabled={!canUpgradeNow}
+                                  onClick={() => onUpgradeDwelling(castle.id, dwellingTier)}
+                                  className="homm-btn-gold px-3 py-1 text-[11px] whitespace-nowrap cursor-pointer shrink-0 flex items-center gap-1"
+                                >
+                                  <ArrowUpCircle className="w-3.5 h-3.5" />
+                                  Evoluir
+                                </button>
+                              </div>
                             </div>
                           )}
                         </div>
@@ -1058,6 +1218,18 @@ export const CastleScreen: React.FC<CastleScreenProps> = ({
             </button>
 
             <div className="flex items-center gap-2 shrink-0">
+              {upgradableTotal.count > 0 && (
+                <button
+                  type="button"
+                  disabled={!canControl || resources.gold < upgradableTotal.gold}
+                  onClick={() => onUpgradeAllStacks(castle.id)}
+                  className="homm-btn-gold px-2 py-0.5 text-[10.5px] flex items-center gap-1 whitespace-nowrap cursor-pointer"
+                  title="Evolui todas as tropas elegíveis da guarnição e do herói visitante"
+                >
+                  <ArrowUpCircle className="w-3.5 h-3.5" />
+                  Evoluir Tudo ({upgradableTotal.gold.toLocaleString('pt-BR')})
+                </button>
+              )}
               {garrisonOpen && visitingHero && (
                 <span className="hidden md:flex items-center gap-1 text-[10px] text-[#BDA880]">
                   <ArrowLeftRight className="w-3 h-3" />
@@ -1085,73 +1257,63 @@ export const CastleScreen: React.FC<CastleScreenProps> = ({
           </div>
 
           {garrisonOpen && (
-            <div
-              className={`px-3 pb-2 pt-0.5 grid gap-2 ${
-                visitingHero ? 'grid-cols-1 lg:grid-cols-2' : 'grid-cols-1'
-              }`}
-            >
-              {/* Garrison Row (Compact) */}
-              <div className="grid grid-cols-[36px_1fr] gap-1.5 items-center">
-                <div
-                  className="homm-slot h-11 flex items-center justify-center"
-                  title="Guarnição do Castelo"
-                >
-                  <CastleIcon className="w-4 h-4 text-[#D4AF37]" />
-                </div>
-                <div className="grid grid-cols-7 gap-1">
-                  {castle.garrison.map((stack, i) => {
-                    const sel = selectedTransfer?.zone === 'garrison' && selectedTransfer.slot === i;
-                    return (
-                      <button
-                        key={`g_${i}`}
-                        type="button"
-                        onClick={() => handleSlotClick('garrison', i)}
-                        className={`homm-slot h-11 flex flex-col items-center justify-center p-0.5 cursor-pointer ${
-                          sel ? 'homm-slot-selected' : ''
-                        }`}
-                      >
-                        {stack ? (
-                          <>
-                            <CreatureArt creatureId={stack.creatureId} size={24} />
-                            <span className="text-[9.5px] font-mono-nums font-bold text-[#F6E6BE] leading-none">
-                              {stack.count}
-                            </span>
-                          </>
-                        ) : (
-                          <span className="text-[9px] text-[#5C4B32]">—</span>
-                        )}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* Visiting Hero Row (Compact, side-by-side on desktop) */}
-              {visitingHero && (
+            <div className="px-3 pb-2 pt-0.5 space-y-2">
+              <div
+                className={`grid gap-2 ${
+                  visitingHero ? 'grid-cols-1 lg:grid-cols-2' : 'grid-cols-1'
+                }`}
+              >
+                {/* Garrison Row (Compact) */}
                 <div className="grid grid-cols-[36px_1fr] gap-1.5 items-center">
-                  <div title={visitingHero.name} className="flex items-center justify-center">
-                    <HeroPortrait
-                      portrait={visitingHero.portrait}
-                      name={visitingHero.name}
-                      sizeClass="w-9 h-11"
-                    />
+                  <div
+                    className="homm-slot h-11 flex items-center justify-center"
+                    title="Guarnição do Castelo"
+                  >
+                    <CastleIcon className="w-4 h-4 text-[#D4AF37]" />
                   </div>
                   <div className="grid grid-cols-7 gap-1">
-                    {visitingHero.army.map((stack, i) => {
-                      const sel = selectedTransfer?.zone === 'hero' && selectedTransfer.slot === i;
+                    {castle.garrison.map((stack, i) => {
+                      const sel = selectedTransfer?.zone === 'garrison' && selectedTransfer.slot === i;
+                      const eligible = canStackUpgrade(stack);
+                      const effDef = stack ? getCreatureEffectiveDef(stack.creatureId, stack.upgraded) : null;
                       return (
                         <button
-                          key={`h_${i}`}
+                          key={`g_${i}`}
                           type="button"
-                          onClick={() => handleSlotClick('hero', i)}
-                          className={`homm-slot h-11 flex flex-col items-center justify-center p-0.5 cursor-pointer ${
-                            sel ? 'homm-slot-selected' : ''
+                          onClick={() => {
+                            if (visitingHero) {
+                              handleSlotClick('garrison', i);
+                            } else if (stack) {
+                              setSelectedTransfer((cur) =>
+                                cur?.zone === 'garrison' && cur.slot === i
+                                  ? null
+                                  : { zone: 'garrison', slot: i }
+                              );
+                            }
+                          }}
+                          title={
+                            stack && effDef
+                              ? `${effDef.name}${stack.upgraded ? ' ★' : ''} (${stack.count})${eligible ? ' — Pode evoluir!' : ''}`
+                              : 'Vazio'
+                          }
+                          className={`relative homm-slot h-11 flex flex-col items-center justify-center p-0.5 cursor-pointer ${
+                            sel
+                              ? 'homm-slot-selected'
+                              : stack?.upgraded
+                              ? 'border-[#F5D677] shadow-[0_0_6px_rgba(245,214,119,0.4)]'
+                              : ''
                           }`}
                         >
                           {stack ? (
                             <>
+                              {stack.upgraded && (
+                                <Star className="w-2.5 h-2.5 text-[#F5D677] fill-[#F5D677] absolute top-0.5 right-0.5" />
+                              )}
+                              {eligible && (
+                                <ArrowUpCircle className="w-2.5 h-2.5 text-amber-300 absolute top-0.5 right-0.5" />
+                              )}
                               <CreatureArt creatureId={stack.creatureId} size={24} />
-                              <span className="text-[9.5px] font-mono-nums font-bold text-[#F5D677] leading-none">
+                              <span className="text-[9.5px] font-mono-nums font-bold text-[#F6E6BE] leading-none">
                                 {stack.count}
                               </span>
                             </>
@@ -1163,7 +1325,104 @@ export const CastleScreen: React.FC<CastleScreenProps> = ({
                     })}
                   </div>
                 </div>
-              )}
+
+                {/* Visiting Hero Row (Compact, side-by-side on desktop) */}
+                {visitingHero && (
+                  <div className="grid grid-cols-[36px_1fr] gap-1.5 items-center">
+                    <div title={visitingHero.name} className="flex items-center justify-center">
+                      <HeroPortrait
+                        portrait={visitingHero.portrait}
+                        name={visitingHero.name}
+                        sizeClass="w-9 h-11"
+                      />
+                    </div>
+                    <div className="grid grid-cols-7 gap-1">
+                      {visitingHero.army.map((stack, i) => {
+                        const sel = selectedTransfer?.zone === 'hero' && selectedTransfer.slot === i;
+                        const eligible = canStackUpgrade(stack);
+                        const effDef = stack ? getCreatureEffectiveDef(stack.creatureId, stack.upgraded) : null;
+                        return (
+                          <button
+                            key={`h_${i}`}
+                            type="button"
+                            onClick={() => handleSlotClick('hero', i)}
+                            title={
+                              stack && effDef
+                                ? `${effDef.name}${stack.upgraded ? ' ★' : ''} (${stack.count})${eligible ? ' — Pode evoluir!' : ''}`
+                                : 'Vazio'
+                            }
+                            className={`relative homm-slot h-11 flex flex-col items-center justify-center p-0.5 cursor-pointer ${
+                              sel
+                                ? 'homm-slot-selected'
+                                : stack?.upgraded
+                                ? 'border-[#F5D677] shadow-[0_0_6px_rgba(245,214,119,0.4)]'
+                                : ''
+                            }`}
+                          >
+                            {stack ? (
+                              <>
+                                {stack.upgraded && (
+                                  <Star className="w-2.5 h-2.5 text-[#F5D677] fill-[#F5D677] absolute top-0.5 right-0.5" />
+                                )}
+                                {eligible && (
+                                  <ArrowUpCircle className="w-2.5 h-2.5 text-amber-300 absolute top-0.5 right-0.5" />
+                                )}
+                                <CreatureArt creatureId={stack.creatureId} size={24} />
+                                <span className="text-[9.5px] font-mono-nums font-bold text-[#F5D677] leading-none">
+                                  {stack.count}
+                                </span>
+                              </>
+                            ) : (
+                              <span className="text-[9px] text-[#5C4B32]">—</span>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Quick single-stack upgrade bar when a selected stack qualifies */}
+              {selectedTransfer && (() => {
+                const arr = selectedTransfer.zone === 'hero' ? visitingHero?.army : castle.garrison;
+                const s = arr?.[selectedTransfer.slot] || null;
+                if (!s) return null;
+                const base = CREATURES[s.creatureId];
+                const eff = getCreatureEffectiveDef(s.creatureId, s.upgraded);
+                const eligible = canStackUpgrade(s);
+                const evolved = getCreatureEffectiveDef(s.creatureId, true);
+                const goldCost = getCreatureUpgradeCost(s.creatureId, s.count);
+                return (
+                  <div className="homm-inset px-2.5 py-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                    <div className="flex items-center gap-2">
+                      <CreatureArt creatureId={s.creatureId} size={24} />
+                      <span className={`font-display font-bold ${s.upgraded ? 'text-[#FFE28A]' : 'text-[#F6E6BE]'}`}>
+                        {s.count}x {eff.name} {s.upgraded ? '★' : ''}
+                      </span>
+                      {eligible && (
+                        <span className="text-[#C9B38A] hidden sm:inline">
+                          → <strong className="text-[#FFE28A]">{evolved.name}</strong> (ATQ +{evolved.attack - base.attack}, DEF +{evolved.defense - base.defense}, PV +{evolved.hp - base.hp})
+                        </span>
+                      )}
+                    </div>
+                    {eligible && (
+                      <button
+                        type="button"
+                        disabled={!canControl || resources.gold < goldCost}
+                        onClick={() => {
+                          onUpgradeStack(castle.id, selectedTransfer.zone, selectedTransfer.slot);
+                          setSelectedTransfer(null);
+                        }}
+                        className="homm-btn-gold px-2.5 py-1 text-[11px] flex items-center gap-1 whitespace-nowrap cursor-pointer"
+                      >
+                        <ArrowUpCircle className="w-3.5 h-3.5" />
+                        Evoluir ({goldCost.toLocaleString('pt-BR')} Ouro)
+                      </button>
+                    )}
+                  </div>
+                );
+              })()}
             </div>
           )}
         </div>
@@ -1178,15 +1437,23 @@ export const CastleScreen: React.FC<CastleScreenProps> = ({
           <div className="max-w-lg w-full homm-frame-border homm-panel p-5 space-y-4">
             <div className="flex items-start justify-between gap-3 border-b border-[#6E5225] pb-3">
               <div className="flex items-center gap-3">
-                <div className="homm-slot w-20 h-20 flex items-center justify-center shrink-0">
+                <div
+                  className={`homm-slot w-20 h-20 flex items-center justify-center shrink-0 relative ${
+                    modalUpgraded ? 'border-[#F5D677] shadow-[0_0_12px_rgba(245,214,119,0.45)]' : ''
+                  }`}
+                >
                   <CreatureArt creatureId={recruitModalCreatureId} size={66} />
+                  {modalUpgraded && (
+                    <Star className="w-4 h-4 text-[#F5D677] fill-[#F5D677] absolute top-1 right-1 drop-shadow" />
+                  )}
                 </div>
                 <div>
                   <div className="text-[11px] text-[#E5C25C] font-mono-nums">
                     Tier {modalCreature.tier} · {factionMeta.name}
+                    {modalUpgraded ? ' · Evoluída ★' : ''}
                     {modalCreature.isLegendary ? ' · Campeão' : ''}
                   </div>
-                  <h3 className="text-xl font-display font-bold text-[#FFF2CE]">
+                  <h3 className={`text-xl font-display font-bold ${modalUpgraded ? 'text-[#FFE28A]' : 'text-[#FFF2CE]'}`}>
                     Recrutar {modalCreature.name}
                   </h3>
                   <p className="text-[11px] text-[#C8B288] mt-0.5 leading-snug">

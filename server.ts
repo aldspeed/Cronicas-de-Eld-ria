@@ -28,6 +28,9 @@ import {
   tradeResourceAtMarket,
   transferArmySlot,
   unequipArtifact,
+  upgradeAllCastleStacks,
+  upgradeArmyStack,
+  upgradeCastleDwelling,
 } from './src/shared/gameEngine.ts';
 import type {
   CustomMapDefinition,
@@ -425,6 +428,23 @@ async function startServer() {
               String(act.creatureId),
               Number(act.amount)
             );
+          } else if (act.kind === 'upgradeDwelling') {
+            next = upgradeCastleDwelling(
+              next,
+              playerId,
+              String(act.castleId),
+              Number(act.tier)
+            );
+          } else if (act.kind === 'upgradeStack') {
+            next = upgradeArmyStack(
+              next,
+              playerId,
+              String(act.castleId),
+              act.zone === 'garrison' ? 'garrison' : 'hero',
+              Number(act.slotIndex)
+            );
+          } else if (act.kind === 'upgradeAllStacks') {
+            next = upgradeAllCastleStacks(next, playerId, String(act.castleId));
           } else if (act.kind === 'transfer') {
             next = transferArmySlot(
               next,
