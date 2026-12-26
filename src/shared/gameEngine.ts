@@ -100,31 +100,11 @@ function buildStarterHero(
   const tierCreatures = FACTION_CREATURES[faction];
   const facMeta = FACTIONS[faction];
 
-  const defaultSkills =
-    faction === 'order'
-      ? [{ id: 'leadership' as const, level: 1 as const }, { id: 'archery' as const, level: 1 as const }]
-      : faction === 'necropolis'
-      ? [{ id: 'necromancy' as const, level: 2 as const }, { id: 'wisdom' as const, level: 1 as const }]
-      : [{ id: 'wisdom' as const, level: 2 as const }, { id: 'mysticism' as const, level: 1 as const }];
-
-  const defaultSpells: SpellId[] =
-    faction === 'order'
-      ? ['magic_arrow', 'bless', 'cure', 'haste']
-      : faction === 'necropolis'
-      ? ['magic_arrow', 'slow', 'lightning']
-      : ['magic_arrow', 'lightning', 'haste', 'shield'];
-
-  const startStats =
-    faction === 'order'
-      ? { atk: 2, def: 2, pow: 1, know: 1 }
-      : faction === 'necropolis'
-      ? { atk: 1, def: 0, pow: 2, know: 2 }
-      : { atk: 1, def: 1, pow: 2, know: 2 };
-
+  const defaultSkills = facMeta.defaultSkills.map((s) => ({ ...s }));
+  const defaultSpells: SpellId[] = [...facMeta.defaultSpells];
+  const startStats = facMeta.startStats;
   const maxMana = Math.max(10, startStats.know * 10);
-
-  const defaultWarMachines: WarMachineId[] =
-    faction === 'order' ? ['ballista'] : faction === 'arcane' ? ['ammo_cart'] : ['first_aid_tent'];
+  const defaultWarMachines: WarMachineId[] = [...facMeta.defaultWarMachines];
 
   return {
     id: `hero_${owner.id}_1`,
@@ -142,8 +122,8 @@ function buildStarterHero(
     defense: startStats.def,
     spellPower: startStats.pow,
     knowledge: startStats.know,
-    morale: faction === 'order' ? 1 : 0,
-    luck: 0,
+    morale: facMeta.startMorale,
+    luck: facMeta.startLuck,
     mana: maxMana,
     maxMana,
     movement: 14,
@@ -369,12 +349,19 @@ function addXpToHero(hero: Hero, xpGain: number, state: GameState) {
   while (hero.xp >= hero.level * 1000) {
     hero.xp -= hero.level * 1000;
     hero.level += 1;
+    const bias = FACTIONS[hero.faction].levelStatBias;
     const statRoll: ('attack' | 'defense' | 'spellPower' | 'knowledge') =
-      hero.faction === 'order'
+      bias === 'might'
         ? hero.level % 2 === 0 ? 'attack' : 'defense'
-        : hero.faction === 'arcane'
+        : bias === 'magic'
         ? hero.level % 2 === 0 ? 'spellPower' : 'knowledge'
-        : hero.level % 3 === 0 ? 'attack' : hero.level % 2 === 0 ? 'spellPower' : 'knowledge';
+        : hero.level % 4 === 0
+        ? 'spellPower'
+        : hero.level % 3 === 0
+        ? 'attack'
+        : hero.level % 2 === 0
+        ? 'defense'
+        : 'knowledge';
     hero[statRoll] += 1;
     if (statRoll === 'knowledge') {
       hero.maxMana += 10;

@@ -13,6 +13,12 @@ const SHEET_MICRO_PROPS = '/src/assets/images/sheet_map_micro_props_179797291100
 const SHEET_SPELLS_A = '/src/assets/images/sheet_spells_a_1798130492046.jpg';
 const SHEET_SPELLS_B = '/src/assets/images/sheet_spells_b_1798130495495.jpg';
 const SHEET_SPELLS_C = '/src/assets/images/sheet_spells_c_1798130492166.jpg';
+const SHEET_CASTLES_EXTRA = '/src/assets/images/sheet_castles_extra_1798292573598.jpg';
+const SHEET_PORTRAITS_EXTRA = '/src/assets/images/sheet_portraits_extra_1798292575342.jpg';
+const SHEET_RAMPART = '/src/assets/images/sheet_rampart_units_1798292576548.jpg';
+const SHEET_INFERNO = '/src/assets/images/sheet_inferno_units_1798292576667.jpg';
+const SHEET_DUNGEON = '/src/assets/images/sheet_dungeon_units_1798292577332.jpg';
+const SHEET_STRONGHOLD = '/src/assets/images/sheet_stronghold_units_1798292577892.jpg';
 
 export type SpriteSpec = {
   sheet: string;
@@ -29,6 +35,10 @@ export type SpriteSpec = {
   darkCrop?: boolean;
   /** Fill edge-to-edge when the icon itself is a full square painting */
   darkBleed?: boolean;
+  /** Crop rectangular portrait cell cleanly inside its dividing lines into a crisp square */
+  portraitCrop?: boolean;
+  /** Optional CSS canvas filter baked into the extracted PNG (for color-shifted faction variants) */
+  filter?: string;
 };
 
 export const SPRITE_REGISTRY: Record<string, SpriteSpec> = {
@@ -117,6 +127,96 @@ export const SPRITE_REGISTRY: Record<string, SpriteSpec> = {
   spell_fireball: { sheet: SHEET_SPELLS_C, cols: 2, rows: 2, col: 1, row: 0, darkCrop: true },
   spell_chain_lightning: { sheet: SHEET_SPELLS_C, cols: 2, rows: 2, col: 0, row: 1, darkCrop: true },
   spell_resurrection: { sheet: SHEET_SPELLS_C, cols: 2, rows: 2, col: 1, row: 1, darkCrop: true },
+
+  // 7 New Map Castles + Neutral Watchtower
+  castle_rampart: { sheet: SHEET_CASTLES_EXTRA, cols: 4, rows: 2, col: 0, row: 0, ground: true },
+  castle_inferno: { sheet: SHEET_CASTLES_EXTRA, cols: 4, rows: 2, col: 1, row: 0, ground: true },
+  castle_dungeon: { sheet: SHEET_CASTLES_EXTRA, cols: 4, rows: 2, col: 2, row: 0, ground: true },
+  castle_stronghold: { sheet: SHEET_CASTLES_EXTRA, cols: 4, rows: 2, col: 3, row: 0, ground: true },
+  castle_fortress: { sheet: SHEET_CASTLES_EXTRA, cols: 4, rows: 2, col: 0, row: 1, ground: true },
+  castle_conflux: { sheet: SHEET_CASTLES_EXTRA, cols: 4, rows: 2, col: 1, row: 1, ground: true },
+  castle_cove: { sheet: SHEET_CASTLES_EXTRA, cols: 4, rows: 2, col: 2, row: 1, ground: true },
+  castle_neutral: { sheet: SHEET_CASTLES_EXTRA, cols: 4, rows: 2, col: 3, row: 1, ground: true },
+
+  // 8 New Hero Portraits (4x2 sheet)
+  portrait_ranger: { sheet: SHEET_PORTRAITS_EXTRA, cols: 4, rows: 2, col: 0, row: 0, portraitCrop: true },
+  portrait_demoniac: { sheet: SHEET_PORTRAITS_EXTRA, cols: 4, rows: 2, col: 1, row: 0, portraitCrop: true },
+  portrait_overlord: { sheet: SHEET_PORTRAITS_EXTRA, cols: 4, rows: 2, col: 2, row: 0, portraitCrop: true },
+  portrait_barbarian: { sheet: SHEET_PORTRAITS_EXTRA, cols: 4, rows: 2, col: 3, row: 0, portraitCrop: true },
+  portrait_witch: { sheet: SHEET_PORTRAITS_EXTRA, cols: 4, rows: 2, col: 0, row: 1, portraitCrop: true },
+  portrait_elementalist: { sheet: SHEET_PORTRAITS_EXTRA, cols: 4, rows: 2, col: 1, row: 1, portraitCrop: true },
+  portrait_captain: { sheet: SHEET_PORTRAITS_EXTRA, cols: 4, rows: 2, col: 2, row: 1, portraitCrop: true },
+  portrait_dragon_knight: { sheet: SHEET_PORTRAITS_EXTRA, cols: 4, rows: 2, col: 3, row: 1, portraitCrop: true },
+
+  // Rampart (Bastião Élfico) — Bespoke Sheet
+  centaur: { sheet: SHEET_RAMPART, cols: 4, rows: 2, col: 0, row: 0, ground: true },
+  dwarf: { sheet: SHEET_RAMPART, cols: 4, rows: 2, col: 1, row: 0, ground: true },
+  wood_elf: { sheet: SHEET_RAMPART, cols: 4, rows: 2, col: 2, row: 0, ground: true },
+  pegasus: { sheet: SHEET_RAMPART, cols: 4, rows: 2, col: 3, row: 0, ground: true },
+  dendroid: { sheet: SHEET_RAMPART, cols: 4, rows: 2, col: 0, row: 1, ground: true },
+  unicorn: { sheet: SHEET_RAMPART, cols: 4, rows: 2, col: 1, row: 1, ground: true },
+  green_dragon: { sheet: SHEET_RAMPART, cols: 4, rows: 2, col: 2, row: 1, ground: true },
+  hero_rampart: { sheet: SHEET_RAMPART, cols: 4, rows: 2, col: 3, row: 1, ground: true },
+
+  // Inferno — Bespoke Sheet
+  imp: { sheet: SHEET_INFERNO, cols: 4, rows: 2, col: 0, row: 0, ground: true },
+  gog: { sheet: SHEET_INFERNO, cols: 4, rows: 2, col: 1, row: 0, ground: true },
+  hell_hound: { sheet: SHEET_INFERNO, cols: 4, rows: 2, col: 2, row: 0, ground: true },
+  demon: { sheet: SHEET_INFERNO, cols: 4, rows: 2, col: 3, row: 0, ground: true },
+  pit_fiend: { sheet: SHEET_INFERNO, cols: 4, rows: 2, col: 0, row: 1, ground: true },
+  efreet: { sheet: SHEET_INFERNO, cols: 4, rows: 2, col: 1, row: 1, ground: true },
+  devil: { sheet: SHEET_INFERNO, cols: 4, rows: 2, col: 2, row: 1, ground: true },
+  hero_inferno: { sheet: SHEET_INFERNO, cols: 4, rows: 2, col: 3, row: 1, ground: true },
+
+  // Dungeon (Masmorra) — Bespoke Sheet
+  troglodyte: { sheet: SHEET_DUNGEON, cols: 4, rows: 2, col: 0, row: 0, ground: true },
+  harpy: { sheet: SHEET_DUNGEON, cols: 4, rows: 2, col: 1, row: 0, ground: true },
+  beholder: { sheet: SHEET_DUNGEON, cols: 4, rows: 2, col: 2, row: 0, ground: true },
+  medusa: { sheet: SHEET_DUNGEON, cols: 4, rows: 2, col: 3, row: 0, ground: true },
+  minotaur: { sheet: SHEET_DUNGEON, cols: 4, rows: 2, col: 0, row: 1, ground: true },
+  manticore: { sheet: SHEET_DUNGEON, cols: 4, rows: 2, col: 1, row: 1, ground: true },
+  black_dragon: { sheet: SHEET_DUNGEON, cols: 4, rows: 2, col: 2, row: 1, ground: true },
+  hero_dungeon: { sheet: SHEET_DUNGEON, cols: 4, rows: 2, col: 3, row: 1, ground: true },
+
+  // Stronghold (Fortaleza Bárbara) — Bespoke Sheet
+  goblin: { sheet: SHEET_STRONGHOLD, cols: 4, rows: 2, col: 0, row: 0, ground: true },
+  wolf_rider: { sheet: SHEET_STRONGHOLD, cols: 4, rows: 2, col: 1, row: 0, ground: true },
+  orc: { sheet: SHEET_STRONGHOLD, cols: 4, rows: 2, col: 2, row: 0, ground: true },
+  ogre: { sheet: SHEET_STRONGHOLD, cols: 4, rows: 2, col: 3, row: 0, ground: true },
+  roc: { sheet: SHEET_STRONGHOLD, cols: 4, rows: 2, col: 0, row: 1, ground: true },
+  cyclops: { sheet: SHEET_STRONGHOLD, cols: 4, rows: 2, col: 1, row: 1, ground: true },
+  behemoth: { sheet: SHEET_STRONGHOLD, cols: 4, rows: 2, col: 2, row: 1, ground: true },
+  hero_stronghold: { sheet: SHEET_STRONGHOLD, cols: 4, rows: 2, col: 3, row: 1, ground: true },
+
+  // Fortress (Pântano Selvagem) — Swamp-tinted painted variants
+  gnoll: { sheet: SHEET_STRONGHOLD, cols: 4, rows: 2, col: 0, row: 0, ground: true, filter: 'hue-rotate(25deg) saturate(0.85) brightness(0.92)' },
+  lizardman: { sheet: SHEET_RAMPART, cols: 4, rows: 2, col: 2, row: 0, ground: true, filter: 'hue-rotate(60deg) saturate(1.15) brightness(0.92)' },
+  serpent_fly: { sheet: SHEET_DUNGEON, cols: 4, rows: 2, col: 1, row: 0, ground: true, filter: 'hue-rotate(-140deg) saturate(1.25) brightness(1.0)' },
+  basilisk: { sheet: SHEET_DUNGEON, cols: 4, rows: 2, col: 1, row: 1, ground: true, filter: 'hue-rotate(90deg) saturate(1.1) brightness(0.85)' },
+  gorgon: { sheet: SHEET_DUNGEON, cols: 4, rows: 2, col: 0, row: 1, ground: true, filter: 'hue-rotate(115deg) saturate(0.95) brightness(0.8) contrast(1.08)' },
+  wyvern: { sheet: SHEET_RAMPART, cols: 4, rows: 2, col: 2, row: 1, ground: true, filter: 'hue-rotate(-18deg) saturate(0.88) brightness(0.84)' },
+  hydra: { sheet: SHEET_DUNGEON, cols: 4, rows: 2, col: 2, row: 1, ground: true, filter: 'hue-rotate(-120deg) saturate(1.35) brightness(1.05)' },
+  hero_fortress: { sheet: SHEET_RAMPART, cols: 4, rows: 2, col: 3, row: 1, ground: true, filter: 'hue-rotate(50deg) saturate(0.85) brightness(0.86)' },
+
+  // Conflux (Confluência) — Planar cyan/solar tinted variants
+  pixie: { sheet: SHEET_INFERNO, cols: 4, rows: 2, col: 0, row: 0, ground: true, filter: 'hue-rotate(180deg) saturate(1.35) brightness(1.22)' },
+  air_elemental: { sheet: SHEET_TOWER, cols: 4, rows: 2, col: 0, row: 1, ground: true, filter: 'hue-rotate(12deg) saturate(1.2) brightness(1.16)' },
+  water_elemental: { sheet: SHEET_TOWER, cols: 4, rows: 2, col: 1, row: 1, ground: true, filter: 'hue-rotate(50deg) saturate(1.25) brightness(1.12)' },
+  fire_elemental: { sheet: SHEET_INFERNO, cols: 4, rows: 2, col: 1, row: 1, ground: true, filter: 'hue-rotate(-6deg) saturate(1.35) brightness(1.08)' },
+  earth_elemental: { sheet: SHEET_TOWER, cols: 4, rows: 2, col: 2, row: 0, ground: true, filter: 'hue-rotate(-28deg) saturate(1.2) brightness(0.88)' },
+  psychic_elemental: { sheet: SHEET_DUNGEON, cols: 4, rows: 2, col: 2, row: 0, ground: true, filter: 'hue-rotate(-68deg) saturate(1.28) brightness(1.14)' },
+  phoenix: { sheet: SHEET_CASTLE, cols: 4, rows: 2, col: 2, row: 1, ground: true, filter: 'hue-rotate(-165deg) saturate(1.65) brightness(1.08)' },
+  hero_conflux: { sheet: SHEET_TOWER, cols: 4, rows: 2, col: 3, row: 1, ground: true, filter: 'hue-rotate(18deg) saturate(1.32) brightness(1.12)' },
+
+  // Cove (Enseada Pirata) — Coastal teal/navy/gold tinted variants
+  nymph: { sheet: SHEET_RAMPART, cols: 4, rows: 2, col: 3, row: 0, ground: true, filter: 'hue-rotate(165deg) saturate(1.28) brightness(0.96)' },
+  crew_mate: { sheet: SHEET_CASTLE, cols: 4, rows: 2, col: 1, row: 0, ground: true, filter: 'hue-rotate(155deg) saturate(1.15) brightness(0.95)' },
+  pirate: { sheet: SHEET_CASTLE, cols: 4, rows: 2, col: 3, row: 0, ground: true, filter: 'hue-rotate(175deg) saturate(1.08) brightness(0.92)' },
+  stormbird: { sheet: SHEET_STRONGHOLD, cols: 4, rows: 2, col: 0, row: 1, ground: true, filter: 'hue-rotate(182deg) saturate(1.22) brightness(0.96)' },
+  sea_witch: { sheet: SHEET_DUNGEON, cols: 4, rows: 2, col: 3, row: 0, ground: true, filter: 'hue-rotate(65deg) saturate(1.15) brightness(0.95)' },
+  nix: { sheet: SHEET_STRONGHOLD, cols: 4, rows: 2, col: 3, row: 0, ground: true, filter: 'hue-rotate(90deg) saturate(1.15) brightness(0.94)' },
+  sea_serpent: { sheet: SHEET_EXTRAS, cols: 2, rows: 2, col: 1, row: 0, ground: true, filter: 'hue-rotate(185deg) saturate(1.35) brightness(0.98)' },
+  hero_cove: { sheet: SHEET_CASTLE, cols: 4, rows: 2, col: 3, row: 1, ground: true, filter: 'hue-rotate(168deg) saturate(1.22) brightness(0.95)' },
 };
 
 const sheetImageCache = new Map<string, Promise<HTMLImageElement>>();
@@ -159,6 +259,27 @@ function extractTransparentSprite(img: HTMLImageElement, spec: SpriteSpec): stri
     const sw = Math.min(img.naturalWidth - sx, Math.floor(cellW - (spec.padX || 0) * cellW * 2));
     const sh = Math.min(img.naturalHeight - sy, Math.floor(cellH - (spec.padY || 0) * cellH * 2));
     if (sw <= 4 || sh <= 4) return null;
+
+    if (spec.portraitCrop) {
+      const insetX = sw * 0.025;
+      const insetY = sh * 0.025;
+      const pw = Math.max(4, sw - insetX * 2);
+      const ph = Math.max(4, sh - insetY * 2);
+      const side = Math.min(pw, ph);
+      const px = sx + insetX + (pw - side) / 2;
+      const py = sy + insetY + (ph - side) * 0.15;
+      const outSize = 256;
+      const out = document.createElement('canvas');
+      out.width = outSize;
+      out.height = outSize;
+      const octx = out.getContext('2d');
+      if (!octx) return null;
+      octx.imageSmoothingEnabled = true;
+      octx.imageSmoothingQuality = 'high';
+      if (spec.filter) octx.filter = spec.filter;
+      octx.drawImage(img, px, py, side, side, 0, 0, outSize, outSize);
+      return out.toDataURL('image/png');
+    }
 
     const work = document.createElement('canvas');
     work.width = sw;
@@ -371,6 +492,7 @@ function extractTransparentSprite(img: HTMLImageElement, spec: SpriteSpec): stri
 
     octx.imageSmoothingEnabled = true;
     octx.imageSmoothingQuality = 'high';
+    if (spec.filter) octx.filter = spec.filter;
     octx.drawImage(work, minX, minY, cropW, cropH, dx, dy, dw, dh);
 
     return out.toDataURL('image/png');

@@ -144,11 +144,55 @@ const MOUNTED_KEYS = new Set([
   'hero_order',
   'hero_necropolis',
   'hero_arcane',
+  'hero_rampart',
+  'hero_inferno',
+  'hero_dungeon',
+  'hero_stronghold',
+  'hero_fortress',
+  'hero_conflux',
+  'hero_cove',
   'cavalier',
   'dread_knight',
+  'centaur',
+  'unicorn',
+  'wolf_rider',
 ]);
-const WINGED_KEYS = new Set(['griffin', 'archangel', 'gargoyle', 'bone_dragon', 'ruby_dragon']);
-const SERPENTINE_KEYS = new Set(['wraith', 'genie', 'naga_queen']);
+const WINGED_KEYS = new Set([
+  'griffin',
+  'archangel',
+  'gargoyle',
+  'bone_dragon',
+  'ruby_dragon',
+  'pegasus',
+  'green_dragon',
+  'imp',
+  'pit_fiend',
+  'harpy',
+  'manticore',
+  'black_dragon',
+  'roc',
+  'serpent_fly',
+  'wyvern',
+  'hydra',
+  'pixie',
+  'phoenix',
+  'nymph',
+  'stormbird',
+  'sea_serpent',
+]);
+const SERPENTINE_KEYS = new Set([
+  'wraith',
+  'genie',
+  'naga_queen',
+  'efreet',
+  'beholder',
+  'medusa',
+  'air_elemental',
+  'water_elemental',
+  'fire_elemental',
+  'psychic_elemental',
+  'sea_witch',
+]);
 
 export function getArticulatedRig(spriteKey: string): ArticulatedRig {
   if (MOUNTED_KEYS.has(spriteKey)) return 'mounted';
@@ -360,17 +404,24 @@ export const HeroPortrait: React.FC<HeroPortraitProps> = ({
   sizeClass = 'w-12 h-12',
 }) => {
   const [imgError, setImgError] = useState(false);
+  const spriteKey = `portrait_${portrait}`;
+  const hasSprite = Boolean(SPRITE_REGISTRY[spriteKey]);
+  const spriteUrl = useSpriteUrl(hasSprite ? spriteKey : '');
 
-  const src =
+  const staticSrc =
     portrait === 'necromancer'
       ? '/src/assets/images/portrait_necromancer_hero_1797627976487.jpg'
       : portrait === 'warlock'
       ? '/src/assets/images/portrait_warlock_hero_1797622187321.jpg'
       : portrait === 'warden'
       ? '/src/assets/images/portrait_cleric_hero_1797628615962.jpg'
-      : '/src/assets/images/portrait_paladin_hero_1797622187789.jpg';
+      : portrait === 'paladin'
+      ? '/src/assets/images/portrait_paladin_hero_1797622187789.jpg'
+      : null;
 
-  if (imgError) {
+  const src = hasSprite ? spriteUrl : staticSrc;
+
+  if (imgError || !src) {
     return (
       <div
         className={`${sizeClass} rounded-sm bg-gradient-to-br from-[#3A2818] to-[#1A120B] border-2 border-[#A8843B] flex items-center justify-center text-sm font-display font-bold text-[#F0CE68] shrink-0`}

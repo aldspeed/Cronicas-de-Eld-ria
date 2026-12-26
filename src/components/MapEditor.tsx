@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { Save, Play, Download, Upload, ArrowLeft, Trash2 } from 'lucide-react';
-import { CREATURES, MAP_SIZE_PRESETS, createBlankCustomMap } from '../shared/gameData.ts';
+import { CREATURES, FACTIONS, MAP_SIZE_PRESETS, createBlankCustomMap } from '../shared/gameData.ts';
 import type {
   CustomMapDefinition,
   FactionId,
@@ -419,9 +419,11 @@ export const MapEditor: React.FC<MapEditorProps> = ({
                   onChange={(e) => setCastleFaction(e.target.value as FactionId)}
                   className="w-full homm-inset rounded px-2.5 py-2 text-[#f7ebd1]"
                 >
-                  <option value="order">Castle</option>
-                  <option value="necropolis">Necropolis</option>
-                  <option value="arcane">Tower</option>
+                  {Object.values(FACTIONS).map((f) => (
+                    <option key={f.id} value={f.id}>
+                      {f.name}
+                    </option>
+                  ))}
                 </select>
               </div>
               <div>

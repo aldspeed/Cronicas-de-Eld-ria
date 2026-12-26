@@ -368,10 +368,17 @@ export const CastleScreen: React.FC<CastleScreenProps> = ({
               alt={castle.name}
               referrerPolicy="no-referrer"
               onError={() => setImgError(true)}
+              style={factionMeta.townBackdropFilter ? { filter: factionMeta.townBackdropFilter } : undefined}
               className="w-full h-full object-cover"
             />
           ) : (
             <div className="w-full h-full bg-gradient-to-r from-[#261A0F] via-[#3A2716] to-[#261A0F]" />
+          )}
+          {factionMeta.townTintOverlay && (
+            <div
+              className="absolute inset-0 pointer-events-none mix-blend-color"
+              style={{ backgroundColor: factionMeta.townTintOverlay }}
+            />
           )}
           <div className="absolute inset-0 bg-gradient-to-t from-[#1A120B] via-black/15 to-black/35 pointer-events-none" />
 

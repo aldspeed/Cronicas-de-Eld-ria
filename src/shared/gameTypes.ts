@@ -1,4 +1,14 @@
-export type FactionId = 'order' | 'necropolis' | 'arcane';
+export type FactionId =
+  | 'order'
+  | 'necropolis'
+  | 'arcane'
+  | 'rampart'
+  | 'inferno'
+  | 'dungeon'
+  | 'stronghold'
+  | 'fortress'
+  | 'conflux'
+  | 'cove';
 
 export type TerrainType =
   | 'grass'
@@ -141,7 +151,19 @@ export interface WarMachineDef {
   description: string;
 }
 
-export type HeroPortraitKey = 'paladin' | 'warlock' | 'necromancer' | 'warden';
+export type HeroPortraitKey =
+  | 'paladin'
+  | 'warlock'
+  | 'necromancer'
+  | 'warden'
+  | 'ranger'
+  | 'demoniac'
+  | 'overlord'
+  | 'barbarian'
+  | 'witch'
+  | 'elementalist'
+  | 'captain'
+  | 'dragon_knight';
 
 export interface Hero {
   id: string;

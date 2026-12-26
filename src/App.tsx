@@ -103,7 +103,7 @@ export default function App() {
   const [maps, setMaps] = useState<CustomMapDefinition[]>([]);
   const [setupMode, setSetupMode] = useState<'solo' | 'hotseat'>('solo');
   const [selectedMapId, setSelectedMapId] = useState<string>(SCENARIO_CATALOG[0].id);
-  const [sizeFilter, setSizeFilter] = useState<'all' | MapSizePresetId>('all');
+  const [sizeFilter, setSizeFilter] = useState<MapSizePresetId>('small');
   const [p1Name, setP1Name] = useState('Christian');
   const [p1Faction, setP1Faction] = useState<FactionId>('order');
   const [p2Name, setP2Name] = useState('Sandro');
@@ -1517,112 +1517,107 @@ export default function App() {
           </div>
 
           <div className="homm-panel p-5 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <label className="block text-xs font-display font-bold text-[#F0CE68]">
-                Cenários Oficiais ({SCENARIO_CATALOG.length} mapas em 4 tamanhos)
-              </label>
-              <div className="flex flex-wrap items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => setSizeFilter('all')}
-                  className={`px-2.5 py-1 text-[11px] whitespace-nowrap cursor-pointer ${
-                    sizeFilter === 'all' ? 'homm-btn-gold' : 'homm-btn'
-                  }`}
-                >
-                  Todos ({SCENARIO_CATALOG.length})
-                </button>
-                {MAP_SIZE_PRESETS.map((preset) => {
-                  const active = sizeFilter === preset.id;
-                  return (
-                    <button
-                      key={preset.id}
-                      type="button"
-                      onClick={() => {
-                        setSizeFilter(preset.id);
-                        const firstInSize = SCENARIO_CATALOG.find((s) => s.sizeId === preset.id);
-                        const currentEntry = SCENARIO_CATALOG.find((s) => s.id === selectedMapId);
-                        if (firstInSize && currentEntry?.sizeId !== preset.id) {
-                          setSelectedMapId(firstInSize.id);
-                        }
-                      }}
-                      className={`px-2.5 py-1 text-[11px] whitespace-nowrap cursor-pointer ${
-                        active ? 'homm-btn-gold' : 'homm-btn'
-                      }`}
-                    >
-                      {preset.label} ({preset.width}×{preset.height})
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
+            {(() => {
+              const SIZE_SHORT: Record<MapSizePresetId, string> = {
+                small: 'P',
+                medium: 'M',
+                large: 'G',
+                super: 'GG',
+              };
+              const filteredScenarios = SCENARIO_CATALOG.filter((s) => s.sizeId === sizeFilter);
+              const customMaps = maps.filter((m) => !m.isBuiltIn);
+              const activeScenario = SCENARIO_CATALOG.find((s) => s.id === selectedMapId);
+              const activeCustom = customMaps.find((m) => m.id === selectedMapId);
+              const activePreset = MAP_SIZE_PRESETS.find((p) => p.id === sizeFilter);
 
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5 max-h-[340px] overflow-y-auto pr-1">
-              {SCENARIO_CATALOG.filter((s) => sizeFilter === 'all' || s.sizeId === sizeFilter).map(
-                (scenario) => {
-                  const active = selectedMapId === scenario.id;
-                  return (
-                    <button
-                      key={scenario.id}
-                      type="button"
-                      onClick={() => setSelectedMapId(scenario.id)}
-                      className={`p-3 text-left cursor-pointer homm-inset transition-colors ${
-                        active ? 'border-[#F0CE68] bg-[#2D2013]' : ''
-                      }`}
+              return (
+                <>
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <label
+                      htmlFor="scenario-select"
+                      className="block text-xs font-display font-bold text-[#F0CE68]"
                     >
-                      <div className="flex items-start justify-between gap-2">
-                        <span className="text-sm font-display font-bold text-[#FFF2CE] leading-tight">
-                          {scenario.name}
-                        </span>
-                        <span className="text-[11px] font-mono-nums text-[#F0CE68] whitespace-nowrap shrink-0">
-                          {scenario.width}×{scenario.height}
-                        </span>
-                      </div>
-                      <div className="flex items-center justify-between gap-2 mt-1 text-[11px] text-[#D7BA7A]">
-                        <span className="truncate">{scenario.themeLabel}</span>
-                        <span className="whitespace-nowrap shrink-0 text-[#BFA982]">
-                          {scenario.castlesCount} cidades
-                        </span>
-                      </div>
-                      <p className="text-[11px] text-[#BFA982] mt-1.5 leading-snug line-clamp-2">
-                        {scenario.description}
-                      </p>
-                    </button>
-                  );
-                }
-              )}
-            </div>
+                      Escolha o Tamanho e o Mapa
+                    </label>
+                    <div className="flex items-center gap-1.5" role="group" aria-label="Tamanho do mapa">
+                      {MAP_SIZE_PRESETS.map((preset) => {
+                        const active = sizeFilter === preset.id;
+                        return (
+                          <button
+                            key={preset.id}
+                            type="button"
+                            onClick={() => {
+                              setSizeFilter(preset.id);
+                              const firstInSize = SCENARIO_CATALOG.find((s) => s.sizeId === preset.id);
+                              if (firstInSize) setSelectedMapId(firstInSize.id);
+                            }}
+                            title={`${preset.label} (${preset.width}×${preset.height})`}
+                            className={`px-3.5 py-1.5 text-xs font-display font-bold tracking-wide whitespace-nowrap cursor-pointer min-w-[46px] ${
+                              active ? 'homm-btn-gold' : 'homm-btn'
+                            }`}
+                          >
+                            {SIZE_SHORT[preset.id]}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
 
-            {maps.some((m) => !m.isBuiltIn) && (
-              <div className="pt-3 border-t border-[#5A421E]">
-                <label className="block text-xs font-display font-bold text-[#C9B38A] mb-2">
-                  Mapas Customizados Salvos
-                </label>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                  {maps
-                    .filter((m) => !m.isBuiltIn)
-                    .map((m) => (
-                      <button
-                        key={m.id}
-                        type="button"
-                        onClick={() => setSelectedMapId(m.id)}
-                        className={`p-3 text-left cursor-pointer homm-inset ${
-                          selectedMapId === m.id ? 'border-[#F0CE68] bg-[#2D2013]' : ''
-                        }`}
+                  <div className="grid grid-cols-1 gap-3">
+                    <select
+                      id="scenario-select"
+                      value={selectedMapId}
+                      onChange={(e) => setSelectedMapId(e.target.value)}
+                      className="w-full bg-[#120C07] border border-[#8C6D2E] px-3.5 py-2.5 text-sm font-display text-[#FFF2CE] focus:outline-none focus:border-[#F0CE68] cursor-pointer"
+                    >
+                      <optgroup
+                        label={`Mapas ${activePreset ? `${SIZE_SHORT[activePreset.id]} — ${activePreset.label} (${activePreset.width}×${activePreset.height})` : ''}`}
                       >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-sm font-display font-bold text-[#FFF2CE]">
-                            {m.name}
-                          </span>
-                          <span className="text-xs font-mono-nums text-[#C9B38A]">
-                            {m.width}×{m.height}
-                          </span>
+                        {filteredScenarios.map((scenario) => (
+                          <option key={scenario.id} value={scenario.id}>
+                            {scenario.name} — {scenario.themeLabel} ({scenario.castlesCount} cidades)
+                          </option>
+                        ))}
+                      </optgroup>
+                      {customMaps.length > 0 && (
+                        <optgroup label="Mapas Customizados Salvos">
+                          {customMaps.map((m) => (
+                            <option key={m.id} value={m.id}>
+                              {m.name} ({m.width}×{m.height})
+                            </option>
+                          ))}
+                        </optgroup>
+                      )}
+                    </select>
+
+                    {(activeScenario || activeCustom) && (
+                      <div className="homm-inset px-3.5 py-2.5 text-xs flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                        <div className="space-y-0.5">
+                          <div className="font-display font-bold text-[#F5D677]">
+                            {activeScenario ? activeScenario.name : activeCustom!.name}
+                          </div>
+                          <p className="text-[11px] text-[#C8B288] leading-snug">
+                            {activeScenario ? activeScenario.description : activeCustom!.description}
+                          </p>
                         </div>
-                        <p className="text-xs text-[#BFA982] mt-1 line-clamp-2">{m.description}</p>
-                      </button>
-                    ))}
-                </div>
-              </div>
-            )}
+                        <div className="flex sm:flex-col items-center sm:items-end gap-2 sm:gap-0.5 shrink-0 font-mono-nums text-[11px] text-[#E5D3AD]">
+                          <span>
+                            {activeScenario
+                              ? `${SIZE_SHORT[activeScenario.sizeId]} · ${activeScenario.width}×${activeScenario.height}`
+                              : `${activeCustom!.width}×${activeCustom!.height}`}
+                          </span>
+                          {activeScenario && (
+                            <span className="text-[#BFA982]">
+                              {activeScenario.castlesCount} cidades · {activeScenario.themeLabel}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </>
+              );
+            })()}
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -1645,6 +1640,26 @@ export default function App() {
                   </option>
                 ))}
               </select>
+              {(() => {
+                const f = FACTIONS[p1Faction];
+                return (
+                  <div className="homm-inset p-2.5 flex items-center gap-3 text-xs">
+                    <HeroPortrait portrait={f.defaultPortrait} name={f.defaultHeroName} sizeClass="w-12 h-12" />
+                    <div className="min-w-0 flex-1 space-y-0.5">
+                      <div className="font-display font-bold text-[#FFF2CE] truncate">
+                        {f.defaultHeroName} · <span className="text-[#F0CE68] font-normal">{f.heroClass}</span>
+                      </div>
+                      <div className="text-[10.5px] text-[#C8B288] truncate">{f.defaultSpecialty}</div>
+                      <div className="flex flex-wrap items-center gap-2 font-mono-nums text-[10px] text-[#E8D5B0]">
+                        <span>ATQ {f.startStats.atk}</span>
+                        <span>DEF {f.startStats.def}</span>
+                        <span className="text-[#7BC4FF]">POD {f.startStats.pow}</span>
+                        <span className="text-[#93C5FD]">CON {f.startStats.know}</span>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })()}
             </div>
 
             <div className="homm-panel p-5 space-y-3">
@@ -1653,7 +1668,7 @@ export default function App() {
               </div>
               <input
                 type="text"
-                value={setupMode === 'solo' ? 'Sandro (IA)' : p2Name}
+                value={setupMode === 'solo' ? FACTIONS[p2Faction].defaultHeroName + ' (IA)' : p2Name}
                 disabled={setupMode === 'solo'}
                 onChange={(e) => setP2Name(e.target.value)}
                 className="w-full bg-[#120C07] border border-[#7A5C28] px-3 py-2 text-sm text-[#FFF2CE] disabled:opacity-60"
@@ -1669,6 +1684,26 @@ export default function App() {
                   </option>
                 ))}
               </select>
+              {(() => {
+                const f = FACTIONS[p2Faction];
+                return (
+                  <div className="homm-inset p-2.5 flex items-center gap-3 text-xs">
+                    <HeroPortrait portrait={f.defaultPortrait} name={f.defaultHeroName} sizeClass="w-12 h-12" />
+                    <div className="min-w-0 flex-1 space-y-0.5">
+                      <div className="font-display font-bold text-[#FFF2CE] truncate">
+                        {f.defaultHeroName} · <span className="text-[#F0CE68] font-normal">{f.heroClass}</span>
+                      </div>
+                      <div className="text-[10.5px] text-[#C8B288] truncate">{f.defaultSpecialty}</div>
+                      <div className="flex flex-wrap items-center gap-2 font-mono-nums text-[10px] text-[#E8D5B0]">
+                        <span>ATQ {f.startStats.atk}</span>
+                        <span>DEF {f.startStats.def}</span>
+                        <span className="text-[#7BC4FF]">POD {f.startStats.pow}</span>
+                        <span className="text-[#93C5FD]">CON {f.startStats.know}</span>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })()}
             </div>
           </div>
 
@@ -1696,19 +1731,20 @@ export default function App() {
           <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#6E5225] pb-3">
             <div>
               <h2 className="text-2xl font-display font-bold text-[#F5D677]">
-                Bestiário das Três Cidades (21 Criaturas)
+                Bestiário das {Object.keys(FACTIONS).length} Cidades (
+                {Object.values(FACTION_CREATURES).reduce((acc, list) => acc + list.length, 0)} Criaturas)
               </h2>
               <p className="text-xs text-[#C8B288] mt-1">
-                Todos os dados podem ser alterados depois diretamente em src/shared/gameData.ts.
+                Escolha um castelo abaixo para explorar seus 7 níveis de criaturas e atributos.
               </p>
             </div>
-            <div className="flex gap-1.5">
+            <div className="flex flex-wrap gap-1.5">
               {(Object.keys(FACTIONS) as FactionId[]).map((fid) => (
                 <button
                   key={fid}
                   type="button"
                   onClick={() => setBestiaryFaction(fid)}
-                  className={`px-3 py-1.5 text-xs font-display cursor-pointer ${
+                  className={`px-3 py-1.5 text-xs font-display whitespace-nowrap cursor-pointer ${
                     bestiaryFaction === fid ? 'homm-btn-gold' : 'homm-btn'
                   }`}
                 >
