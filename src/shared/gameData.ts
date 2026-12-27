@@ -27,7 +27,7 @@ import { hexKey } from './hexMath.ts';
  * Altere nomes de título, facções, heróis, criaturas, magias e artefatos aqui.
  */
 export const GAME_BRAND = {
-  title: 'A Era dos Dragões',
+  title: 'Crônicas de Eldoria',
   subtitle: 'O Despertar das Cinzas',
 };
 

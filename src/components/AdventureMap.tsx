@@ -80,182 +80,182 @@ const MICRO_PROP_META: Record<MicroPropKey, MicroPropMeta> = {
   prop_boulder_cluster: {
     name: 'Aglomerado de Rochas',
     desc: 'Pedras musgosas cravadas no solo. Compõe o cenário — o cavaleiro contorna este local.',
-    sizeBase: 38,
-    sinkY: 12,
-    shadowRx: 15,
-    shadowRy: 5,
-    shadowOpacity: 0.85,
+    sizeBase: 32,
+    sinkY: 11,
+    shadowRx: 13,
+    shadowRy: 4.2,
+    shadowOpacity: 0.78,
   },
   prop_ruin_pillars: {
     name: 'Ruínas Antigas',
     desc: 'Arco e pilares tomados pelo musgo. Compõe o cenário — o cavaleiro contorna este local.',
-    sizeBase: 42,
-    sinkY: 13,
-    shadowRx: 17,
-    shadowRy: 5.5,
-    shadowOpacity: 0.85,
+    sizeBase: 36,
+    sinkY: 12,
+    shadowRx: 14.5,
+    shadowRy: 4.6,
+    shadowOpacity: 0.8,
   },
   prop_thicket: {
     name: 'Arbusto Denso',
     desc: 'Moita fechada de vegetação nativa. Compõe o cenário — o cavaleiro contorna este local.',
-    sizeBase: 38,
-    sinkY: 12,
-    shadowRx: 15.5,
-    shadowRy: 5,
-    shadowOpacity: 0.8,
+    sizeBase: 32,
+    sinkY: 11,
+    shadowRx: 13,
+    shadowRy: 4.2,
+    shadowOpacity: 0.74,
   },
   prop_fallen_log: {
     name: 'Tronco Caído',
     desc: 'Tronco oco com musgo e cogumelos. Compõe o cenário — o cavaleiro contorna este local.',
-    sizeBase: 40,
-    sinkY: 12,
-    shadowRx: 17,
-    shadowRy: 4.8,
-    shadowOpacity: 0.82,
+    sizeBase: 34,
+    sinkY: 11,
+    shadowRx: 14.5,
+    shadowRy: 4.2,
+    shadowOpacity: 0.78,
   },
   decor_flowers: {
     name: 'Flores Silvestres',
     desc: 'Tufo florido que cresce na relva. Passagem livre para o cavaleiro.',
-    sizeBase: 28,
-    sinkY: 10,
-    shadowRx: 11,
-    shadowRy: 3.4,
-    shadowOpacity: 0.28,
+    sizeBase: 22,
+    sinkY: 9,
+    shadowRx: 9,
+    shadowRy: 2.8,
+    shadowOpacity: 0.24,
   },
   decor_mushrooms: {
     name: 'Cogumelos da Mata',
     desc: 'Cogumelos nascendo no solo úmido. Passagem livre para o cavaleiro.',
-    sizeBase: 26,
-    sinkY: 10,
-    shadowRx: 10,
-    shadowRy: 3.2,
-    shadowOpacity: 0.32,
+    sizeBase: 21,
+    sinkY: 9,
+    shadowRx: 8.5,
+    shadowRy: 2.6,
+    shadowOpacity: 0.28,
   },
   decor_stones: {
     name: 'Pedras do Campo',
     desc: 'Pequenas pedras assentadas na terra. Passagem livre para o cavaleiro.',
-    sizeBase: 28,
-    sinkY: 10,
-    shadowRx: 11.5,
-    shadowRy: 3.5,
-    shadowOpacity: 0.38,
+    sizeBase: 22,
+    sinkY: 9,
+    shadowRx: 9.5,
+    shadowRy: 2.8,
+    shadowOpacity: 0.34,
   },
   decor_reeds: {
     name: 'Juncos e Taboas',
     desc: 'Vegetação ribeirinha que brota perto da água. Passagem livre para o cavaleiro.',
-    sizeBase: 32,
-    sinkY: 11,
-    shadowRx: 11.5,
-    shadowRy: 3.5,
-    shadowOpacity: 0.32,
+    sizeBase: 26,
+    sinkY: 10,
+    shadowRx: 9.5,
+    shadowRy: 2.8,
+    shadowOpacity: 0.28,
   },
   decor_cactus: {
     name: 'Cacto do Deserto',
     desc: 'Planta resistente das dunas áridas. Compõe o cenário — o cavaleiro contorna este local.',
-    sizeBase: 36,
-    sinkY: 12,
-    shadowRx: 11,
-    shadowRy: 4,
-    shadowOpacity: 0.72,
+    sizeBase: 30,
+    sinkY: 11,
+    shadowRx: 9,
+    shadowRy: 3.4,
+    shadowOpacity: 0.68,
   },
   decor_crystals: {
     name: 'Afloramento de Cristais',
     desc: 'Cristais brutos cravados na encosta rochosa. Compõe o cenário — o cavaleiro contorna este local.',
-    sizeBase: 38,
-    sinkY: 12,
-    shadowRx: 14,
-    shadowRy: 4.8,
-    shadowOpacity: 0.78,
+    sizeBase: 32,
+    sinkY: 11,
+    shadowRx: 12,
+    shadowRy: 4,
+    shadowOpacity: 0.74,
   },
   decor_hillock: {
     name: 'Pequeno Outeiro',
     desc: 'Elevação suave coberta de capim. Passagem livre para o cavaleiro.',
-    sizeBase: 32,
-    sinkY: 10,
-    shadowRx: 14,
-    shadowRy: 3.6,
-    shadowOpacity: 0.22,
+    sizeBase: 26,
+    sinkY: 9,
+    shadowRx: 11.5,
+    shadowRy: 3,
+    shadowOpacity: 0.2,
   },
   decor_sand_rocks: {
     name: 'Rochas do Deserto',
     desc: 'Formações de arenito esculpidas pelo vento. Compõe o cenário — o cavaleiro contorna este local.',
-    sizeBase: 38,
-    sinkY: 12,
-    shadowRx: 15,
-    shadowRy: 4.8,
-    shadowOpacity: 0.75,
+    sizeBase: 32,
+    sinkY: 11,
+    shadowRx: 13,
+    shadowRy: 4.2,
+    shadowOpacity: 0.72,
   },
   decor_signpost: {
     name: 'Placa de Estrada',
     desc: 'Sinalização antiga à beira da trilha. Compõe o cenário — o cavaleiro contorna este local.',
-    sizeBase: 38,
-    sinkY: 13,
-    shadowRx: 10,
-    shadowRy: 3.6,
-    shadowOpacity: 0.7,
+    sizeBase: 30,
+    sinkY: 12,
+    shadowRx: 8.5,
+    shadowRy: 3,
+    shadowOpacity: 0.66,
   },
   decor_well: {
     name: 'Poço de Pedra',
     desc: 'Poço antigo construído pelos viajantes do reino. Compõe o cenário — o cavaleiro contorna este local.',
-    sizeBase: 40,
-    sinkY: 13,
-    shadowRx: 15,
-    shadowRy: 5,
-    shadowOpacity: 0.82,
+    sizeBase: 32,
+    sinkY: 12,
+    shadowRx: 12.5,
+    shadowRy: 4.2,
+    shadowOpacity: 0.78,
   },
   decor_statue: {
     name: 'Estátua Antiga',
     desc: 'Monumento desgastado de heróis esquecidos. Compõe o cenário — o cavaleiro contorna este local.',
-    sizeBase: 42,
-    sinkY: 13,
-    shadowRx: 14,
-    shadowRy: 4.8,
-    shadowOpacity: 0.82,
+    sizeBase: 35,
+    sinkY: 12,
+    shadowRx: 11.5,
+    shadowRy: 4,
+    shadowOpacity: 0.78,
   },
   decor_obelisk: {
     name: 'Obelisco Rúnico',
     desc: 'Pilar de pedra gravado com runas ancestrais. Compõe o cenário — o cavaleiro contorna este local.',
-    sizeBase: 44,
-    sinkY: 14,
-    shadowRx: 13,
-    shadowRy: 4.6,
-    shadowOpacity: 0.84,
+    sizeBase: 36,
+    sinkY: 13,
+    shadowRx: 10.5,
+    shadowRy: 3.8,
+    shadowOpacity: 0.8,
   },
   decor_wagon: {
     name: 'Carroça Abandonada',
     desc: 'Carroça de madeira à margem da estrada. Compõe o cenário — o cavaleiro contorna este local.',
-    sizeBase: 42,
-    sinkY: 13,
-    shadowRx: 18,
-    shadowRy: 5.2,
-    shadowOpacity: 0.8,
+    sizeBase: 35,
+    sinkY: 12,
+    shadowRx: 15,
+    shadowRy: 4.4,
+    shadowOpacity: 0.76,
   },
   decor_cairn: {
     name: 'Marco de Pedras',
     desc: 'Pilha ritualística de pedras usada como guia. Compõe o cenário — o cavaleiro contorna este local.',
-    sizeBase: 36,
-    sinkY: 12,
-    shadowRx: 13,
-    shadowRy: 4.5,
-    shadowOpacity: 0.76,
+    sizeBase: 30,
+    sinkY: 11,
+    shadowRx: 11,
+    shadowRy: 3.8,
+    shadowOpacity: 0.72,
   },
   decor_hay: {
     name: 'Fardos de Feno',
     desc: 'Colheita reunida pelos camponeses locais. Compõe o cenário — o cavaleiro contorna este local.',
-    sizeBase: 36,
-    sinkY: 12,
-    shadowRx: 15,
-    shadowRy: 4.8,
-    shadowOpacity: 0.72,
+    sizeBase: 30,
+    sinkY: 11,
+    shadowRx: 12.5,
+    shadowRy: 4,
+    shadowOpacity: 0.68,
   },
   decor_ivy_wall: {
     name: 'Muro com Hera',
     desc: 'Trecho de muralha antiga coberto de trepadeiras. Compõe o cenário — o cavaleiro contorna este local.',
-    sizeBase: 40,
-    sinkY: 13,
-    shadowRx: 17,
-    shadowRy: 5,
-    shadowOpacity: 0.8,
+    sizeBase: 34,
+    sinkY: 12,
+    shadowRx: 14.5,
+    shadowRy: 4.2,
+    shadowOpacity: 0.76,
   },
 };
 
@@ -2292,15 +2292,15 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
                       onContextMenu={(e) => handleHexContextMenu(e, castle.q, castle.r)}
                       className="cursor-pointer"
                     >
-                      <ellipse cx={x + 6} cy={y + 17} rx="40" ry="10.5" fill="url(#castShadow)" />
-                      <ellipse cx={x} cy={y + 17} rx="36" ry="8.5" fill="url(#groundAO)" />
+                      <ellipse cx={x + 6} cy={y + 17} rx="42" ry="11" fill="url(#castShadow)" />
+                      <ellipse cx={x} cy={y + 17} rx="38" ry="8.8" fill="url(#groundAO)" />
                       <g filter={castle.faction === 'necropolis' && isMaxCastle ? 'url(#glowEmerald)' : undefined}>
                         <SvgSprite
                           spriteKey={`castle_${castle.faction}`}
-                          x={x - (isMaxCastle ? 52 : 48)}
-                          y={y + 19 - (isMaxCastle ? 94 : isCitadel ? 88 : 82)}
-                          width={isMaxCastle ? 104 : 96}
-                          height={isMaxCastle ? 94 : isCitadel ? 88 : 82}
+                          x={x - (isMaxCastle ? 55 : 50)}
+                          y={y + 19 - (isMaxCastle ? 99 : isCitadel ? 93 : 86)}
+                          width={isMaxCastle ? 110 : 100}
+                          height={isMaxCastle ? 99 : isCitadel ? 93 : 86}
                         />
                       </g>
                       <line x1={x} y1={y - (isMaxCastle ? 58 : 50)} x2={x} y2={y - (isMaxCastle ? 71 : 63)} stroke="#1C1917" strokeWidth="1.8" />
@@ -2345,23 +2345,23 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
                     >
                       {obj.type.startsWith('mine_') && (
                         <g>
-                          <ellipse cx={x + 4} cy={y + 13.5} rx="25" ry="7" fill="url(#castShadow)" />
-                          <ellipse cx={x} cy={y + 13.5} rx="22" ry="5.8" fill="url(#groundAO)" />
-                          <SvgSprite spriteKey="prop_mine" x={x - 31} y={y + 15 - 56} width={62} height={56} />
+                          <ellipse cx={x + 3.5} cy={y + 13} rx="23" ry="6.2" fill="url(#castShadow)" />
+                          <ellipse cx={x} cy={y + 13} rx="20" ry="5.2" fill="url(#groundAO)" />
+                          <SvgSprite spriteKey="prop_mine" x={x - 28} y={y + 14 - 50} width={56} height={50} />
                           {/* Painted resource pile grounded right in front of the mine entrance showing what it produces */}
-                          <ellipse cx={x - 9} cy={y + 15.5} rx="10.5" ry="3.4" fill="url(#groundAO)" />
+                          <ellipse cx={x - 8} cy={y + 15} rx="8.5" ry="2.8" fill="url(#groundAO)" />
                           <SvgSprite
                             spriteKey={mineResourceSpriteKey(obj.type)}
-                            x={x - 23}
-                            y={y + 17 - 27}
-                            width={28}
-                            height={28}
+                            x={x - 19}
+                            y={y + 16 - 22}
+                            width={22}
+                            height={22}
                           />
                           {ownerColor && (
                             <g>
-                              <line x1={x + 13} y1={y - 9} x2={x + 13} y2={y - 31} stroke="#1C1917" strokeWidth="1.8" />
+                              <line x1={x + 12} y1={y - 8} x2={x + 12} y2={y - 28} stroke="#1C1917" strokeWidth="1.7" />
                               <path
-                                d={`M${x + 13} ${y - 31} L${x + 28} ${y - 25.5} L${x + 13} ${y - 20} Z`}
+                                d={`M${x + 12} ${y - 28} L${x + 25} ${y - 23} L${x + 12} ${y - 18} Z`}
                                 fill={ownerColor}
                                 stroke="#FFF2C6"
                                 strokeWidth="0.8"
@@ -2374,26 +2374,26 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
 
                       {obj.type === 'windmill' && (
                         <g>
-                          <ellipse cx={x + 4} cy={y + 13.5} rx="21" ry="6.2" fill="url(#castShadow)" />
-                          <ellipse cx={x} cy={y + 13.5} rx="18" ry="5" fill="url(#groundAO)" />
-                          <SvgSprite spriteKey="prop_windmill" x={x - 31} y={y + 15 - 64} width={62} height={64} />
+                          <ellipse cx={x + 3.5} cy={y + 13} rx="19" ry="5.4" fill="url(#castShadow)" />
+                          <ellipse cx={x} cy={y + 13} rx="16.5" ry="4.5" fill="url(#groundAO)" />
+                          <SvgSprite spriteKey="prop_windmill" x={x - 28} y={y + 14 - 58} width={56} height={58} />
                         </g>
                       )}
 
                       {obj.type === 'water_wheel' && (
                         <g>
-                          <ellipse cx={x + 4} cy={y + 14.5} rx="24" ry="6.8" fill="url(#castShadow)" />
-                          <ellipse cx={x} cy={y + 14.5} rx="21" ry="5.6" fill="url(#groundAO)" />
-                          <SvgSprite spriteKey="prop_waterwheel" x={x - 32} y={y + 16 - 64} width={64} height={64} />
+                          <ellipse cx={x + 3.5} cy={y + 14} rx="22" ry="6" fill="url(#castShadow)" />
+                          <ellipse cx={x} cy={y + 14} rx="19" ry="5" fill="url(#groundAO)" />
+                          <SvgSprite spriteKey="prop_waterwheel" x={x - 29} y={y + 15 - 58} width={58} height={58} />
                         </g>
                       )}
 
                       {obj.type === 'arena' && (
                         <g>
-                          <ellipse cx={x + 5} cy={y + 13.5} rx="29" ry="7.8" fill="url(#castShadow)" />
-                          <ellipse cx={x} cy={y + 13.5} rx="26" ry="6.4" fill="url(#groundAO)" />
-                          <SvgSprite spriteKey="prop_arena" x={x - 34} y={y + 15 - 54} width={68} height={54} />
-                          <text x={x} y={y + 23.5} textAnchor="middle" fontSize="7.5" fontWeight="700" fill="#FDE68A" stroke="#000" strokeWidth="2.2" paintOrder="stroke">
+                          <ellipse cx={x + 4.5} cy={y + 13} rx="27" ry="7" fill="url(#castShadow)" />
+                          <ellipse cx={x} cy={y + 13} rx="24" ry="5.8" fill="url(#groundAO)" />
+                          <SvgSprite spriteKey="prop_arena" x={x - 31} y={y + 14 - 49} width={62} height={49} />
+                          <text x={x} y={y + 22.5} textAnchor="middle" fontSize="7" fontWeight="700" fill="#FDE68A" stroke="#000" strokeWidth="2" paintOrder="stroke">
                             ARENA
                           </text>
                         </g>
@@ -2401,16 +2401,16 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
 
                       {obj.type === 'fountain_youth' && (
                         <g>
-                          <ellipse cx={x + 3.5} cy={y + 12.5} rx="22" ry="6" fill="url(#castShadow)" />
-                          <ellipse cx={x} cy={y + 12.5} rx="19" ry="5" fill="url(#groundAO)" />
-                          <SvgSprite spriteKey="prop_fountain" x={x - 28} y={y + 14 - 48} width={56} height={48} />
+                          <ellipse cx={x + 3} cy={y + 12} rx="19" ry="5" fill="url(#castShadow)" />
+                          <ellipse cx={x} cy={y + 12} rx="16" ry="4.2" fill="url(#groundAO)" />
+                          <SvgSprite spriteKey="prop_fountain" x={x - 24} y={y + 13 - 42} width={48} height={42} />
                         </g>
                       )}
 
                       {obj.type === 'resource_pile' && (
                         <g>
-                          <ellipse cx={x + 2.5} cy={y + 11.5} rx="17" ry="4.8" fill="url(#castShadow)" />
-                          <ellipse cx={x} cy={y + 11.5} rx="14.5" ry="4.2" fill="url(#groundAO)" />
+                          <ellipse cx={x + 2} cy={y + 11} rx="13" ry="3.8" fill="url(#castShadow)" />
+                          <ellipse cx={x} cy={y + 11} rx="11" ry="3.2" fill="url(#groundAO)" />
                           <SvgSprite
                             spriteKey={
                               obj.resourceType === 'wood'
@@ -2427,69 +2427,73 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
                                 ? 'prop_mercury_pile'
                                 : 'prop_gold_pile'
                             }
-                            x={x - 23}
-                            y={y + 13 - 42}
-                            width={46}
-                            height={42}
+                            x={x - 17}
+                            y={y + 12 - 32}
+                            width={34}
+                            height={32}
                           />
                         </g>
                       )}
 
                       {obj.type === 'treasure_chest' && (
                         <g>
-                          <ellipse cx={x + 2.5} cy={y + 11.5} rx="16" ry="4.6" fill="url(#castShadow)" />
-                          <ellipse cx={x} cy={y + 11.5} rx="13.5" ry="4" fill="url(#groundAO)" />
-                          <SvgSprite spriteKey="prop_chest" x={x - 23} y={y + 13 - 40} width={46} height={40} />
+                          <ellipse cx={x + 2} cy={y + 11} rx="12.5" ry="3.6" fill="url(#castShadow)" />
+                          <ellipse cx={x} cy={y + 11} rx="10.5" ry="3.1" fill="url(#groundAO)" />
+                          <SvgSprite spriteKey="prop_chest" x={x - 17} y={y + 12 - 30} width={34} height={30} />
                         </g>
                       )}
 
                       {obj.type === 'campfire' && (
                         <g>
-                          <ellipse cx={x} cy={y + 11.5} rx="22" ry="7.2" fill="#F97316" opacity="0.2" />
-                          <ellipse cx={x} cy={y + 11.5} rx="14" ry="4.4" fill="url(#groundAO)" />
-                          <SvgSprite spriteKey="prop_campfire" x={x - 25} y={y + 13 - 44} width={50} height={44} />
+                          <ellipse cx={x} cy={y + 11} rx="18" ry="5.8" fill="#F97316" opacity="0.2" />
+                          <ellipse cx={x} cy={y + 11} rx="10.5" ry="3.4" fill="url(#groundAO)" />
+                          <SvgSprite spriteKey="prop_campfire" x={x - 18} y={y + 12 - 34} width={36} height={34} />
                         </g>
                       )}
 
                       {obj.type === 'learning_stone' && (
                         <g>
-                          <ellipse cx={x + 3.5} cy={y + 13.5} rx="17" ry="5.2" fill="url(#castShadow)" />
-                          <ellipse cx={x} cy={y + 13.5} rx="14" ry="4.5" fill="url(#groundAO)" />
-                          <SvgSprite spriteKey="prop_learning_stone" x={x - 25} y={y + 15 - 56} width={50} height={56} />
+                          <ellipse cx={x + 2.5} cy={y + 13} rx="14" ry="4.4" fill="url(#castShadow)" />
+                          <ellipse cx={x} cy={y + 13} rx="11.5" ry="3.6" fill="url(#groundAO)" />
+                          <SvgSprite spriteKey="prop_learning_stone" x={x - 21} y={y + 14 - 47} width={42} height={47} />
                         </g>
                       )}
 
                       {(obj.type === 'shrine_power' || obj.type === 'artifact_relic') && (
                         <g>
-                          <ellipse cx={x + 3.5} cy={y + 13.5} rx="19" ry="5.4" fill="url(#castShadow)" />
-                          <ellipse cx={x} cy={y + 13.5} rx="16" ry="4.6" fill="url(#groundAO)" />
+                          <ellipse cx={x + 2.5} cy={y + 12.5} rx="15" ry="4.4" fill="url(#castShadow)" />
+                          <ellipse cx={x} cy={y + 12.5} rx="12.5" ry="3.8" fill="url(#groundAO)" />
                           <SvgSprite
                             spriteKey={obj.type === 'artifact_relic' ? 'prop_artifact_relic' : 'prop_shrine'}
-                            x={x - 27}
-                            y={y + 15 - 54}
-                            width={54}
-                            height={54}
+                            x={x - 21}
+                            y={y + 14 - 42}
+                            width={42}
+                            height={42}
                           />
                         </g>
                       )}
 
-                      {hasGuard && obj.guardedBy && (
-                        <g>
-                          <ellipse cx={x + 3} cy={y + 12.5} rx="17" ry="5" fill="url(#castShadow)" />
-                          <ellipse cx={x} cy={y + 12.5} rx="15" ry="4.5" fill="url(#groundAO)" />
-                          <SvgSprite
-                            spriteKey={obj.guardedBy[0].creatureId}
-                            x={x - 29}
-                            y={y + 14 - 58}
-                            width={58}
-                            height={58}
-                          />
-                          <rect x={x + 2} y={y + 4} width="24" height="12.5" rx="2" fill="#991B1B" stroke="#FDE047" strokeWidth="0.9" />
-                          <text x={x + 14} y={y + 13.5} textAnchor="middle" fontSize="8.5" fontWeight="700" fill="#FFF">
-                            {obj.guardedBy[0].count}
-                          </text>
-                        </g>
-                      )}
+                      {hasGuard && obj.guardedBy && (() => {
+                        const gTier = CREATURES[obj.guardedBy[0].creatureId]?.tier ?? 2;
+                        const gSize = gTier >= 7 ? 54 : gTier >= 5 ? 49 : 44;
+                        return (
+                          <g>
+                            <ellipse cx={x + 2.5} cy={y + 12} rx={gSize * 0.31} ry="4.2" fill="url(#castShadow)" />
+                            <ellipse cx={x} cy={y + 12} rx={gSize * 0.27} ry="3.6" fill="url(#groundAO)" />
+                            <SvgSprite
+                              spriteKey={obj.guardedBy[0].creatureId}
+                              x={x - gSize / 2}
+                              y={y + 13 - gSize}
+                              width={gSize}
+                              height={gSize}
+                            />
+                            <rect x={x + 1} y={y + 3.5} width="23" height="11.5" rx="2" fill="#991B1B" stroke="#FDE047" strokeWidth="0.9" />
+                            <text x={x + 12.5} y={y + 12.2} textAnchor="middle" fontSize="8" fontWeight="700" fill="#FFF">
+                              {obj.guardedBy[0].count}
+                            </text>
+                          </g>
+                        );
+                      })()}
                     </g>
                   ),
                 });
@@ -2531,48 +2535,48 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
                       {isSelected && (
                         <ellipse
                           cx={0}
-                          cy={13}
-                          rx="24"
-                          ry="9.5"
+                          cy={12.5}
+                          rx="20"
+                          ry="7.8"
                           fill="none"
                           stroke="#F8DC70"
-                          strokeWidth="2.6"
+                          strokeWidth="2.2"
                           className="animate-pulse-ring"
                         />
                       )}
                       <ellipse
-                        cx={4}
-                        cy={14.5}
-                        rx="22"
-                        ry="6.8"
+                        cx={3.5}
+                        cy={13.5}
+                        rx="18"
+                        ry="5.5"
                         fill="url(#castShadow)"
                         className={isWalking ? 'animate-shadow-breathe' : undefined}
                       />
                       <ellipse
                         cx={0}
-                        cy={13.5}
-                        rx="20"
-                        ry="6.4"
+                        cy={13}
+                        rx="16"
+                        ry="4.8"
                         fill="url(#groundAO)"
                         className={isWalking ? 'animate-shadow-breathe' : undefined}
                       />
                       <g>
                         <ArticulatedSvgSprite
                           spriteKey={hero.mountSkin || `hero_${hero.faction}`}
-                          x={-33}
-                          y={-51}
-                          width={66}
-                          height={66}
+                          x={-27}
+                          y={-40}
+                          width={54}
+                          height={54}
                           flipX={facing === -1}
                           mode={isWalking ? 'move' : 'idle'}
                         />
-                        <g transform={`translate(${facing === -1 ? -14 : 14}, 0)`}>
-                          <line x1={0} y1={-4} x2={0} y2={-42} stroke="#1C1917" strokeWidth="2" />
+                        <g transform={`translate(${facing === -1 ? -12 : 12}, 0)`}>
+                          <line x1={0} y1={-4} x2={0} y2={-35} stroke="#1C1917" strokeWidth="1.8" />
                           <path
-                            d={facing === -1 ? 'M0 -42 L-16 -36 L0 -30 Z' : 'M0 -42 L16 -36 L0 -30 Z'}
+                            d={facing === -1 ? 'M0 -35 L-14 -30 L0 -25 Z' : 'M0 -35 L14 -30 L0 -25 Z'}
                             fill={color}
                             stroke="#FDE047"
-                            strokeWidth="0.9"
+                            strokeWidth="0.85"
                             className={isWalking ? 'animate-flag-wave-fast' : 'animate-flag-wave'}
                           />
                         </g>

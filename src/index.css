@@ -168,8 +168,66 @@
 }
 
 @keyframes damageFloat {
-  0% { opacity: 1; transform: translateY(0px) scale(1); }
-  100% { opacity: 0; transform: translateY(-34px) scale(1.1); }
+  0% { opacity: 0; transform: translateY(6px) scale(0.72); }
+  16% { opacity: 1; transform: translateY(-6px) scale(1.22); }
+  32% { opacity: 1; transform: translateY(-14px) scale(1.0); }
+  100% { opacity: 0; transform: translateY(-44px) scale(0.96); }
+}
+
+@keyframes screenShake {
+  0%, 100% { transform: translate(0, 0); }
+  15% { transform: translate(-4px, 2px); }
+  30% { transform: translate(4px, -2px); }
+  45% { transform: translate(-3px, -1px); }
+  65% { transform: translate(3px, 1.5px); }
+  82% { transform: translate(-1.5px, 0); }
+}
+
+@keyframes unitIdleBreathe {
+  0%, 100% { transform: translateY(0px) scaleY(1) scaleX(1); }
+  50% { transform: translateY(-1.2px) scaleY(1.028) scaleX(0.988); }
+}
+
+@keyframes hitFlash {
+  0% { filter: brightness(2.6) saturate(0.3); }
+  45% { filter: brightness(1.5) saturate(0.8); }
+  100% { filter: brightness(1) saturate(1); }
+}
+
+@keyframes slashArc {
+  0% { opacity: 0; stroke-dashoffset: 90; transform: scale(0.78); }
+  28% { opacity: 1; stroke-dashoffset: 0; transform: scale(1.04); }
+  100% { opacity: 0; stroke-dashoffset: -45; transform: scale(1.18); }
+}
+
+@keyframes projectileRace {
+  0% { opacity: 0.95; transform: translate(0px, 0px) scale(0.85); }
+  12% { opacity: 1; transform: translate(calc(var(--dx, 100px) * 0.12), calc(var(--dy, 0px) * 0.12 - 6px)) scale(1.08); }
+  50% { opacity: 1; transform: translate(calc(var(--dx, 100px) * 0.5), calc(var(--dy, 0px) * 0.5 - 12px)) scale(1.12); }
+  92% { opacity: 1; transform: translate(var(--dx, 100px), var(--dy, 0px)) scale(1); }
+  100% { opacity: 0; transform: translate(var(--dx, 100px), var(--dy, 0px)) scale(0.5); }
+}
+
+@keyframes impactSpark {
+  0% { opacity: 1; transform: translate(0px, 0px) scale(1); }
+  100% { opacity: 0; transform: translate(var(--sx, 16px), var(--sy, -12px)) scale(0.2); }
+}
+
+@keyframes pathDash {
+  from { stroke-dashoffset: 24; }
+  to { stroke-dashoffset: 0; }
+}
+
+@keyframes moteDrift {
+  0% { transform: translate(0px, 0px); opacity: 0; }
+  18% { opacity: var(--mote-op, 0.55); }
+  82% { opacity: var(--mote-op, 0.55); }
+  100% { transform: translate(var(--mote-dx, 48px), var(--mote-dy, -32px)); opacity: 0; }
+}
+
+@keyframes activeRingPulse {
+  0%, 100% { transform: scale(1); opacity: 0.85; }
+  50% { transform: scale(1.07); opacity: 1; }
 }
 
 @keyframes pulseRing {
@@ -200,10 +258,10 @@
 
 @keyframes hitShake {
   0%, 100% { transform: translateX(0); }
-  20% { transform: translateX(-4px); }
-  40% { transform: translateX(4px); }
-  60% { transform: translateX(-2.5px); }
-  80% { transform: translateX(2px); }
+  20% { transform: translateX(-6px) rotate(-2deg); }
+  40% { transform: translateX(6px) rotate(2deg); }
+  60% { transform: translateX(-3.5px); }
+  80% { transform: translateX(3px); }
 }
 
 @keyframes waterWheelSpin {
@@ -285,13 +343,15 @@
 
 @keyframes unitLungeRight {
   0% { transform: translateX(0px) rotate(0deg); }
-  35% { transform: translateX(18px) translateY(-2px) rotate(5deg); }
+  22% { transform: translateX(-6px) rotate(-3deg); }
+  46% { transform: translateX(26px) translateY(-4px) rotate(7deg); }
   100% { transform: translateX(0px) rotate(0deg); }
 }
 
 @keyframes unitLungeLeft {
   0% { transform: translateX(0px) rotate(0deg); }
-  35% { transform: translateX(-18px) translateY(-2px) rotate(-5deg); }
+  22% { transform: translateX(6px) rotate(3deg); }
+  46% { transform: translateX(-26px) translateY(-4px) rotate(-7deg); }
   100% { transform: translateX(0px) rotate(0deg); }
 }
 
@@ -444,6 +504,12 @@
   animation: heroGallop 0.32s ease-in-out infinite;
 }
 
+.animate-unit-idle {
+  transform-box: fill-box;
+  transform-origin: center bottom;
+  animation: unitIdleBreathe 2.6s ease-in-out infinite;
+}
+
 .animate-unit-walk {
   transform-box: fill-box;
   transform-origin: center bottom;
@@ -465,13 +531,51 @@
 .animate-lunge-right {
   transform-box: fill-box;
   transform-origin: center bottom;
-  animation: unitLungeRight 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+  animation: unitLungeRight 0.32s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .animate-lunge-left {
   transform-box: fill-box;
   transform-origin: center bottom;
-  animation: unitLungeLeft 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+  animation: unitLungeLeft 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.animate-screen-shake {
+  animation: screenShake 0.32s cubic-bezier(0.36, 0.07, 0.19, 0.97);
+}
+
+.animate-slash-arc {
+  transform-box: fill-box;
+  transform-origin: center;
+  stroke-dasharray: 90;
+  animation: slashArc 0.34s ease-out forwards;
+}
+
+.animate-projectile-race {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: projectileRace 0.28s cubic-bezier(0.25, 0.8, 0.35, 1) forwards;
+}
+
+.animate-impact-spark {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: impactSpark 0.44s ease-out forwards;
+}
+
+.animate-path-dash {
+  stroke-dasharray: 6 6;
+  animation: pathDash 0.65s linear infinite;
+}
+
+.animate-mote-drift {
+  animation: moteDrift linear infinite;
+}
+
+.animate-active-ring {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: activeRingPulse 1.5s ease-in-out infinite;
 }
 
 .limb-horse-fa { animation: limbHorseFrontA 0.32s ease-in-out infinite; }
@@ -522,11 +626,11 @@
 }
 
 .animate-hit-shake {
-  animation: hitShake 0.35s ease-out;
+  animation: hitShake 0.35s ease-out, hitFlash 0.32s ease-out;
 }
 
 .animate-damage-float {
-  animation: damageFloat 1.15s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: damageFloat 1.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
 .animate-pulse-ring {
@@ -552,11 +656,19 @@
   .animate-pickup-rise,
   .animate-hero-hop,
   .animate-hero-gallop,
+  .animate-unit-idle,
   .animate-unit-walk,
   .animate-unit-fly,
   .animate-shadow-fly,
   .animate-lunge-right,
   .animate-lunge-left,
+  .animate-screen-shake,
+  .animate-slash-arc,
+  .animate-projectile-race,
+  .animate-impact-spark,
+  .animate-path-dash,
+  .animate-mote-drift,
+  .animate-active-ring,
   .limb-horse-fa,
   .limb-horse-fb,
   .limb-horse-ra,

@@ -143,17 +143,25 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
   const [unitAnimPos, setUnitAnimPos] = useState<Record<string, { x: number; y: number }>>({});
   const [movingUnitIds, setMovingUnitIds] = useState<Set<string>>(() => new Set());
   const [battleDust, setBattleDust] = useState<{ id: string; x: number; y: number; dx: number }[]>([]);
+  const [shakeNonce, setShakeNonce] = useState<number>(0);
   const unitPrevGridRef = React.useRef<Map<string, { q: number; r: number }>>(new Map());
   const unitCurrPosRef = React.useRef<Map<string, { x: number; y: number }>>(new Map());
   const unitMoveFlipRef = React.useRef<Map<string, boolean>>(new Map());
   const unitAnimsRef = React.useRef<
     Map<
       string,
-      { fromX: number; fromY: number; toX: number; toY: number; start: number; dur: number; flying: boolean }
+      {
+        waypoints: { x: number; y: number }[];
+        start: number;
+        dur: number;
+        flying: boolean;
+      }
     >
   >(new Map());
   const unitAnimRafRef = React.useRef<number | null>(null);
   const unitMoveTimersRef = React.useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
+  const prevFxIdRef = React.useRef<string | null>(null);
+  const pinchStartRef = React.useRef<{ dist: number; zoom: number } | null>(null);
   const battleScrollRef = React.useRef<HTMLDivElement | null>(null);
   const battleDragRef = React.useRef<{
     active: boolean;
@@ -338,7 +346,7 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
     reachableHexes,
   ]);
 
-  // Smooth 60fps walking/flying animation across combat hexes (never breaks on Y-sort reorder)
+  // Smooth 60fps hex-by-hex walking / soaring animation (avoids walking straight through obstacles)
   useEffect(() => {
     if (!combat) {
       unitPrevGridRef.current.clear();
@@ -363,32 +371,49 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
       }
       if (prev.q !== u.q || prev.r !== u.r) {
         const oldPos = unitCurrPosRef.current.get(u.uid) || combatHexPos(prev.q, prev.r);
-        const dx = targetPos.x - oldPos.x;
         const flying = CREATURES[u.creatureId].abilities.includes('flying');
-        const dist = Math.hypot(dx, targetPos.y - oldPos.y);
-        const dur = flying ? 440 : Math.min(540, Math.max(300, Math.round(dist * 2.1)));
+        let waypoints: { x: number; y: number }[] = [oldPos, targetPos];
+        if (!flying) {
+          const fakeStartUnit: CombatUnit = { ...u, q: prev.q, r: prev.r };
+          const hexPath = getCombatUnitPath(combat, fakeStartUnit, u.q, u.r);
+          if (hexPath.length > 0) {
+            waypoints = [oldPos, ...hexPath.map((hp) => combatHexPos(hp.q, hp.r))];
+          }
+        }
+        let totalLen = 0;
+        for (let i = 1; i < waypoints.length; i++) {
+          totalLen += Math.hypot(waypoints[i].x - waypoints[i - 1].x, waypoints[i].y - waypoints[i - 1].y);
+        }
+        const dur = flying
+          ? Math.min(540, Math.max(360, Math.round(totalLen * 1.45)))
+          : Math.min(720, Math.max(280, Math.round(totalLen * 2.2)));
         unitPrevGridRef.current.set(u.uid, { q: u.q, r: u.r });
         unitAnimsRef.current.set(u.uid, {
-          fromX: oldPos.x,
-          fromY: oldPos.y,
-          toX: targetPos.x,
-          toY: targetPos.y,
+          waypoints,
           start: now,
           dur,
           flying,
         });
-        if (Math.abs(dx) > 4) {
-          unitMoveFlipRef.current.set(u.uid, dx < 0);
+        const dxTotal = targetPos.x - oldPos.x;
+        if (Math.abs(dxTotal) > 4) {
+          unitMoveFlipRef.current.set(u.uid, dxTotal < 0);
         }
         stepped.push(u.uid);
 
         if (!flying) {
           const stamp = `${u.uid}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-          const dir = dx < 0 ? 1 : -1;
-          newDust.push(
-            { id: `${stamp}_1`, x: oldPos.x + dir * 6, y: oldPos.y + 9, dx: dir * 14 },
-            { id: `${stamp}_2`, x: (oldPos.x + targetPos.x) / 2, y: (oldPos.y + targetPos.y) / 2 + 9, dx: dir * 10 }
-          );
+          const sampleCount = Math.min(4, waypoints.length - 1);
+          for (let s = 0; s < sampleCount; s++) {
+            const pA = waypoints[s];
+            const pB = waypoints[s + 1];
+            const dir = pB.x < pA.x ? 1 : -1;
+            newDust.push({
+              id: `${stamp}_${s}`,
+              x: (pA.x + pB.x) / 2 + dir * 4,
+              y: (pA.y + pB.y) / 2 + 10,
+              dx: dir * (10 + s * 3),
+            });
+          }
         }
       }
     }
@@ -398,13 +423,29 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
         const snap: Record<string, { x: number; y: number }> = {};
         unitAnimsRef.current.forEach((anim, uid) => {
           const rawT = Math.min(1, (ts - anim.start) / anim.dur);
-          const t = anim.flying
-            ? 1 - Math.pow(1 - rawT, 3)
-            : rawT < 0.5
-            ? 2 * rawT * rawT
-            : 1 - Math.pow(-2 * rawT + 2, 2) / 2;
-          const x = anim.fromX + (anim.toX - anim.fromX) * t;
-          const y = anim.fromY + (anim.toY - anim.fromY) * t;
+          const pts = anim.waypoints;
+          let x = pts[pts.length - 1].x;
+          let y = pts[pts.length - 1].y;
+          if (anim.flying) {
+            const ease = 1 - Math.pow(1 - rawT, 3);
+            const p0 = pts[0];
+            const p1 = pts[pts.length - 1];
+            x = p0.x + (p1.x - p0.x) * ease;
+            y = p0.y + (p1.y - p0.y) * ease - Math.sin(rawT * Math.PI) * 34;
+            if (Math.abs(p1.x - p0.x) > 4) unitMoveFlipRef.current.set(uid, p1.x < p0.x);
+          } else if (pts.length >= 2) {
+            const ease =
+              rawT < 0.5 ? 2 * rawT * rawT : 1 - Math.pow(-2 * rawT + 2, 2) / 2;
+            const segCount = pts.length - 1;
+            const scaled = Math.min(segCount - 0.0001, ease * segCount);
+            const segIdx = Math.floor(scaled);
+            const localT = scaled - segIdx;
+            const pA = pts[segIdx];
+            const pB = pts[segIdx + 1];
+            x = pA.x + (pB.x - pA.x) * localT;
+            y = pA.y + (pB.y - pA.y) * localT;
+            if (Math.abs(pB.x - pA.x) > 3) unitMoveFlipRef.current.set(uid, pB.x < pA.x);
+          }
           unitCurrPosRef.current.set(uid, { x, y });
           if (rawT < 1) {
             snap[uid] = { x, y };
@@ -448,13 +489,55 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
     }
 
     if (newDust.length > 0) {
-      setBattleDust((curr) => [...curr.slice(-16), ...newDust]);
+      setBattleDust((curr) => [...curr.slice(-20), ...newDust]);
       const ids = new Set(newDust.map((d) => d.id));
       setTimeout(() => {
         setBattleDust((curr) => curr.filter((p) => !ids.has(p.id)));
-      }, 480);
+      }, 520);
     }
   }, [combat]);
+
+  // Brief impact micro-shake on heavy combat events
+  useEffect(() => {
+    const fx = combat?.lastVisualEvent;
+    if (!fx || fx.id === prevFxIdRef.current) return;
+    prevFxIdRef.current = fx.id;
+    if (
+      fx.kind === 'damage' ||
+      fx.kind === 'fireball' ||
+      fx.kind === 'chain' ||
+      fx.kind === 'siege_wall' ||
+      fx.kind === 'spell' ||
+      fx.kind === 'tower'
+    ) {
+      setShakeNonce((n) => n + 1);
+    }
+  }, [combat?.lastVisualEvent]);
+
+  // Fast combat keyboard shortcuts (W/Space=Wait, D=Defend, M=Spellbook, Esc=Cancel/Close)
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!combat || combat.status !== 'active') return;
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      const key = e.key.toLowerCase();
+      if (key === 'escape') {
+        setSelectedSpell(null);
+        setSpellDrawerOpen(false);
+        setInspectedUnitUid(null);
+        return;
+      }
+      if (!isPlayerTurn) return;
+      if (key === 'd') onCombatAction({ type: 'defend' });
+      else if (key === 'w' || key === ' ') {
+        e.preventDefault();
+        onCombatAction({ type: 'wait' });
+      } else if (key === 'm' && activeHero && !combat.heroCastSpellThisRound[activeUnit!.side]) {
+        setSpellDrawerOpen((v) => !v);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [combat, isPlayerTurn, activeHero, activeUnit, onCombatAction]);
 
   useEffect(() => {
     return () => {
@@ -986,6 +1069,33 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
 
           <div
             ref={battleScrollRef}
+            onWheel={(e) => {
+              e.preventDefault();
+              const delta = e.deltaY < 0 ? 0.15 : -0.15;
+              setBattleZoom((z) => Math.min(2.5, Math.max(1, Number((z + delta).toFixed(2)))));
+            }}
+            onTouchStart={(e) => {
+              if (e.touches.length === 2) {
+                const dx = e.touches[0].clientX - e.touches[1].clientX;
+                const dy = e.touches[0].clientY - e.touches[1].clientY;
+                pinchStartRef.current = { dist: Math.hypot(dx, dy), zoom: battleZoom };
+              }
+            }}
+            onTouchMove={(e) => {
+              if (e.touches.length === 2 && pinchStartRef.current) {
+                e.preventDefault();
+                const dx = e.touches[0].clientX - e.touches[1].clientX;
+                const dy = e.touches[0].clientY - e.touches[1].clientY;
+                const dist = Math.hypot(dx, dy);
+                if (pinchStartRef.current.dist > 10) {
+                  const ratio = dist / pinchStartRef.current.dist;
+                  setBattleZoom(Math.min(2.5, Math.max(1, Number((pinchStartRef.current.zoom * ratio).toFixed(2)))));
+                }
+              }
+            }}
+            onTouchEnd={(e) => {
+              if (e.touches.length < 2) pinchStartRef.current = null;
+            }}
             onMouseDown={(e) => {
               if (e.button !== 0 || !battleScrollRef.current) return;
               battleDragRef.current = {
@@ -1018,7 +1128,10 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
             }`}
           >
             <div
-              className="relative shrink-0 m-auto flex flex-col items-center justify-end"
+              key={shakeNonce > 0 ? `stage_${shakeNonce}` : 'stage_0'}
+              className={`relative shrink-0 m-auto flex flex-col items-center justify-end ${
+                shakeNonce > 0 ? 'animate-screen-shake' : ''
+              }`}
               style={{
                 width: battleZoom <= 1 ? '100%' : `${Math.round(stageBaseW * battleZoom)}px`,
                 height: battleZoom <= 1 ? '100%' : `${Math.round(stageBaseH * battleZoom)}px`,
@@ -1033,7 +1146,47 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
                   className="absolute inset-0 w-full h-full object-cover object-center opacity-96 pointer-events-none"
                 />
               )}
-              <div className="absolute inset-0 bg-gradient-to-t from-black/40 via-transparent to-black/15 pointer-events-none" />
+              <div className="absolute inset-0 bg-gradient-to-t from-black/38 via-transparent to-black/14 pointer-events-none" />
+
+              {/* Biome-matched atmospheric drifting motes (pollen, sand, fireflies, snow, embers) */}
+              <div className="absolute inset-0 overflow-hidden pointer-events-none z-[5]">
+                {Array.from({ length: 14 }).map((_, mi) => {
+                  const moteColor = combat.isSiege
+                    ? '#FDBA74'
+                    : combat.terrain === 'sand'
+                    ? '#FDE68A'
+                    : combat.terrain === 'swamp'
+                    ? '#BEF264'
+                    : combat.terrain === 'mountain' || defHero?.faction === 'arcane' || defCastle?.faction === 'arcane'
+                    ? '#E0F2FE'
+                    : '#FEF9C3';
+                  const left = ((mi * 29 + 11) % 92) + 4;
+                  const top = ((mi * 41 + 17) % 82) + 8;
+                  const size = combat.terrain === 'swamp' || combat.isSiege ? 3 + (mi % 3) : 2.5 + (mi % 2);
+                  const dur = 6.5 + (mi % 5) * 1.8;
+                  const dx = combat.terrain === 'sand' ? 68 : 26 + (mi % 3) * 14;
+                  const dy = combat.terrain === 'mountain' ? 46 : -28 - (mi % 3) * 12;
+                  return (
+                    <span
+                      key={mi}
+                      className="absolute rounded-full animate-mote-drift"
+                      style={{
+                        left: `${left}%`,
+                        top: `${top}%`,
+                        width: `${size}px`,
+                        height: `${size}px`,
+                        backgroundColor: moteColor,
+                        boxShadow: `0 0 6px ${moteColor}`,
+                        animationDuration: `${dur}s`,
+                        animationDelay: `${-(mi * 0.9)}s`,
+                        ['--mote-dx' as string]: `${dx}px`,
+                        ['--mote-dy' as string]: `${dy}px`,
+                        ['--mote-op' as string]: combat.terrain === 'swamp' ? '0.68' : '0.45',
+                      }}
+                    />
+                  );
+                })}
+              </div>
 
           <svg
             width="100%"
@@ -1044,43 +1197,49 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
           >
             <defs>
               <radialGradient id="battleGroundAO" cx="50%" cy="50%" r="50%">
-                <stop offset="0%" stopColor="#050403" stopOpacity="0.78" />
-                <stop offset="55%" stopColor="#090705" stopOpacity="0.46" />
-                <stop offset="100%" stopColor="#090705" stopOpacity="0" />
+                <stop offset="0%" stopColor="#080705" stopOpacity="0.38" />
+                <stop offset="60%" stopColor="#0A0906" stopOpacity="0.18" />
+                <stop offset="100%" stopColor="#0A0906" stopOpacity="0" />
               </radialGradient>
               <radialGradient id="battleCastShadow" cx="50%" cy="50%" r="50%">
-                <stop offset="0%" stopColor="#0A0806" stopOpacity="0.52" />
-                <stop offset="68%" stopColor="#0A0806" stopOpacity="0.22" />
+                <stop offset="0%" stopColor="#0A0806" stopOpacity="0.26" />
+                <stop offset="66%" stopColor="#0A0806" stopOpacity="0.1" />
                 <stop offset="100%" stopColor="#0A0806" stopOpacity="0" />
               </radialGradient>
             </defs>
 
-            {/* Flanking Mounted Hero Commanders planted on battlefield horizon flanks */}
+            {/* Flanking Mounted Hero Commanders breathing on battlefield horizon flanks */}
             {atkHero && (
               <g pointerEvents="none">
-                <ellipse cx={-50} cy={42} rx={30} ry={9.5} fill="url(#battleCastShadow)" />
-                <ellipse cx={-56} cy={41} rx={27} ry={8.8} fill="url(#battleGroundAO)" />
-                <SvgSprite
-                  spriteKey={`hero_${atkHero.faction}`}
-                  x={-98}
-                  y={-52}
-                  width={84}
-                  height={94}
-                />
+                <ellipse cx={-52} cy={41} rx={28} ry={7.5} fill="url(#battleCastShadow)" />
+                <ellipse cx={-56} cy={41} rx={24} ry={6.5} fill="url(#battleGroundAO)" />
+                <g className="animate-unit-idle">
+                  <ArticulatedSvgSprite
+                    spriteKey={atkHero.mountSkin || `hero_${atkHero.faction}`}
+                    x={-98}
+                    y={-52}
+                    width={84}
+                    height={94}
+                    mode="idle"
+                  />
+                </g>
               </g>
             )}
             {defHero && (
               <g pointerEvents="none">
-                <ellipse cx={912} cy={42} rx={30} ry={9.5} fill="url(#battleCastShadow)" />
-                <ellipse cx={918} cy={41} rx={27} ry={8.8} fill="url(#battleGroundAO)" />
-                <SvgSprite
-                  spriteKey={`hero_${defHero.faction}`}
-                  x={876}
-                  y={-52}
-                  width={84}
-                  height={94}
-                  flipX
-                />
+                <ellipse cx={914} cy={41} rx={28} ry={7.5} fill="url(#battleCastShadow)" />
+                <ellipse cx={918} cy={41} rx={24} ry={6.5} fill="url(#battleGroundAO)" />
+                <g className="animate-unit-idle" style={{ animationDelay: '-1.3s' }}>
+                  <ArticulatedSvgSprite
+                    spriteKey={defHero.mountSkin || `hero_${defHero.faction}`}
+                    x={876}
+                    y={-52}
+                    width={84}
+                    height={94}
+                    flipX
+                    mode="idle"
+                  />
+                </g>
               </g>
             )}
             {/* Attacker War Machine Miniatures standing along the Left Ground Flank */}
@@ -1139,9 +1298,9 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
                   hexDistance(q, r, hoveredHex.q, hoveredHex.r) <= 1;
                 const isHighlighted = Boolean(unit && unit.uid === highlightedUnitUid);
 
-                let fill = 'rgba(0, 0, 0, 0.14)';
-                let stroke = 'rgba(240, 215, 145, 0.25)';
-                let strokeWidth = 0.85;
+                let fill = 'rgba(0, 0, 0, 0.06)';
+                let stroke = 'rgba(240, 215, 145, 0.14)';
+                let strokeWidth = 0.75;
 
                 if (obs?.kind === 'moat') {
                   fill = 'rgba(14, 116, 144, 0.56)';
@@ -1150,33 +1309,33 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
                 } else if (obs) {
                   fill =
                     obs.kind === 'wall' || obs.kind === 'gate'
-                      ? 'rgba(60, 56, 52, 0.82)'
-                      : 'rgba(30, 30, 28, 0.52)';
-                  stroke = 'rgba(20, 15, 10, 0.65)';
+                      ? 'rgba(60, 56, 52, 0.74)'
+                      : 'rgba(25, 22, 18, 0.24)';
+                  stroke = 'rgba(20, 15, 10, 0.35)';
                 } else if (isFireballSplash) {
                   fill = 'rgba(249, 115, 22, 0.45)';
                   stroke = '#FB923C';
                   strokeWidth = 2;
                 } else if (isAttackable) {
-                  fill = 'rgba(220, 38, 38, 0.35)';
+                  fill = 'rgba(220, 38, 38, 0.34)';
                   stroke = '#F87171';
                   strokeWidth = 2;
                 } else if (isPlannedFrom) {
-                  fill = 'rgba(234, 179, 8, 0.32)';
+                  fill = 'rgba(234, 179, 8, 0.3)';
                   stroke = '#FDE047';
-                  strokeWidth = 2.4;
+                  strokeWidth = 2.2;
                 } else if (isHighlighted) {
-                  fill = 'rgba(250, 204, 21, 0.34)';
+                  fill = 'rgba(250, 204, 21, 0.32)';
                   stroke = '#FEF08A';
-                  strokeWidth = 2.6;
+                  strokeWidth = 2.4;
                 } else if (isActive) {
-                  fill = 'rgba(245, 208, 97, 0.34)';
+                  fill = 'rgba(245, 208, 97, 0.26)';
                   stroke = '#FBE074';
-                  strokeWidth = 2.6;
+                  strokeWidth = 2.2;
                 } else if (isReachable) {
-                  fill = 'rgba(34, 197, 94, 0.20)';
-                  stroke = 'rgba(134, 239, 172, 0.72)';
-                  strokeWidth = 1.2;
+                  fill = 'rgba(34, 197, 94, 0.16)';
+                  stroke = 'rgba(134, 239, 172, 0.58)';
+                  strokeWidth = 1.1;
                 }
 
                 // Friendly spell target highlight
@@ -1325,68 +1484,86 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
                       </g>
                     )}
 
-                    {/* Grounded Natural Obstacles with Ambient Occlusion & Cast Shadows */}
-                    {obs && obs.kind !== 'wall' && obs.kind !== 'gate' && obs.kind !== 'moat' && (
-                      <g pointerEvents="none">
-                        <ellipse cx={x + 5} cy={y + 11.5} rx="22" ry="7.2" fill="url(#battleCastShadow)" />
-                        <ellipse cx={x} cy={y + 10.5} rx="19" ry="6.2" fill="url(#battleGroundAO)" />
-                        {obs.kind === 'tree' ? (
-                          <>
-                            <rect x={x - 3.5} y={y - 2} width="7" height="13" rx="1" fill="#4A2E19" stroke="#1C1208" strokeWidth="1" />
-                            <ellipse cx={x} cy={y - 7} rx="14" ry="10" fill="#14532D" stroke="#0C2916" strokeWidth="1.2" />
-                            <ellipse cx={x - 4} cy={y - 10} rx="9" ry="7" fill="#166534" />
-                            <ellipse cx={x + 3} cy={y - 12} rx="6" ry="5" fill="#1E7D41" opacity="0.8" />
-                          </>
-                        ) : obs.kind === 'ruin' ? (
-                          <>
-                            <rect x={x - 14} y={y + 4} width="28" height="7" rx="1" fill="#57534E" stroke="#1C1917" strokeWidth="1.1" />
-                            <rect x={x - 10} y={y - 13} width="7" height="18" fill="#78716C" stroke="#1C1917" strokeWidth="1.1" />
-                            <rect x={x + 3} y={y - 6} width="7" height="11" fill="#68635E" stroke="#1C1917" strokeWidth="1.1" />
-                            <rect x={x - 11} y={y - 15} width="9" height="3" fill="#A8A29E" stroke="#1C1917" strokeWidth="0.9" />
-                          </>
-                        ) : (
-                          <>
-                            <polygon
-                              points={`${x - 16},${y + 10.5} ${x - 9},${y - 4} ${x + 2},${y - 11} ${x + 12},${y - 3} ${x + 16},${y + 10.5}`}
-                              fill="#57534E"
-                              stroke="#1C1917"
-                              strokeWidth="1.3"
-                            />
-                            <polygon
-                              points={`${x - 9},${y - 4} ${x + 2},${y - 11} ${x + 5},${y + 2} ${x - 8},${y + 8}`}
-                              fill="#78716C"
-                              opacity="0.72"
-                            />
-                          </>
-                        )}
-                      </g>
-                    )}
+                    {/* Painted Biome-Matched Natural Obstacles replacing primitive SVG shapes */}
+                    {obs && obs.kind !== 'wall' && obs.kind !== 'gate' && obs.kind !== 'moat' && (() => {
+                      const obsSpriteKey =
+                        obs.kind === 'tree'
+                          ? combat.terrain === 'sand'
+                            ? 'forest_palm'
+                            : combat.terrain === 'swamp'
+                            ? 'forest_willow'
+                            : combat.terrain === 'mountain'
+                            ? 'forest_pine'
+                            : 'forest_oak'
+                          : obs.kind === 'ruin'
+                          ? combat.terrain === 'sand'
+                            ? 'decor_obelisk'
+                            : 'prop_ruin_pillars'
+                          : combat.terrain === 'sand'
+                          ? 'decor_sand_rocks'
+                          : combat.terrain === 'mountain'
+                          ? 'decor_crystals'
+                          : 'prop_boulder_cluster';
+                      const obsW = obs.kind === 'tree' ? 68 : 54;
+                      const obsH = obs.kind === 'tree' ? 64 : 50;
+                      const flipObs = (q + r) % 2 === 1;
+                      return (
+                        <g pointerEvents="none">
+                          <ellipse cx={x + 4} cy={y + 11} rx={obsW * 0.34} ry="6" fill="url(#battleCastShadow)" />
+                          <ellipse cx={x} cy={y + 11} rx={obsW * 0.28} ry="4.8" fill="url(#battleGroundAO)" />
+                          <SvgSprite
+                            spriteKey={obsSpriteKey}
+                            x={x - obsW / 2}
+                            y={y + 12 - obsH}
+                            width={obsW}
+                            height={obsH}
+                            flipX={flipObs}
+                          />
+                        </g>
+                      );
+                    })()}
                   </g>
                 );
               })
             )}
 
-            {/* Layer 2: Move / Charge Path Preview Dots */}
-            {previewPath.length > 0 && activeUnit && (
-              <g pointerEvents="none">
-                {previewPath.map((step, i) => {
-                  const pt = combatHexPos(step.q, step.r);
-                  const isLast = i === previewPath.length - 1;
-                  return (
-                    <circle
-                      key={`pp_${step.q}_${step.r}`}
-                      cx={pt.x}
-                      cy={pt.y}
-                      r={isLast ? 5.5 : 3.5}
-                      fill={plannedAttackFromHex ? '#FDE047' : '#4ADE80'}
-                      stroke="#0F172A"
-                      strokeWidth="1.4"
-                      opacity="0.92"
-                    />
-                  );
-                })}
-              </g>
-            )}
+            {/* Layer 2: Animated Marching Move / Charge Path Preview Line */}
+            {previewPath.length > 0 && activeUnit && (() => {
+              const startPt = combatHexPos(activeUnit.q, activeUnit.r);
+              const pts = [startPt, ...previewPath.map((s) => combatHexPos(s.q, s.r))];
+              const polyStr = pts.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
+              const lastPt = pts[pts.length - 1];
+              const pathColor = plannedAttackFromHex ? '#FDE047' : '#4ADE80';
+              return (
+                <g pointerEvents="none">
+                  <polyline
+                    points={polyStr}
+                    fill="none"
+                    stroke="rgba(10,12,8,0.55)"
+                    strokeWidth="5"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                  <polyline
+                    points={polyStr}
+                    fill="none"
+                    stroke={pathColor}
+                    strokeWidth="2.8"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    className="animate-path-dash"
+                  />
+                  <circle
+                    cx={lastPt.x}
+                    cy={lastPt.y}
+                    r="6.5"
+                    fill={pathColor}
+                    stroke="#0F172A"
+                    strokeWidth="1.6"
+                  />
+                </g>
+              );
+            })()}
 
             {/* Layer 2B: Movement Dust Puffs */}
             <g pointerEvents="none">
@@ -1439,7 +1616,15 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
                 isMoving && unitMoveFlipRef.current.has(unit.uid)
                   ? unitMoveFlipRef.current.get(unit.uid)!
                   : unit.side === 'defender';
-              const bodyAnimClass = isHitUnit ? 'animate-hit-shake' : lungeClass;
+              const bodyAnimClass = isHitUnit
+                ? 'animate-hit-shake'
+                : lungeClass
+                ? lungeClass
+                : !isMoving
+                ? 'animate-unit-idle'
+                : '';
+              const idleDelay = -((unit.q * 7 + unit.r * 13) % 10) * 0.27;
+              const isTurnUnit = unit.uid === combat.activeUnitUid;
               const shadowAnimClass = isMoving
                 ? isFlying
                   ? 'animate-shadow-fly'
@@ -1472,21 +1657,34 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
                 >
                   {/* Soft ambient occlusion & directional cast shadow anchored directly under feet */}
                   <ellipse
-                    cx={6}
-                    cy={feetY + 0.5}
-                    rx={spriteSize * 0.34}
-                    ry={8.2}
+                    cx={5}
+                    cy={feetY}
+                    rx={spriteSize * 0.31}
+                    ry={6.5}
                     fill="url(#battleCastShadow)"
                     className={shadowAnimClass}
                   />
                   <ellipse
                     cx={0}
                     cy={feetY - 0.5}
-                    rx={spriteSize * 0.31}
-                    ry={7.6}
+                    rx={spriteSize * 0.27}
+                    ry={5.6}
                     fill="url(#battleGroundAO)"
                     className={shadowAnimClass}
                   />
+                  {isTurnUnit && combat.status === 'active' && (
+                    <ellipse
+                      cx={0}
+                      cy={feetY - 1}
+                      rx={spriteSize * 0.35}
+                      ry={9.2}
+                      fill="none"
+                      stroke="#FDE047"
+                      strokeWidth="2.4"
+                      className="animate-active-ring"
+                      pointerEvents="none"
+                    />
+                  )}
                   {isHighlighted && (
                     <ellipse
                       cx={0}
@@ -1509,6 +1707,7 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
                         : `${unit.uid}_idle`
                     }
                     className={bodyAnimClass}
+                    style={bodyAnimClass === 'animate-unit-idle' ? { animationDelay: `${idleDelay}s` } : undefined}
                   >
                     <ArticulatedSvgSprite
                       spriteKey={unit.creatureId}
@@ -1708,32 +1907,113 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
                   />
                 )}
 
-                {/* Ranged / Guard Tower glowing tracer */}
+                {/* Melee slash arc & radial spark burst on hit */}
+                {fx.kind === 'damage' && (
+                  <g>
+                    <path
+                      d={`M${fxPos.x - 26} ${fxPos.y - 42} Q${fxPos.x + 8} ${fxPos.y - 18} ${fxPos.x - 6} ${fxPos.y + 8}`}
+                      fill="none"
+                      stroke="#FFFBEB"
+                      strokeWidth="4.5"
+                      strokeLinecap="round"
+                      className="animate-slash-arc"
+                    />
+                    <path
+                      d={`M${fxPos.x - 22} ${fxPos.y - 38} Q${fxPos.x + 12} ${fxPos.y - 16} ${fxPos.x - 2} ${fxPos.y + 6}`}
+                      fill="none"
+                      stroke="#FDE047"
+                      strokeWidth="2.4"
+                      strokeLinecap="round"
+                      className="animate-slash-arc"
+                    />
+                    {[
+                      [-24, -28],
+                      [26, -24],
+                      [18, -42],
+                      [-18, -10],
+                      [24, 2],
+                      [-8, -46],
+                    ].map(([sx, sy], si) => (
+                      <circle
+                        key={si}
+                        cx={fxPos.x}
+                        cy={fxPos.y - 18}
+                        r={2.8}
+                        fill={si % 2 === 0 ? '#FEF08A' : '#FB923C'}
+                        className="animate-impact-spark"
+                        style={{
+                          ['--sx' as string]: `${sx}px`,
+                          ['--sy' as string]: `${sy}px`,
+                        }}
+                      />
+                    ))}
+                  </g>
+                )}
+
+                {/* Ranged / Guard Tower glowing flying projectile + burst */}
                 {(fx.kind === 'ranged' || fx.kind === 'tower') &&
                   fx.fromQ !== undefined &&
-                  fx.fromR !== undefined && (
-                    <g>
-                      <line
-                        x1={combatHexPos(fx.fromQ, fx.fromR).x}
-                        y1={combatHexPos(fx.fromQ, fx.fromR).y - 18}
-                        x2={fxPos.x}
-                        y2={fxPos.y - 18}
-                        stroke={fx.kind === 'tower' ? '#FB923C' : '#FDE047'}
-                        strokeWidth={fx.kind === 'tower' ? '3.2' : '2.5'}
-                        strokeDasharray="6 4"
-                        opacity="0.92"
-                      />
-                      <circle
-                        cx={fxPos.x}
-                        cy={fxPos.y}
-                        r="14"
-                        fill="none"
-                        stroke={fx.kind === 'tower' ? '#FB923C' : '#FDE047'}
-                        strokeWidth="2.5"
-                        className="animate-aura-expand"
-                      />
-                    </g>
-                  )}
+                  fx.fromR !== undefined && (() => {
+                    const startPt = combatHexPos(fx.fromQ, fx.fromR);
+                    const dx = fxPos.x - startPt.x;
+                    const dy = fxPos.y - startPt.y;
+                    const angle = (Math.atan2(dy, dx) * 180) / Math.PI;
+                    const color = fx.kind === 'tower' ? '#FB923C' : '#FDE047';
+                    return (
+                      <g>
+                        <line
+                          x1={startPt.x}
+                          y1={startPt.y - 20}
+                          x2={fxPos.x}
+                          y2={fxPos.y - 20}
+                          stroke={color}
+                          strokeWidth="1.6"
+                          strokeDasharray="6 6"
+                          opacity="0.35"
+                        />
+                        <g
+                          className="animate-projectile-race"
+                          style={{
+                            ['--dx' as string]: `${dx}px`,
+                            ['--dy' as string]: `${dy}px`,
+                          }}
+                        >
+                          <g transform={`translate(${startPt.x}, ${startPt.y - 20}) rotate(${angle})`}>
+                            <line x1="-14" y1="0" x2="8" y2="0" stroke={color} strokeWidth="3.2" strokeLinecap="round" />
+                            <polygon points="10,0 3,-4 3,4" fill="#FFFFFF" />
+                          </g>
+                        </g>
+                        <circle
+                          cx={fxPos.x}
+                          cy={fxPos.y - 16}
+                          r="16"
+                          fill="none"
+                          stroke={color}
+                          strokeWidth="2.8"
+                          className="animate-aura-expand"
+                        />
+                        {[
+                          [-18, -22],
+                          [18, -18],
+                          [14, 12],
+                          [-14, 14],
+                        ].map(([sx, sy], si) => (
+                          <circle
+                            key={si}
+                            cx={fxPos.x}
+                            cy={fxPos.y - 18}
+                            r="2.4"
+                            fill="#FEF08A"
+                            className="animate-impact-spark"
+                            style={{
+                              ['--sx' as string]: `${sx}px`,
+                              ['--sy' as string]: `${sy}px`,
+                            }}
+                          />
+                        ))}
+                      </g>
+                    );
+                  })()}
 
                 {/* Floating Label */}
                 <g className="animate-damage-float">
