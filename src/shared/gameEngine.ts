@@ -932,13 +932,12 @@ function evaluateNeutralDiplomacy(
   const heroPower = estimateArmyPower(hero.army);
   const guardPower = estimateArmyPower(obj.guardedBy || []);
   const powerRatio = heroPower / Math.max(1, guardPower);
-  const strengthBonus = powerRatio >= 2.2 ? 22 : powerRatio >= 1.5 ? 14 : powerRatio >= 1.1 ? 7 : 0;
-
-  // Higher-tier creatures are slightly prouder, while knight stats steadily sway them
-  const tierPenalty = Math.max(0, (def.tier - 2) * 3.5);
-  const freeChance = Math.min(62, Math.max(8, Math.round(9 + diplomacyScore * 0.65 + strengthBonus - tierPenalty)));
-  const buyChance = Math.min(44, Math.max(18, Math.round(22 + diplomacyScore * 0.35)));
-  const totalOfferChance = Math.min(88, freeChance + buyChance);
+  // Higher-tier creatures are prouder; diplomacy offers happen only occasionally (never every battle)
+  const tierPenalty = Math.max(0, (def.tier - 2) * 3);
+  const strengthBonus = powerRatio >= 2.2 ? 9 : powerRatio >= 1.5 ? 5 : powerRatio >= 1.1 ? 2 : 0;
+  const freeChance = Math.min(18, Math.max(3, Math.round(3 + diplomacyScore * 0.22 + strengthBonus * 0.55 - tierPenalty)));
+  const buyChance = Math.min(26, Math.max(9, Math.round(9 + diplomacyScore * 0.24 + strengthBonus * 0.45)));
+  const totalOfferChance = Math.min(42, freeChance + buyChance);
 
   const roll = Math.random() * 100;
   if (roll >= totalOfferChance) return null;

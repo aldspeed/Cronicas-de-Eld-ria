@@ -227,6 +227,7 @@ function sampleBiomeContext(
   let forestCount = 0;
   let mountainCount = 0;
   let nearWater = false;
+  let nearRoad = false;
   let sameRing1 = 0;
   let sameRing2 = 0;
 
@@ -246,6 +247,8 @@ function sampleBiomeContext(
         else if (nt === 'water') {
           waterCount += weight;
           if (dist === 1) nearWater = true;
+        } else if (nt === 'road') {
+          nearRoad = true;
         } else if (nt === 'forest') forestCount += weight;
         else if (nt === 'mountain') mountainCount += weight;
         if (nt === targetTerrain) {
@@ -256,7 +259,7 @@ function sampleBiomeContext(
     }
   }
 
-  return { sandCount, swampCount, waterCount, forestCount, mountainCount, nearWater, sameRing1, sameRing2 };
+  return { sandCount, swampCount, waterCount, forestCount, mountainCount, nearWater, nearRoad, sameRing1, sameRing2 };
 }
 
 export function getForestVariantSpec(
@@ -285,31 +288,38 @@ export function getForestVariantSpec(
     if (isCore) key = h2 % 3 === 0 ? 'forest_redwood' : 'forest_taiga';
     else if (isEdge) key = h2 % 2 === 0 ? 'forest_birch' : 'forest_saplings';
     else key = h2 % 3 === 0 ? 'forest_birch' : h2 % 2 === 0 ? 'forest_pine' : 'forest_taiga';
+  } else if (ctx.nearRoad && !isCore) {
+    // Tall, structured corridor species along roads to visually frame & guide paths
+    const patch = regionNoise(q, r, 10, 53);
+    if (patch < 0.28) key = h2 % 3 === 0 ? 'forest_pine' : 'forest_cypress';
+    else if (patch < 0.54) key = h2 % 3 === 0 ? 'forest_birch' : 'forest_oak';
+    else if (patch < 0.78) key = h2 % 3 === 0 ? 'forest_autumn' : 'forest_blossom';
+    else key = h2 % 2 === 0 ? 'forest_cypress' : 'forest_elder_oak';
   } else {
-    const patch = regionNoise(q, r, 7, 13);
+    const patch = regionNoise(q, r, 8, 13);
     if (isEdge) {
-      if (patch < 0.24) key = h2 % 2 === 0 ? 'forest_saplings' : 'forest_pine';
-      else if (patch < 0.48) key = h2 % 2 === 0 ? 'forest_birch' : 'forest_autumn';
-      else if (patch < 0.7) key = h2 % 2 === 0 ? 'forest_blossom' : 'forest_saplings';
-      else key = h2 % 2 === 0 ? 'forest_cypress' : 'forest_saplings';
+      if (patch < 0.26) key = h2 % 2 === 0 ? 'forest_saplings' : 'forest_pine';
+      else if (patch < 0.5) key = h2 % 2 === 0 ? 'forest_birch' : 'forest_autumn';
+      else if (patch < 0.74) key = h2 % 2 === 0 ? 'forest_blossom' : 'forest_saplings';
+      else key = h2 % 2 === 0 ? 'forest_cypress' : 'forest_oak';
     } else if (isCore) {
-      if (patch < 0.26) key = h2 % 3 === 0 ? 'forest_taiga' : 'forest_redwood';
-      else if (patch < 0.5) key = h2 % 3 === 0 ? 'prop_forest' : 'forest_elder_oak';
-      else if (patch < 0.72) key = h2 % 2 === 0 ? 'forest_redwood' : 'prop_forest';
+      if (patch < 0.28) key = h2 % 3 === 0 ? 'forest_taiga' : 'forest_redwood';
+      else if (patch < 0.54) key = h2 % 3 === 0 ? 'prop_forest' : 'forest_elder_oak';
+      else if (patch < 0.76) key = h2 % 2 === 0 ? 'forest_redwood' : 'prop_forest';
       else key = h2 % 3 === 0 ? 'forest_autumn' : 'forest_elder_oak';
     } else {
-      if (patch < 0.18) key = h2 % 3 === 0 ? 'forest_taiga' : 'forest_pine';
-      else if (patch < 0.34) key = h2 % 3 === 0 ? 'forest_birch' : 'forest_autumn';
-      else if (patch < 0.5) key = h2 % 3 === 0 ? 'forest_oak' : 'forest_cypress';
-      else if (patch < 0.66) key = h2 % 3 === 0 ? 'forest_blossom' : 'forest_birch';
-      else if (patch < 0.82) key = h2 % 3 === 0 ? 'prop_forest' : 'forest_oak';
+      if (patch < 0.2) key = h2 % 3 === 0 ? 'forest_taiga' : 'forest_pine';
+      else if (patch < 0.38) key = h2 % 3 === 0 ? 'forest_birch' : 'forest_autumn';
+      else if (patch < 0.56) key = h2 % 3 === 0 ? 'forest_oak' : 'forest_cypress';
+      else if (patch < 0.72) key = h2 % 3 === 0 ? 'forest_blossom' : 'forest_birch';
+      else if (patch < 0.86) key = h2 % 3 === 0 ? 'prop_forest' : 'forest_oak';
       else key = h2 % 3 === 0 ? 'forest_elder_oak' : 'forest_redwood';
     }
   }
 
   const base = FOREST_DIMENSIONS[key] || FOREST_DIMENSIONS.forest_oak;
-  const depthScale = isCore ? 1.07 : isEdge ? 0.86 : 0.98;
-  const jitterScale = 0.92 + (hVal % 17) * 0.012;
+  const depthScale = isCore ? 1.09 : ctx.nearRoad ? 0.96 : isEdge ? 0.88 : 1.0;
+  const jitterScale = 0.93 + (hVal % 15) * 0.011;
   const totalScale = depthScale * jitterScale;
   const w = Math.round(base.w * totalScale);
   const h = Math.round(base.h * totalScale);
@@ -341,7 +351,7 @@ export function getMountainVariantSpec(
   const h2 = propHash(q + 23, r + 41);
   const ctx = sampleBiomeContext(q, r, 'mountain', getTerrainAt);
   const isCore = ctx.sameRing1 >= 4 || (ctx.sameRing1 >= 3 && ctx.sameRing2 >= 6);
-  const isEdge = ctx.sameRing1 <= 1;
+  const isEdge = ctx.sameRing1 <= 2;
 
   let key = 'mountain_highland';
   if (ctx.sandCount >= 2 && ctx.sandCount >= ctx.swampCount) {
@@ -353,24 +363,24 @@ export function getMountainVariantSpec(
     else if (isEdge) key = h2 % 3 === 0 ? 'mountain_foothills' : 'mountain_highland';
     else key = h2 % 3 === 0 ? 'mountain_volcano_crater' : 'mountain_volcanic';
   } else {
-    // Temperate & alpine ranges: cohesive alpine snow vs granite highlands (no desert mesa or stray lava)
-    const patch = regionNoise(q, r, 10, 29);
+    // Temperate & alpine ranges: smooth transition from outer foothills into cohesive snow/granite peaks
+    const patch = regionNoise(q, r, 12, 29);
     if (isEdge) {
-      key = patch < 0.7 ? 'mountain_foothills' : 'mountain_highland';
+      key = patch < 0.72 ? 'mountain_foothills' : 'mountain_highland';
     } else if (isCore) {
-      if (patch < 0.42) key = h2 % 2 === 0 ? 'mountain_icy_spire' : 'mountain_snow';
-      else if (patch < 0.72) key = h2 % 3 === 0 ? 'mountain_icy_spire' : 'prop_mountain';
+      if (patch < 0.46) key = h2 % 2 === 0 ? 'mountain_icy_spire' : 'mountain_snow';
+      else if (patch < 0.76) key = h2 % 3 === 0 ? 'mountain_icy_spire' : 'prop_mountain';
       else key = h2 % 3 === 0 ? 'mountain_snow' : 'mountain_highland';
     } else {
       if (patch < 0.36) key = h2 % 3 === 0 ? 'mountain_icy_spire' : 'mountain_snow';
-      else if (patch < 0.7) key = h2 % 3 === 0 ? 'prop_mountain' : 'mountain_highland';
+      else if (patch < 0.72) key = h2 % 3 === 0 ? 'prop_mountain' : 'mountain_highland';
       else key = h2 % 2 === 0 ? 'mountain_snow' : 'prop_mountain';
     }
   }
 
   const base = MOUNTAIN_DIMENSIONS[key] || MOUNTAIN_DIMENSIONS.mountain_highland;
-  const depthScale = isCore ? 1.09 : isEdge ? 0.85 : 0.99;
-  const jitterScale = 0.92 + (hVal % 15) * 0.013;
+  const depthScale = isCore ? 1.11 : isEdge ? 0.87 : 1.0;
+  const jitterScale = 0.93 + (hVal % 13) * 0.012;
   const totalScale = depthScale * jitterScale;
   const w = Math.round(base.w * totalScale);
   const h = Math.round(base.h * totalScale);
@@ -458,10 +468,9 @@ export function getMicroPropAt(
   }
 
   // Decide passable low ground dressing vs solid landmark obstacle
-  // Higher clustered coverage fills open plains with rich biome-authentic details
-  // while passableCount >= 5 strictly protects movement corridors.
+  // Strictly anchor boulders near mountains and thickets/logs near forests so nothing looks randomly dropped
   const dressingChance = cluster > 0.5 ? 490 : cluster > 0.24 ? 320 : 185;
-  const landmarkChance = passableCount >= 5 ? (cluster > 0.54 ? 138 : cluster > 0.28 ? 84 : 46) : 0;
+  const landmarkChance = passableCount >= 5 ? (cluster > 0.54 ? 120 : cluster > 0.28 ? 72 : 38) : 0;
 
   let chosen: MicroPropKey | null = null;
 
@@ -469,12 +478,13 @@ export function getMicroPropAt(
   if (nearRoad && passableCount >= 5 && hVal < 118) {
     const roadProps: MicroPropKey[] =
       terrain === 'sand'
-        ? ['decor_signpost', 'decor_wagon', 'decor_obelisk', 'decor_sand_rocks']
+        ? ['decor_signpost', 'decor_wagon', 'decor_obelisk']
         : terrain === 'swamp'
         ? ['decor_signpost', 'decor_cairn', 'decor_ivy_wall', 'decor_obelisk']
         : ['decor_signpost', 'decor_wagon', 'decor_hay', 'decor_well', 'decor_ivy_wall', 'decor_statue'];
     chosen = roadProps[h2 % roadProps.length];
-  } else if (nearMountain && passableCount >= 5 && hVal < 158) {
+  } else if (nearMountain && passableCount >= 5 && hVal < 168) {
+    // Talus boulders & cairns naturally hug mountain range feet
     const mtnProps: MicroPropKey[] =
       terrain === 'sand'
         ? ['decor_sand_rocks', 'decor_cairn', 'decor_obelisk']
@@ -482,21 +492,28 @@ export function getMicroPropAt(
         ? ['prop_boulder_cluster', 'decor_cairn', 'decor_obelisk', 'decor_stones']
         : ['decor_crystals', 'prop_boulder_cluster', 'decor_stones', 'decor_cairn'];
     chosen = mtnProps[h2 % mtnProps.length];
+  } else if (nearForest && passableCount >= 5 && hVal < 142) {
+    // Undergrowth thickets & fallen logs naturally skirt forest walls
+    const forestEdgeProps: MicroPropKey[] =
+      terrain === 'sand'
+        ? ['decor_cactus', 'decor_sand_rocks']
+        : terrain === 'swamp'
+        ? ['prop_fallen_log', 'prop_thicket', 'decor_mushrooms', 'decor_reeds']
+        : ['prop_thicket', 'prop_fallen_log', 'decor_mushrooms', 'decor_ivy_wall'];
+    chosen = forestEdgeProps[h2 % forestEdgeProps.length];
   } else if (nearWater && terrain !== 'sand' && hVal < 290) {
     chosen = h2 % 3 === 0 ? 'decor_stones' : 'decor_reeds';
   } else if (hVal < landmarkChance) {
     if (terrain === 'sand') {
-      const sandSolid: MicroPropKey[] = ['decor_cactus', 'decor_sand_rocks', 'decor_sand_rocks', 'decor_statue', 'decor_obelisk'];
+      const sandSolid: MicroPropKey[] = ['decor_cactus', 'decor_cactus', 'decor_statue', 'decor_obelisk'];
       chosen = sandSolid[h2 % sandSolid.length];
     } else if (terrain === 'swamp') {
-      const swampSolid: MicroPropKey[] = ['prop_fallen_log', 'prop_thicket', 'decor_cairn', 'decor_obelisk', 'decor_ivy_wall', 'prop_ruin_pillars'];
+      const swampSolid: MicroPropKey[] = ['prop_ruin_pillars', 'decor_cairn', 'decor_obelisk', 'decor_ivy_wall'];
       chosen = swampSolid[h2 % swampSolid.length];
     } else {
+      // Open countryside landmarks only — no stray boulders or random thickets in bare meadows
       const grassSolid: MicroPropKey[] = [
-        'prop_boulder_cluster',
         'prop_ruin_pillars',
-        'prop_thicket',
-        'prop_fallen_log',
         'decor_well',
         'decor_statue',
         'decor_obelisk',
@@ -510,8 +527,7 @@ export function getMicroPropAt(
     }
   } else if (hVal < landmarkChance + dressingChance) {
     if (terrain === 'sand') {
-      if (h2 % 3 === 0) chosen = 'decor_sand_rocks';
-      else if (h2 % 5 === 0) chosen = 'decor_cactus';
+      if (h2 % 4 === 0) chosen = 'decor_cactus';
       else if (h2 % 7 === 0) chosen = 'decor_stones';
     } else if (terrain === 'swamp') {
       const swampSoft: MicroPropKey[] = ['decor_reeds', 'decor_reeds', 'decor_mushrooms', 'decor_stones'];

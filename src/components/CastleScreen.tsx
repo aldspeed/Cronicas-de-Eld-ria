@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   X,
   Hammer,
@@ -17,6 +17,8 @@ import {
   Check,
   Lock,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   ChevronUp,
   ArrowUpCircle,
   Star,
@@ -56,6 +58,8 @@ import { ResourceBar, ResourceIcon } from './ResourceBar.tsx';
 
 interface CastleScreenProps {
   castle: Castle;
+  ownedCastles?: Castle[];
+  onSwitchCastle?: (castleId: string) => void;
   resources: Resources;
   visitingHero: Hero | null;
   canControl: boolean;
@@ -149,6 +153,8 @@ const WarMachineEmblem: React.FC<{ id: WarMachineId }> = ({ id }) => {
 
 export const CastleScreen: React.FC<CastleScreenProps> = ({
   castle,
+  ownedCastles,
+  onSwitchCastle,
   resources,
   visitingHero,
   canControl,
@@ -165,6 +171,7 @@ export const CastleScreen: React.FC<CastleScreenProps> = ({
 }) => {
   const [tab, setTab] = useState<TownTab>('recruit');
   const [imgError, setImgError] = useState(false);
+  const [switcherOpen, setSwitcherOpen] = useState(false);
   const [tradeFrom, setTradeFrom] = useState<ResourceType>('wood');
   const [tradeTo, setTradeTo] = useState<ResourceType>('gems');
   const [selectedTransfer, setSelectedTransfer] = useState<{
@@ -177,6 +184,21 @@ export const CastleScreen: React.FC<CastleScreenProps> = ({
   const [rumorIdx, setRumorIdx] = useState<number>(() =>
     Math.floor(castle.name.length % TAVERN_RUMORS.length)
   );
+
+  useEffect(() => {
+    setImgError(false);
+    setSwitcherOpen(false);
+    setSelectedTransfer(null);
+    setRecruitModalCreatureId(null);
+  }, [castle.id]);
+
+  const canSwitchCity = Boolean(ownedCastles && ownedCastles.length > 1 && onSwitchCastle);
+  const currentCastleIdx = ownedCastles ? ownedCastles.findIndex((c) => c.id === castle.id) : -1;
+  const switchByOffset = (delta: number) => {
+    if (!ownedCastles || ownedCastles.length < 2 || !onSwitchCastle || currentCastleIdx < 0) return;
+    const nextIdx = (currentCastleIdx + delta + ownedCastles.length) % ownedCastles.length;
+    onSwitchCastle(ownedCastles[nextIdx].id);
+  };
 
   const buildingsDef = getFactionBuildings(castle.faction);
   const buildingIds = Object.keys(buildingsDef) as BuildingId[];
@@ -434,15 +456,90 @@ export const CastleScreen: React.FC<CastleScreenProps> = ({
             </h2>
           </div>
 
-          {/* Exit Door Button Top-Right */}
-          <button
-            type="button"
-            onClick={onClose}
-            className="homm-btn absolute top-3 right-3 z-20 px-3 py-1.5 text-xs font-display font-semibold flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
-          >
-            <X className="w-4 h-4" />
-            Sair
-          </button>
+          {/* Town Switcher & Exit Controls Top-Right */}
+          <div className="absolute top-3 right-3 z-20 flex items-center gap-1.5">
+            {canSwitchCity && ownedCastles && onSwitchCastle && (
+              <div className="relative flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => switchByOffset(-1)}
+                  className="homm-btn p-1.5 cursor-pointer"
+                  title="Cidade anterior"
+                  aria-label="Cidade anterior"
+                >
+                  <ChevronLeft className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSwitcherOpen((v) => !v)}
+                  className={`homm-btn px-2.5 py-1.5 text-xs font-display flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
+                    switcherOpen ? 'border-[#F4CE52]' : ''
+                  }`}
+                  title="Trocar entre suas cidades"
+                >
+                  <CastleIcon className="w-3.5 h-3.5 text-[#F4CE52] shrink-0" />
+                  <span>
+                    {currentCastleIdx + 1}/{ownedCastles.length}
+                  </span>
+                  <ChevronDown
+                    className={`w-3.5 h-3.5 transition-transform ${switcherOpen ? 'rotate-180' : ''}`}
+                  />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => switchByOffset(1)}
+                  className="homm-btn p-1.5 cursor-pointer"
+                  title="Próxima cidade"
+                  aria-label="Próxima cidade"
+                >
+                  <ChevronRight className="w-4 h-4" />
+                </button>
+
+                {switcherOpen && (
+                  <div className="absolute right-0 top-full mt-1.5 w-60 max-h-56 overflow-y-auto homm-panel border-2 border-[#D4AF37] shadow-2xl p-1.5 space-y-1 z-30">
+                    <div className="text-[10px] font-display text-[#E5C25C] px-1 pb-1 border-b border-[#6E5225]/60">
+                      Suas Cidades ({ownedCastles.length})
+                    </div>
+                    {ownedCastles.map((c) => {
+                      const isCurrent = c.id === castle.id;
+                      return (
+                        <button
+                          key={c.id}
+                          type="button"
+                          onClick={() => {
+                            setSwitcherOpen(false);
+                            onSwitchCastle(c.id);
+                          }}
+                          className={`w-full p-2 flex items-center gap-2 text-left homm-slot cursor-pointer ${
+                            isCurrent ? 'homm-slot-selected' : 'hover:border-[#F0CE68]'
+                          }`}
+                        >
+                          <CastleIcon className="w-4 h-4 text-[#F0CE68] shrink-0" />
+                          <div className="min-w-0 flex-1">
+                            <div className="text-xs font-display font-bold text-[#FFF2CE] truncate">
+                              {c.name}
+                            </div>
+                            <div className="text-[10px] text-[#C8B288] truncate">
+                              {FACTIONS[c.faction].name} · {getCastleDailyIncome(c).toLocaleString('pt-BR')} Ouro/dia
+                            </div>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
+
+            <button
+              type="button"
+              onClick={onClose}
+              className="homm-btn px-3 py-1.5 text-xs font-display font-semibold flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+              Sair
+            </button>
+          </div>
 
           {/* Interactive Clickable Building Hotspots on Panorama */}
           {hotspots.map((spot) => (

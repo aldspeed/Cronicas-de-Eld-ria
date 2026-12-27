@@ -3,6 +3,7 @@ import {
   BookOpen,
   Bot,
   Castle as CastleIcon,
+  ChevronDown,
   Coins,
   Crown,
   Globe,
@@ -194,6 +195,8 @@ export default function App() {
   const [gameState, setGameState] = useState<GameState | null>(null);
   const [openCastleId, setOpenCastleId] = useState<string | null>(null);
   const [openHeroId, setOpenHeroId] = useState<string | null>(null);
+  const [cityPickerOpen, setCityPickerOpen] = useState(false);
+  const [heroPickerOpen, setHeroPickerOpen] = useState(false);
   const [showGrid] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [gameSettings, setGameSettings] = useState<GameSettings>(() => loadGameSettings());
@@ -781,59 +784,165 @@ export default function App() {
             </span>
           </div>
 
-          {/* 3. Unified Command Field (Heroes/Knights, Cities, Hero Sheet, Settings, Main Menu, End Turn) */}
-          <div className="p-2 border-b border-[#6E5225] space-y-2">
-            {/* Primary command buttons */}
+          {/* 3. Unified Command Field — all buttons & selectors together in one single grid */}
+          <div className="relative p-2 border-b border-[#6E5225] space-y-1.5">
             <div className="grid grid-cols-2 gap-1.5">
+              {/* Herói (Cavaleiro) selector button */}
+              <button
+                type="button"
+                disabled={ownedHeroes.length === 0}
+                onClick={() => {
+                  setCityPickerOpen(false);
+                  if (ownedHeroes.length === 1) {
+                    const only = ownedHeroes[0];
+                    setFocusHex({ q: only.q, r: only.r, nonce: Date.now() });
+                    dispatchGameAction(
+                      (prev) => ({ ...prev, selectedHeroId: only.id }),
+                      { kind: 'selectHero', heroId: only.id }
+                    );
+                  } else if (ownedHeroes.length > 1) {
+                    setHeroPickerOpen((v) => !v);
+                  }
+                }}
+                className={`homm-btn h-9 px-2 flex items-center justify-between gap-1 text-[11px] font-display cursor-pointer ${
+                  heroPickerOpen ? 'border-[#F4CE52]' : ''
+                }`}
+                title={
+                  ownedHeroes.length > 1
+                    ? 'Escolher cavaleiro'
+                    : selectedHero
+                    ? `Centralizar em ${selectedHero.name}`
+                    : 'Sem heróis'
+                }
+              >
+                <span className="flex items-center gap-1.5 min-w-0">
+                  {selectedHero ? (
+                    <HeroPortrait portrait={selectedHero.portrait} name={selectedHero.name} sizeClass="w-5 h-5" />
+                  ) : (
+                    <User className="w-3.5 h-3.5 text-[#F4CE52] shrink-0" />
+                  )}
+                  <span className="truncate">
+                    {selectedHero ? selectedHero.name.split(' ')[0] : 'Herói'}
+                  </span>
+                </span>
+                {ownedHeroes.length > 1 && (
+                  <ChevronDown
+                    className={`w-3.5 h-3.5 text-[#E5C25C] shrink-0 transition-transform ${
+                      heroPickerOpen ? 'rotate-180' : ''
+                    }`}
+                  />
+                )}
+              </button>
+
+              {/* Cidades button — direct open if 1, scrollable list if >1 */}
+              <button
+                type="button"
+                disabled={ownedCastles.length === 0}
+                onClick={() => {
+                  setHeroPickerOpen(false);
+                  if (ownedCastles.length === 1) {
+                    setCityPickerOpen(false);
+                    setOpenCastleId(ownedCastles[0].id);
+                  } else if (ownedCastles.length > 1) {
+                    setCityPickerOpen((v) => !v);
+                  }
+                }}
+                className={`homm-btn h-9 px-2 flex items-center justify-between gap-1 text-[11px] font-display cursor-pointer whitespace-nowrap ${
+                  cityPickerOpen ? 'border-[#F4CE52]' : ''
+                }`}
+                title={
+                  ownedCastles.length > 1
+                    ? 'Escolher cidade para abrir'
+                    : ownedCastles[0]
+                    ? `Abrir ${ownedCastles[0].name}`
+                    : 'Sem cidades'
+                }
+              >
+                <span className="flex items-center gap-1.5 min-w-0">
+                  <CastleIcon className="w-3.5 h-3.5 text-[#F4CE52] shrink-0" />
+                  <span className="truncate">Cidades ({ownedCastles.length})</span>
+                </span>
+                {ownedCastles.length > 1 && (
+                  <ChevronDown
+                    className={`w-3.5 h-3.5 text-[#E5C25C] shrink-0 transition-transform ${
+                      cityPickerOpen ? 'rotate-180' : ''
+                    }`}
+                  />
+                )}
+              </button>
+
+              {/* Abrir Ficha do Herói */}
               <button
                 type="button"
                 disabled={!selectedHero}
-                onClick={() => selectedHero && setOpenHeroId(selectedHero.id)}
-                className="homm-btn h-8 px-2 flex items-center justify-center gap-1.5 text-[11px] font-display cursor-pointer whitespace-nowrap"
+                onClick={() => {
+                  setCityPickerOpen(false);
+                  setHeroPickerOpen(false);
+                  if (selectedHero) setOpenHeroId(selectedHero.id);
+                }}
+                className="homm-btn h-9 px-2 flex items-center justify-center gap-1.5 text-[11px] font-display cursor-pointer whitespace-nowrap"
                 title="Abrir Ficha do Herói"
               >
                 <User className="w-3.5 h-3.5 text-[#F4CE52] shrink-0" />
                 <span>Ficha do Herói</span>
               </button>
+
+              {/* Configurações */}
               <button
                 type="button"
-                disabled={ownedCastles.length === 0}
                 onClick={() => {
-                  const firstCastle = ownedCastles[0];
-                  if (firstCastle) setOpenCastleId(firstCastle.id);
+                  setCityPickerOpen(false);
+                  setHeroPickerOpen(false);
+                  setSettingsOpen(true);
                 }}
-                className="homm-btn h-8 px-2 flex items-center justify-center gap-1.5 text-[11px] font-display cursor-pointer whitespace-nowrap"
-                title="Abrir Cidade"
-              >
-                <CastleIcon className="w-3.5 h-3.5 text-[#F4CE52] shrink-0" />
-                <span>Cidades ({ownedCastles.length})</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setSettingsOpen(true)}
-                className="homm-btn h-8 px-2 flex items-center justify-center gap-1.5 text-[11px] font-display cursor-pointer whitespace-nowrap"
+                className="homm-btn h-9 px-2 flex items-center justify-center gap-1.5 text-[11px] font-display cursor-pointer whitespace-nowrap"
                 title="Configurações"
               >
                 <Settings className="w-3.5 h-3.5 text-[#E5C25C] shrink-0" />
                 <span>Configurações</span>
               </button>
+
+              {/* Menu Principal */}
               <button
                 type="button"
-                onClick={() => setScreen('menu')}
-                className="homm-btn h-8 px-2 flex items-center justify-center gap-1.5 text-[11px] font-display cursor-pointer whitespace-nowrap"
+                onClick={() => {
+                  setCityPickerOpen(false);
+                  setHeroPickerOpen(false);
+                  setScreen('menu');
+                }}
+                className="homm-btn col-span-2 h-8 px-2 flex items-center justify-center gap-1.5 text-[11px] font-display cursor-pointer whitespace-nowrap"
                 title="Menu Principal"
               >
                 <Home className="w-3.5 h-3.5 shrink-0" />
                 <span>Menu Principal</span>
               </button>
+
+              {/* Iconic Golden End Turn Hourglass Button */}
+              <button
+                type="button"
+                disabled={!canControlActiveTurn}
+                onClick={() => {
+                  setCityPickerOpen(false);
+                  setHeroPickerOpen(false);
+                  setMarchState(null);
+                  soundFx.playTurnStart();
+                  dispatchGameAction(
+                    (prev) => endPlayerTurn(prev, viewingPlayerId),
+                    { kind: 'endTurn' }
+                  );
+                }}
+                className="homm-btn-gold col-span-2 py-2.5 text-xs font-display flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <Hourglass className="w-4 h-4" />
+                {canControlActiveTurn ? 'Finalizar Turno (E)' : 'Turno do Oponente...'}
+              </button>
             </div>
 
-            {/* Compact Knights (Heroes) & Cities selectors inside Command Field */}
-            <div className="grid grid-cols-2 gap-1.5 max-h-36 overflow-y-auto pt-1 border-t border-[#6E5225]/55">
-              {/* Heroes (Knights) */}
-              <div className="space-y-1">
-                <div className="text-[10px] font-display text-[#D8C190] text-center">
-                  Herói ({ownedHeroes.length})
+            {/* Scrollable Hero Picker Dropdown (shown when >1 hero) */}
+            {heroPickerOpen && ownedHeroes.length > 1 && (
+              <div className="absolute left-2 right-2 top-[48px] z-40 homm-panel border-2 border-[#D4AF37] shadow-2xl p-1.5 max-h-48 overflow-y-auto space-y-1">
+                <div className="text-[10px] font-display text-[#E5C25C] px-1 pb-1 border-b border-[#6E5225]/60">
+                  Escolher Cavaleiro ({ownedHeroes.length})
                 </div>
                 {ownedHeroes.map((h) => {
                   const sel = h.id === selectedHero?.id;
@@ -844,6 +953,7 @@ export default function App() {
                       key={h.id}
                       type="button"
                       onClick={() => {
+                        setHeroPickerOpen(false);
                         setFocusHex({ q: h.q, r: h.r, nonce: Date.now() });
                         if (sel) setOpenHeroId(h.id);
                         else
@@ -852,10 +962,9 @@ export default function App() {
                             { kind: 'selectHero', heroId: h.id }
                           );
                       }}
-                      className={`w-full p-1 flex items-center gap-1 homm-slot cursor-pointer ${
-                        sel ? 'homm-slot-selected' : ''
+                      className={`w-full p-1.5 flex items-center gap-1.5 homm-slot cursor-pointer ${
+                        sel ? 'homm-slot-selected' : 'hover:border-[#F0CE68]'
                       }`}
-                      title={`${h.name} — Clique de novo para abrir a ficha`}
                     >
                       <div className="w-1.5 h-7 bg-[#0E0A07] flex flex-col justify-end overflow-hidden shrink-0">
                         <div className="w-full bg-emerald-400" style={{ height: `${movePct}%` }} />
@@ -864,53 +973,47 @@ export default function App() {
                       <div className="w-1.5 h-7 bg-[#0E0A07] flex flex-col justify-end overflow-hidden shrink-0">
                         <div className="w-full bg-sky-400" style={{ height: `${manaPct}%` }} />
                       </div>
-                      <span className="text-[10px] text-[#F2E2B2] truncate font-medium flex-1 text-left">
-                        {h.name.split(' ')[0]}
-                      </span>
+                      <div className="min-w-0 flex-1 text-left">
+                        <div className="text-[11px] font-bold text-[#F6E2A2] truncate">{h.name}</div>
+                        <div className="text-[9.5px] font-mono-nums text-[#C8B288]">
+                          Nv.{h.level} · Mov {h.movement.toFixed(0)} · MP {h.mana}
+                        </div>
+                      </div>
                     </button>
                   );
                 })}
               </div>
+            )}
 
-              {/* Castles (Cities) */}
-              <div className="space-y-1">
-                <div className="text-[10px] font-display text-[#D8C190] text-center">
-                  Cidades ({ownedCastles.length})
+            {/* Scrollable City Picker Dropdown (shown when >1 city) */}
+            {cityPickerOpen && ownedCastles.length > 1 && (
+              <div className="absolute left-2 right-2 top-[48px] z-40 homm-panel border-2 border-[#D4AF37] shadow-2xl p-1.5 max-h-52 overflow-y-auto space-y-1">
+                <div className="text-[10px] font-display text-[#E5C25C] px-1 pb-1 border-b border-[#6E5225]/60">
+                  Escolher Cidade ({ownedCastles.length})
                 </div>
                 {ownedCastles.map((c) => (
                   <button
                     key={c.id}
                     type="button"
-                    onClick={() => setOpenCastleId(c.id)}
-                    className="w-full p-1.5 homm-slot hover:border-[#F0CE68] flex items-center gap-1.5 cursor-pointer"
-                    title={`Abrir ${c.name}`}
+                    onClick={() => {
+                      setCityPickerOpen(false);
+                      setOpenCastleId(c.id);
+                    }}
+                    className="w-full p-2 homm-slot hover:border-[#F0CE68] flex items-center gap-2 cursor-pointer text-left"
                   >
-                    <CastleIcon className="w-3.5 h-3.5 text-[#F0CE68] shrink-0" />
-                    <span className="text-[10px] text-[#F2E2B2] truncate font-medium">
-                      {c.name}
-                    </span>
+                    <CastleIcon className="w-4 h-4 text-[#F0CE68] shrink-0" />
+                    <div className="min-w-0 flex-1">
+                      <div className="text-[11px] font-display font-bold text-[#F6E2A2] truncate">
+                        {c.name}
+                      </div>
+                      <div className="text-[9.5px] text-[#C8B288] truncate">
+                        {FACTIONS[c.faction].name} · {getCastleDailyIncome(c).toLocaleString('pt-BR')} Ouro/dia
+                      </div>
+                    </div>
                   </button>
                 ))}
               </div>
-            </div>
-
-            {/* Iconic Golden End Turn Hourglass Button */}
-            <button
-              type="button"
-              disabled={!canControlActiveTurn}
-              onClick={() => {
-                setMarchState(null);
-                soundFx.playTurnStart();
-                dispatchGameAction(
-                  (prev) => endPlayerTurn(prev, viewingPlayerId),
-                  { kind: 'endTurn' }
-                );
-              }}
-              className="homm-btn-gold w-full py-2.5 text-xs font-display flex items-center justify-center gap-2 cursor-pointer"
-            >
-              <Hourglass className="w-4 h-4" />
-              {canControlActiveTurn ? 'Finalizar Turno (E)' : 'Turno do Oponente...'}
-            </button>
+            )}
           </div>
 
           {/* 5. Selected Hero Card + 7-Slot Army Preview */}
@@ -1009,6 +1112,8 @@ export default function App() {
         {openCastle && (
           <CastleScreen
             castle={openCastle}
+            ownedCastles={ownedCastles}
+            onSwitchCastle={(castleId) => setOpenCastleId(castleId)}
             resources={viewingPlayer.resources}
             visitingHero={visitingHeroAtOpenCastle}
             canControl={canControlActiveTurn && openCastle.ownerId === viewingPlayerId}

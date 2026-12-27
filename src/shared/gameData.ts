@@ -3346,6 +3346,29 @@ export function generateStrategicMap(
   const invW = 1 / width;
   const invH = 1 / height;
 
+  // Odd-r hex neighbor offsets (must stay synced with hexMath.ts)
+  const evenDirs: [number, number][] = [
+    [1, 0],
+    [0, -1],
+    [-1, -1],
+    [-1, 0],
+    [-1, 1],
+    [0, 1],
+  ];
+  const oddDirs: [number, number][] = [
+    [1, 0],
+    [1, -1],
+    [0, -1],
+    [-1, 0],
+    [0, 1],
+    [1, 1],
+  ];
+
+  // Clamp ridge half-thickness in normalized coordinates so ridges are always solid 2..4 hexes wide
+  const tileUnit = Math.min(invW, invH);
+  const spineHalfWidth = Math.max(tileUnit * 2.1, Math.min(tileUnit * 3.8, theme === 'mountain_pass' ? 0.025 : 0.019));
+  const spurHalfWidth = Math.max(tileUnit * 1.9, Math.min(tileUnit * 3.2, theme === 'mountain_pass' ? 0.022 : 0.017));
+
   for (let r = 0; r < height; r++) {
     const ny = r * invH;
     const rowOffset = r * width;
@@ -3360,7 +3383,9 @@ export function generateStrategicMap(
         terrain = 'water';
       } else {
         const nMacro = smoothNoise(q, r, 26, seed + 11);
-        const nRidge = smoothNoise(q, r, 18, seed + 29);
+        const nRidge = smoothNoise(q, r, 20, seed + 29);
+        const nBelt2 = smoothNoise(q, r, 16, seed + 61);
+        const nGrove = smoothNoise(q, r, 11, seed + 73);
         const nDetail = smoothNoise(q, r, 7, seed + 47);
 
         // Theme-specific dominant biomes
@@ -3380,48 +3405,60 @@ export function generateStrategicMap(
           }
         }
 
-        // Curved interior mountain spine dividing West/East with deliberate pass openings
-        const spineThickness = theme === 'mountain_pass' ? 0.025 : 0.017;
+        // 1. Curved interior mountain spine dividing West/East with deliberate pass openings
         const spineX = 0.5 + Math.sin(ny * Math.PI * 2.6 + seed * 0.01) * 0.09;
         const distSpine = Math.abs(nx - spineX);
         const isPass =
-          Math.abs(ny - 0.24) < 0.034 ||
-          Math.abs(ny - 0.5) < 0.04 ||
-          Math.abs(ny - 0.78) < 0.034;
-        if (!isPass && distSpine < spineThickness + (nDetail - 0.5) * 0.016 && ny > 0.08 && ny < 0.92) {
+          Math.abs(ny - 0.24) < 0.04 ||
+          Math.abs(ny - 0.5) < 0.046 ||
+          Math.abs(ny - 0.78) < 0.04;
+        if (!isPass && distSpine < spineHalfWidth + (nDetail - 0.5) * tileUnit * 0.9 && ny > 0.08 && ny < 0.92) {
           terrain = 'mountain';
         }
 
-        // Secondary diagonal mountain ridges inside quadrants forming tactical chokepoints
-        const ridgeBandA = Math.abs((nx - 0.28) * 1.15 + (ny - 0.34) * 0.85);
-        const ridgeBandB = Math.abs((nx - 0.72) * 1.1 + (ny - 0.66) * 0.9);
-        const gapA = Math.abs(nx - 0.29) < 0.038 && Math.abs(ny - 0.33) < 0.042;
-        const gapB = Math.abs(nx - 0.71) < 0.038 && Math.abs(ny - 0.67) < 0.042;
-        if (
-          terrain !== 'mountain' &&
-          ((ridgeBandA < (theme === 'mountain_pass' ? 0.024 : 0.018) &&
-            nx > 0.12 &&
-            nx < 0.42 &&
-            ny > 0.14 &&
-            ny < 0.54 &&
-            !gapA) ||
-            (ridgeBandB < (theme === 'mountain_pass' ? 0.024 : 0.018) &&
-              nx > 0.56 &&
-              nx < 0.88 &&
-              ny > 0.46 &&
-              ny < 0.86 &&
-              !gapB))
-        ) {
+        // 2. Cohesive diagonal mountain spurs forming natural tactical cordilheiras & chokepoints
+        const ridgeBandA = Math.abs((nx - 0.27) * 1.15 + (ny - 0.34) * 0.85 + Math.sin(ny * 10 + seed) * 0.018);
+        const ridgeBandB = Math.abs((nx - 0.73) * 1.1 + (ny - 0.66) * 0.9 + Math.cos(ny * 10 + seed) * 0.018);
+        const ridgeBandC = Math.abs((nx - 0.72) * 1.0 - (ny - 0.29) * 0.95 + Math.sin(nx * 11 + seed) * 0.016);
+        const ridgeBandD = Math.abs((nx - 0.28) * 1.05 - (ny - 0.71) * 0.9 + Math.cos(nx * 11 + seed) * 0.016);
+        const gapA = Math.abs(nx - 0.29) < 0.042 && Math.abs(ny - 0.33) < 0.045;
+        const gapB = Math.abs(nx - 0.71) < 0.042 && Math.abs(ny - 0.67) < 0.045;
+        const gapC = Math.abs(nx - 0.7) < 0.042 && Math.abs(ny - 0.3) < 0.045;
+        const gapD = Math.abs(nx - 0.3) < 0.042 && Math.abs(ny - 0.7) < 0.045;
+        const spurEdgeWobble = (nDetail - 0.5) * tileUnit * 0.7;
+
+        const onSpurA =
+          ridgeBandA < spurHalfWidth + spurEdgeWobble && nx > 0.12 && nx < 0.42 && ny > 0.16 && ny < 0.52 && !gapA;
+        const onSpurB =
+          ridgeBandB < spurHalfWidth + spurEdgeWobble && nx > 0.58 && nx < 0.88 && ny > 0.48 && ny < 0.84 && !gapB;
+        const onSpurC =
+          theme !== 'forest_maze' &&
+          ridgeBandC < spurHalfWidth * 0.92 + spurEdgeWobble &&
+          nx > 0.58 &&
+          nx < 0.86 &&
+          ny > 0.15 &&
+          ny < 0.41 &&
+          !gapC;
+        const onSpurD =
+          theme !== 'forest_maze' &&
+          ridgeBandD < spurHalfWidth * 0.92 + spurEdgeWobble &&
+          nx > 0.14 &&
+          nx < 0.42 &&
+          ny > 0.59 &&
+          ny < 0.85 &&
+          !gapD;
+
+        if (terrain !== 'mountain' && (onSpurA || onSpurB || onSpurC || onSpurD)) {
           terrain = 'mountain';
         }
 
-        // Winding interior river(s) with bridges/fords
+        // 3. Winding interior river(s) with bridges/fords
         const riverY = 0.52 + Math.sin(nx * Math.PI * 3.1 + seed * 0.02) * 0.16;
         const distRiver = Math.abs(ny - riverY);
         const isBridge =
-          Math.abs(nx - 0.25) < 0.024 ||
-          Math.abs(nx - 0.5) < 0.027 ||
-          Math.abs(nx - 0.75) < 0.024;
+          Math.abs(nx - 0.25) < 0.026 ||
+          Math.abs(nx - 0.5) < 0.029 ||
+          Math.abs(nx - 0.75) < 0.026;
         if (
           terrain !== 'mountain' &&
           !isBridge &&
@@ -3436,9 +3473,9 @@ export function generateStrategicMap(
           const river2X = 0.32 + Math.cos(ny * Math.PI * 2.4 + 0.6) * 0.12;
           const distR2 = Math.abs(nx - river2X);
           const isBridge2 =
-            Math.abs(ny - 0.26) < 0.026 ||
-            Math.abs(ny - 0.5) < 0.028 ||
-            Math.abs(ny - 0.76) < 0.026;
+            Math.abs(ny - 0.26) < 0.028 ||
+            Math.abs(ny - 0.5) < 0.03 ||
+            Math.abs(ny - 0.76) < 0.028;
           if (
             terrain !== 'mountain' &&
             !isBridge2 &&
@@ -3450,27 +3487,40 @@ export function generateStrategicMap(
           }
         }
 
-        // Interior sculpted forest barriers, scenic groves & boulder outcrops (never glued to corners)
+        // 4. Structured forest walls, curved hedgerows & cohesive groves (no stray mountain speckles!)
         if (terrain !== 'mountain' && terrain !== 'water') {
-          const nGrove = smoothNoise(q, r, 10, seed + 73);
-          const ridgeWall = Math.abs(nRidge - 0.5);
-          const forestThreshold = theme === 'forest_maze' ? 0.118 : theme === 'desert_oasis' ? 0.044 : 0.079;
-          const forestBelt =
-            (ridgeWall < forestThreshold && nDetail > (theme === 'forest_maze' ? 0.24 : 0.31) && terrain !== 'sand') ||
-            (nMacro > (theme === 'forest_maze' ? 0.5 : 0.57) && nDetail > 0.39 && terrain === 'grass') ||
-            (nGrove > 0.71 && nDetail > 0.45 && terrain === 'grass') ||
-            (nGrove > 0.8 && nDetail > 0.52 && terrain === 'sand') ||
-            (nMacro < 0.38 && nDetail > 0.46 && terrain === 'swamp');
-          const boulderPocket =
-            ((nRidge > (theme === 'desert_oasis' ? 0.7 : 0.74) && nDetail > 0.5) ||
-              (nGrove < 0.19 && nDetail > 0.62)) &&
-            ny > 0.1 &&
-            ny < 0.9 &&
-            nx > 0.1 &&
-            nx < 0.9;
-          if (boulderPocket) {
-            terrain = 'mountain';
-          } else if (forestBelt) {
+          const wobble = (nDetail - 0.5) * 0.03;
+          const ridgeDistA = Math.abs(nRidge - 0.5);
+          const ridgeDistB = Math.abs(nBelt2 - 0.5);
+          const beltWidth =
+            theme === 'forest_maze'
+              ? 0.076
+              : theme === 'swamp_basin'
+              ? 0.068
+              : theme === 'desert_oasis'
+              ? 0.036
+              : 0.058;
+
+          // Continuous curved woodland barriers that divide plains into corridors & clearings
+          const isForestWall =
+            (ridgeDistA < beltWidth + wobble || (theme !== 'desert_oasis' && ridgeDistB < beltWidth * 0.68 + wobble * 0.8)) &&
+            terrain !== 'sand';
+
+          // Solid regional woodland massifs & biome-authentic oasis/swamp groves
+          const isGrassMassif =
+            terrain === 'grass' &&
+            (nMacro > (theme === 'forest_maze' ? 0.62 : 0.68) || nGrove > 0.74) &&
+            nDetail > 0.24;
+          const isSwampWall =
+            terrain === 'swamp' &&
+            (ridgeDistA < beltWidth * 0.85 + wobble || nGrove > 0.7) &&
+            nDetail > 0.22;
+          const isDesertOasisGrove =
+            terrain === 'sand' &&
+            (distRiver < 0.048 || (nGrove > 0.82 && nMacro < 0.52)) &&
+            nDetail > 0.34;
+
+          if (isForestWall || isGrassMassif || isSwampWall || isDesertOasisGrove) {
             terrain = 'forest';
           }
         }
@@ -3479,6 +3529,108 @@ export function generateStrategicMap(
       tiles[rowOffset + q] = { q, r, terrain };
     }
   }
+
+  // Helper: fill tiny pinholes inside mountains/forests and prune ANY isolated mountain cluster < minSize
+  const fillTerrainPinholes = (target: TerrainType, minNeighbors: number) => {
+    const toFill: number[] = [];
+    for (let r = 2; r < height - 2; r++) {
+      const dirs = (r & 1) === 0 ? evenDirs : oddDirs;
+      const rowOffset = r * width;
+      for (let q = 2; q < width - 2; q++) {
+        const idx = rowOffset + q;
+        const curr = tiles[idx].terrain;
+        if (curr === target || curr === 'water' || curr === 'road' || curr === 'mountain') continue;
+        if (target === 'forest' && curr === 'sand') continue;
+        let count = 0;
+        for (let d = 0; d < 6; d++) {
+          const nt = tiles[(r + dirs[d][1]) * width + (q + dirs[d][0])].terrain;
+          if (nt === target) count++;
+        }
+        if (count >= minNeighbors) toFill.push(idx);
+      }
+    }
+    for (let i = 0; i < toFill.length; i++) {
+      tiles[toFill[i]].terrain = target;
+    }
+  };
+
+  // Helper: anchor mountain ranges with natural foothill forest skirts (mountain -> forest -> plain)
+  const addMountainFoothillForests = () => {
+    const toForest: number[] = [];
+    for (let r = 2; r < height - 2; r++) {
+      const dirs = (r & 1) === 0 ? evenDirs : oddDirs;
+      const rowOffset = r * width;
+      for (let q = 2; q < width - 2; q++) {
+        const idx = rowOffset + q;
+        const curr = tiles[idx].terrain;
+        if (curr !== 'grass' && curr !== 'swamp') continue;
+        let mtnAdj = 0;
+        for (let d = 0; d < 6; d++) {
+          if (tiles[(r + dirs[d][1]) * width + (q + dirs[d][0])].terrain === 'mountain') mtnAdj++;
+        }
+        if (mtnAdj >= 1 && smoothNoise(q, r, 9, seed + 193) > 0.36) {
+          toForest.push(idx);
+        }
+      }
+    }
+    for (let i = 0; i < toForest.length; i++) {
+      tiles[toForest[i]].terrain = 'forest';
+    }
+  };
+
+  // Helper: remove ANY isolated or tiny mountain fragments so mountains strictly form real cordilheiras
+  const pruneSmallMountainComponents = (minSize: number) => {
+    const visited = new Uint8Array(total);
+    const queue = new Int32Array(total);
+    for (let i = 0; i < total; i++) {
+      if (tiles[i].terrain !== 'mountain' || visited[i]) continue;
+      let head = 0;
+      let tail = 0;
+      queue[tail++] = i;
+      visited[i] = 1;
+      let sandVotes = 0;
+      let swampVotes = 0;
+      let forestVotes = 0;
+      let grassVotes = 0;
+      while (head < tail) {
+        const cur = queue[head++];
+        const cq = cur % width;
+        const cr = (cur - cq) / width;
+        const dirs = (cr & 1) === 0 ? evenDirs : oddDirs;
+        for (let d = 0; d < 6; d++) {
+          const nq = cq + dirs[d][0];
+          const nr = cr + dirs[d][1];
+          if (nq < 0 || nq >= width || nr < 0 || nr >= height) continue;
+          const nIdx = nr * width + nq;
+          const nt = tiles[nIdx].terrain;
+          if (nt === 'mountain') {
+            if (!visited[nIdx]) {
+              visited[nIdx] = 1;
+              queue[tail++] = nIdx;
+            }
+          } else if (nt === 'sand') sandVotes++;
+          else if (nt === 'swamp') swampVotes++;
+          else if (nt === 'forest') forestVotes++;
+          else if (nt === 'grass') grassVotes++;
+        }
+      }
+      if (tail < minSize) {
+        let replacement: TerrainType = 'grass';
+        if (sandVotes >= swampVotes && sandVotes >= grassVotes && sandVotes >= forestVotes) replacement = 'sand';
+        else if (swampVotes >= grassVotes && swampVotes >= forestVotes) replacement = 'swamp';
+        else if (forestVotes >= grassVotes + 2 && forestVotes >= 3) replacement = 'forest';
+        for (let k = 0; k < tail; k++) {
+          tiles[queue[k]].terrain = replacement;
+        }
+      }
+    }
+  };
+
+  fillTerrainPinholes('mountain', 4);
+  pruneSmallMountainComponents(6);
+  fillTerrainPinholes('forest', 4);
+  addMountainFoothillForests();
+  fillTerrainPinholes('forest', 4);
 
   const setTile = (q: number, r: number, terrain: TerrainType) => {
     if (q < 0 || q >= width || r < 0 || r >= height) return;
@@ -3620,6 +3772,76 @@ export function generateStrategicMap(
     carveRoad(ec.q, ec.r, midX, midY, Math.round(width * 0.03));
   }
 
+  // Re-prune any small mountain fragments created when roads or clearings sliced through ridges
+  pruneSmallMountainComponents(6);
+
+  // Frame carved roads with curved tree hedges (distance 2–3 from road) so forests naturally guide paths
+  const allCastleCenters: { q: number; r: number }[] = [
+    ...spawnCoords.map((sp) => ({ q: sp.q, r: sp.r })),
+    ...extraCastles.map((ec) => ({ q: ec.q, r: ec.r })),
+    { q: midX, r: midY },
+  ];
+  const isNearCastleCenter = (q: number, r: number, minDist: number): boolean => {
+    const d2 = minDist * minDist;
+    for (let i = 0; i < allCastleCenters.length; i++) {
+      const dx = q - allCastleCenters[i].q;
+      const dy = r - allCastleCenters[i].r;
+      if (dx * dx + dy * dy <= d2) return true;
+    }
+    return false;
+  };
+
+  {
+    const roadDist = new Uint8Array(total);
+    roadDist.fill(255);
+    const qBuf = new Int32Array(total);
+    let head = 0;
+    let tail = 0;
+    for (let i = 0; i < total; i++) {
+      if (tiles[i].terrain === 'road') {
+        roadDist[i] = 0;
+        qBuf[tail++] = i;
+      }
+    }
+    while (head < tail) {
+      const cur = qBuf[head++];
+      const nextD = roadDist[cur] + 1;
+      if (nextD > 3) continue;
+      const cq = cur % width;
+      const cr = (cur - cq) / width;
+      const dirs = (cr & 1) === 0 ? evenDirs : oddDirs;
+      for (let d = 0; d < 6; d++) {
+        const nq = cq + dirs[d][0];
+        const nr = cr + dirs[d][1];
+        if (nq < 2 || nq >= width - 2 || nr < 2 || nr >= height - 2) continue;
+        const nIdx = nr * width + nq;
+        if (roadDist[nIdx] > nextD) {
+          roadDist[nIdx] = nextD;
+          qBuf[tail++] = nIdx;
+        }
+      }
+    }
+
+    const hedgeCutoff = theme === 'forest_maze' ? 0.42 : theme === 'desert_oasis' ? 0.72 : 0.5;
+    for (let r = 3; r < height - 3; r++) {
+      const rowOffset = r * width;
+      for (let q = 3; q < width - 3; q++) {
+        const idx = rowOffset + q;
+        const rd = roadDist[idx];
+        if (rd !== 2 && rd !== 3) continue;
+        const t = tiles[idx].terrain;
+        if (t !== 'grass' && t !== 'swamp' && !(theme === 'desert_oasis' && t === 'sand')) continue;
+        if (isNearCastleCenter(q, r, 7)) continue;
+        const hedgeNoise = smoothNoise(q, r, 9, seed + 211);
+        const gapNoise = smoothNoise(q, r, 15, seed + 307);
+        if (hedgeNoise > hedgeCutoff && gapNoise > 0.32) {
+          tiles[idx].terrain = 'forest';
+        }
+      }
+    }
+    fillTerrainPinholes('forest', 4);
+  }
+
   const objects: MapObject[] = [];
   const used = new Set<number>();
   const markUsed = (q: number, r: number) => used.add(r * width + q);
@@ -3666,14 +3888,42 @@ export function generateStrategicMap(
   void p2HeroQ;
   void p2HeroR;
 
+  // Build fast BFS reachability mask from P1 spawn so no mine/treasure/landmark ever spawns sealed off behind forests or mountains
+  const reachableMask = new Uint8Array(total);
+  {
+    const startIdx = p1HeroR * width + p1HeroQ;
+    const qBuf = new Int32Array(total);
+    let head = 0;
+    let tail = 0;
+    reachableMask[startIdx] = 1;
+    qBuf[tail++] = startIdx;
+    while (head < tail) {
+      const cur = qBuf[head++];
+      const cq = cur % width;
+      const cr = (cur - cq) / width;
+      const dirs = (cr & 1) === 0 ? evenDirs : oddDirs;
+      for (let d = 0; d < 6; d++) {
+        const nq = cq + dirs[d][0];
+        const nr = cr + dirs[d][1];
+        if (nq < 0 || nq >= width || nr < 0 || nr >= height) continue;
+        const nIdx = nr * width + nq;
+        if (reachableMask[nIdx]) continue;
+        const nt = tiles[nIdx].terrain;
+        if (nt === 'mountain' || nt === 'water' || nt === 'forest') continue;
+        reachableMask[nIdx] = 1;
+        qBuf[tail++] = nIdx;
+      }
+    }
+  }
+
   const findOpenNear = (cx: number, cy: number, minR: number, maxR: number, attemptSeed: number): { q: number; r: number } | null => {
-    for (let i = 0; i < 40; i++) {
+    for (let i = 0; i < 48; i++) {
       const ang = hash2D(cx + i, cy, attemptSeed) * Math.PI * 2;
       const rad = minR + hash2D(cx, cy + i, attemptSeed + 7) * (maxR - minR);
       const q = Math.max(4, Math.min(width - 5, Math.round(cx + Math.cos(ang) * rad)));
       const r = Math.max(4, Math.min(height - 5, Math.round(cy + Math.sin(ang) * rad)));
       const idx = r * width + q;
-      if (used.has(idx)) continue;
+      if (used.has(idx) || !reachableMask[idx]) continue;
       const t = tiles[idx].terrain;
       if (t !== 'mountain' && t !== 'water' && t !== 'forest') {
         return { q, r };
@@ -3746,6 +3996,7 @@ export function generateStrategicMap(
       addObj({ ...s.spec, q, r });
     }
   }
+  pruneSmallMountainComponents(6);
 
   const mineTypes: { type: MapObject['type']; label: string; guard: string; count: number }[] = [
     { type: 'mine_gold', label: 'Mina de Ouro', guard: 'crusader', count: 8 },
