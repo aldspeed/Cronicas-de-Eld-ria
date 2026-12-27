@@ -720,7 +720,7 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
 
   if (!combat) return null;
 
-  const viewBoxMinX = -108;
+  const viewBoxMinX = -140;
   const viewBoxMinY = -96;
   const viewBoxRight = Math.max(
     972,
@@ -1398,12 +1398,12 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
             {/* Flanking Mounted Hero Commanders breathing on battlefield horizon flanks */}
             {atkHero && (
               <g pointerEvents="none">
-                <ellipse cx={-52} cy={41} rx={28} ry={7.5} fill="url(#battleCastShadow)" />
-                <ellipse cx={-56} cy={41} rx={24} ry={6.5} fill="url(#battleGroundAO)" />
+                <ellipse cx={-76} cy={41} rx={28} ry={7.5} fill="url(#battleCastShadow)" />
+                <ellipse cx={-80} cy={41} rx={24} ry={6.5} fill="url(#battleGroundAO)" />
                 <g className="animate-unit-idle">
                   <ArticulatedSvgSprite
                     spriteKey={atkHero.mountSkin || `hero_${atkHero.faction}`}
-                    x={-98}
+                    x={-122}
                     y={-52}
                     width={84}
                     height={94}
@@ -1429,43 +1429,198 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
                 </g>
               </g>
             )}
-            {/* Attacker War Machine Miniatures standing along the Left Ground Flank */}
-            {combat.attackerWarMachines.length > 0 && (
-              <g pointerEvents="none" opacity="0.98">
-                {combat.attackerWarMachines.includes('ballista') && (
-                  <g transform="translate(-34, 72) scale(1.2)">
-                    <ellipse cx="2" cy="12" rx="14" ry="4.8" fill="url(#battleCastShadow)" />
-                    <ellipse cx="0" cy="11.5" rx="12" ry="4.2" fill="url(#battleGroundAO)" />
-                    <rect x="-8" y="4" width="16" height="5" rx="1" fill="#5C3D1E" stroke="#1A1006" strokeWidth="1" />
-                    <path d="M-7 0 Q0 -8 7 0" fill="none" stroke="#CBD5E1" strokeWidth="2" />
-                    <line x1="-2" y1="-2" x2="10" y2="-2" stroke="#F8FAFC" strokeWidth="1.6" />
-                    <circle cx="-5" cy="9" r="3.2" fill="#3B2510" stroke="#A8843B" strokeWidth="1" />
-                    <circle cx="5" cy="9" r="3.2" fill="#3B2510" stroke="#A8843B" strokeWidth="1" />
-                  </g>
-                )}
-                {combat.attackerWarMachines.includes('ammo_cart') && (
-                  <g transform="translate(-34, 152) scale(1.2)">
-                    <ellipse cx="2" cy="11.5" rx="14" ry="4.6" fill="url(#battleCastShadow)" />
-                    <ellipse cx="0" cy="11" rx="12" ry="4.2" fill="url(#battleGroundAO)" />
-                    <rect x="-8" y="-3" width="16" height="10" rx="1" fill="#6E4720" stroke="#1A1006" strokeWidth="1" />
-                    <line x1="-4" y1="-6" x2="-4" y2="-2" stroke="#E2E8F0" strokeWidth="1.5" />
-                    <line x1="0" y1="-7" x2="0" y2="-2" stroke="#FDE047" strokeWidth="1.5" />
-                    <line x1="4" y1="-6" x2="4" y2="-2" stroke="#E2E8F0" strokeWidth="1.5" />
-                    <circle cx="-5" cy="8" r="3" fill="#3B2510" stroke="#A8843B" strokeWidth="1" />
-                    <circle cx="5" cy="8" r="3" fill="#3B2510" stroke="#A8843B" strokeWidth="1" />
-                  </g>
-                )}
-                {combat.attackerWarMachines.includes('first_aid_tent') && (
-                  <g transform="translate(-34, 232) scale(1.2)">
-                    <ellipse cx="2" cy="8" rx="13.5" ry="4.4" fill="url(#battleCastShadow)" />
-                    <ellipse cx="0" cy="7.5" rx="12" ry="4" fill="url(#battleGroundAO)" />
-                    <polygon points="0,-10 -9,7 9,7" fill="#F1E7D0" stroke="#5C3D1E" strokeWidth="1.2" />
-                    <line x1="0" y1="-2" x2="0" y2="5" stroke="#DC2626" strokeWidth="2" />
-                    <line x1="-3.5" y1="1.5" x2="3.5" y2="1.5" stroke="#DC2626" strokeWidth="2" />
-                  </g>
-                )}
-              </g>
-            )}
+            {/* Attacker War Machines grounded along the Left Flank at warrior scale (~68-72px) */}
+            {combat.attackerWarMachines.length > 0 && (() => {
+              const orderedWm: WarMachineId[] = (['ballista', 'ammo_cart', 'first_aid_tent'] as WarMachineId[]).filter((wm) =>
+                combat.attackerWarMachines.includes(wm)
+              );
+              const firstY = 108;
+              const maxBottomY = Math.max(firstY, viewBoxBottom - 44);
+              const stepY =
+                orderedWm.length <= 1
+                  ? 0
+                  : Math.min(88, Math.floor((maxBottomY - firstY) / (orderedWm.length - 1)));
+              const wmX = -82;
+
+              return (
+                <g pointerEvents="none">
+                  {orderedWm.map((wm, idx) => {
+                    const wmY = firstY + idx * stepY;
+
+                    if (wm === 'ballista') {
+                      return (
+                        <g key={wm} transform={`translate(${wmX}, ${wmY})`}>
+                          {/* Ground shadows */}
+                          <ellipse cx="4" cy="24" rx="33" ry="8.5" fill="url(#battleCastShadow)" />
+                          <ellipse cx="0" cy="23" rx="28" ry="7.2" fill="url(#battleGroundAO)" />
+                          {/* Back wheel */}
+                          <g transform="translate(-14, 13)">
+                            <circle cx="0" cy="0" r="10.5" fill="#3B230E" stroke="#180E05" strokeWidth="2" />
+                            <circle cx="0" cy="0" r="8.2" fill="none" stroke="#8C6239" strokeWidth="1.4" />
+                            <line x1="-8" y1="0" x2="8" y2="0" stroke="#5C3A1B" strokeWidth="1.8" />
+                            <line x1="0" y1="-8" x2="0" y2="8" stroke="#5C3A1B" strokeWidth="1.8" />
+                            <line x1="-5.6" y1="-5.6" x2="5.6" y2="5.6" stroke="#5C3A1B" strokeWidth="1.4" />
+                            <line x1="-5.6" y1="5.6" x2="5.6" y2="-5.6" stroke="#5C3A1B" strokeWidth="1.4" />
+                            <circle cx="0" cy="0" r="2.8" fill="#C9A24B" stroke="#1C1208" strokeWidth="1" />
+                          </g>
+                          {/* Main timber carriage & axle */}
+                          <polygon points="-24,10 18,10 22,2 -20,2" fill="#6E4420" stroke="#1A1006" strokeWidth="1.5" strokeLinejoin="round" />
+                          <line x1="-18" y1="6" x2="18" y2="6" stroke="#462A12" strokeWidth="1.2" />
+                          <rect x="-22" y="2" width="6" height="8" rx="1" fill="#4B4B52" stroke="#18181B" strokeWidth="1" />
+                          <rect x="13" y="2" width="6" height="8" rx="1" fill="#4B4B52" stroke="#18181B" strokeWidth="1" />
+                          {/* Central support stanchion */}
+                          <polygon points="-6,3 6,3 3,-12 -3,-12" fill="#593518" stroke="#1A1006" strokeWidth="1.4" />
+                          <rect x="-4" y="-11" width="8" height="3" fill="#A8843B" stroke="#1A1006" strokeWidth="0.8" />
+                          {/* Bowstring pulled back */}
+                          <line x1="-18" y1="-16" x2="-4" y2="-11" stroke="#E7DCC2" strokeWidth="1.5" />
+                          <line x1="20" y1="-22" x2="-4" y2="-11" stroke="#E7DCC2" strokeWidth="1.5" />
+                          {/* Angled torsion throwing stock / trough */}
+                          <g transform="rotate(-11)">
+                            <rect x="-22" y="-15" width="48" height="7" rx="1.5" fill="#7C4E24" stroke="#1A1006" strokeWidth="1.5" />
+                            <line x1="-19" y1="-12" x2="24" y2="-12" stroke="#CBD5E1" strokeWidth="1.6" />
+                            {/* Loaded heavy siege bolt */}
+                            <line x1="-15" y1="-12" x2="32" y2="-12" stroke="#E2E8F0" strokeWidth="2.6" strokeLinecap="round" />
+                            <polygon points="35,-12 25,-16.5 27,-12 25,-7.5" fill="#F8FAFC" stroke="#334155" strokeWidth="1" />
+                            <polygon points="-16,-12 -22,-15.5 -19,-12 -22,-8.5" fill="#EAB308" stroke="#422006" strokeWidth="0.8" />
+                          </g>
+                          {/* Torsion rope coils & curved laminated bow arms */}
+                          <path d="M-2,-17 C-9,-21 -15,-20 -20,-15" fill="none" stroke="#8F5E30" strokeWidth="4.2" strokeLinecap="round" />
+                          <path d="M-2,-17 C-9,-21 -15,-20 -20,-15" fill="none" stroke="#3C230E" strokeWidth="1" strokeLinecap="round" />
+                          <path d="M2,-16 C10,-25 16,-25 22,-20" fill="none" stroke="#8F5E30" strokeWidth="4.2" strokeLinecap="round" />
+                          <path d="M2,-16 C10,-25 16,-25 22,-20" fill="none" stroke="#3C230E" strokeWidth="1" strokeLinecap="round" />
+                          <rect x="-4" y="-22" width="6" height="10" rx="1" fill="#A68C58" stroke="#1A1006" strokeWidth="1.2" />
+                          <line x1="-3.5" y1="-19" x2="1.5" y2="-19" stroke="#5C3D1E" strokeWidth="1.2" />
+                          <line x1="-3.5" y1="-15" x2="1.5" y2="-15" stroke="#5C3D1E" strokeWidth="1.2" />
+                          <rect x="0" y="-21" width="6" height="10" rx="1" fill="#A68C58" stroke="#1A1006" strokeWidth="1.2" />
+                          {/* Front wheel */}
+                          <g transform="translate(11, 14)">
+                            <circle cx="0" cy="0" r="11" fill="#462A12" stroke="#180E05" strokeWidth="2.1" />
+                            <circle cx="0" cy="0" r="8.6" fill="none" stroke="#9C7044" strokeWidth="1.5" />
+                            <line x1="-8.5" y1="0" x2="8.5" y2="0" stroke="#6E4420" strokeWidth="1.9" />
+                            <line x1="0" y1="-8.5" x2="0" y2="8.5" stroke="#6E4420" strokeWidth="1.9" />
+                            <line x1="-6" y1="-6" x2="6" y2="6" stroke="#6E4420" strokeWidth="1.5" />
+                            <line x1="-6" y1="6" x2="6" y2="-6" stroke="#6E4420" strokeWidth="1.5" />
+                            <circle cx="0" cy="0" r="3.1" fill="#E0B654" stroke="#1C1208" strokeWidth="1.1" />
+                          </g>
+                        </g>
+                      );
+                    }
+
+                    if (wm === 'ammo_cart') {
+                      return (
+                        <g key={wm} transform={`translate(${wmX}, ${wmY})`}>
+                          {/* Ground shadows */}
+                          <ellipse cx="4" cy="24" rx="32" ry="8.5" fill="url(#battleCastShadow)" />
+                          <ellipse cx="0" cy="23" rx="28" ry="7.2" fill="url(#battleGroundAO)" />
+                          {/* Front pulling shafts */}
+                          <line x1="20" y1="6" x2="34" y2="12" stroke="#5E3A19" strokeWidth="3.2" strokeLinecap="round" />
+                          <line x1="20" y1="6" x2="34" y2="12" stroke="#1C1208" strokeWidth="0.9" strokeLinecap="round" />
+                          {/* Rear barrel & stacked arrow bundles sticking out the top */}
+                          <rect x="-22" y="-15" width="14" height="15" rx="2.5" fill="#734822" stroke="#1A1006" strokeWidth="1.3" />
+                          <line x1="-22" y1="-10" x2="-8" y2="-10" stroke="#3F3F46" strokeWidth="1.6" />
+                          <line x1="-22" y1="-4" x2="-8" y2="-4" stroke="#3F3F46" strokeWidth="1.6" />
+                          {/* Overflowing arrows and bolts */}
+                          {[
+                            { x1: -18, y1: -12, x2: -24, y2: -32, f: '#FDE047' },
+                            { x1: -15, y1: -12, x2: -17, y2: -35, f: '#F8FAFC' },
+                            { x1: -12, y1: -12, x2: -10, y2: -31, f: '#EF4444' },
+                            { x1: -2, y1: -8, x2: -6, y2: -34, f: '#F8FAFC' },
+                            { x1: 2, y1: -8, x2: 1, y2: -37, f: '#FDE047' },
+                            { x1: 6, y1: -8, x2: 9, y2: -33, f: '#EF4444' },
+                            { x1: 10, y1: -8, x2: 16, y2: -30, f: '#F8FAFC' },
+                            { x1: 14, y1: -8, x2: 22, y2: -27, f: '#FDE047' },
+                          ].map((ar, ai) => (
+                            <g key={ai}>
+                              <line x1={ar.x1} y1={ar.y1} x2={ar.x2} y2={ar.y2} stroke="#E8D5B0" strokeWidth="2.1" strokeLinecap="round" />
+                              <polygon
+                                points={`${ar.x2},${ar.y2 - 4} ${ar.x2 - 2.6},${ar.y2 + 2.5} ${ar.x2 + 2.6},${ar.y2 + 2.5}`}
+                                fill="#E2E8F0"
+                                stroke="#1E293B"
+                                strokeWidth="0.8"
+                              />
+                              <circle cx={(ar.x1 + ar.x2) * 0.5} cy={(ar.y1 + ar.y2) * 0.5} r="1.4" fill={ar.f} />
+                            </g>
+                          ))}
+                          {/* Supply crate resting inside wagon */}
+                          <rect x="4" y="-14" width="16" height="12" rx="1" fill="#9A6836" stroke="#1C1208" strokeWidth="1.2" />
+                          <line x1="4" y1="-8" x2="20" y2="-8" stroke="#5A391B" strokeWidth="1.2" />
+                          <line x1="12" y1="-14" x2="12" y2="-2" stroke="#5A391B" strokeWidth="1.2" />
+                          {/* Slatted wooden cart body */}
+                          <polygon points="-24,-6 22,-6 20,12 -22,12" fill="#7D4F24" stroke="#1A1006" strokeWidth="1.6" strokeLinejoin="round" />
+                          <line x1="-23" y1="0" x2="21" y2="0" stroke="#4A2E14" strokeWidth="1.5" />
+                          <line x1="-22" y1="6" x2="20" y2="6" stroke="#4A2E14" strokeWidth="1.5" />
+                          <rect x="-22" y="-6" width="3.5" height="18" fill="#462A12" stroke="#1A1006" strokeWidth="0.9" />
+                          <rect x="-1.5" y="-6" width="3.5" height="18" fill="#462A12" stroke="#1A1006" strokeWidth="0.9" />
+                          <rect x="17" y="-6" width="3.5" height="18" fill="#462A12" stroke="#1A1006" strokeWidth="0.9" />
+                          {/* Back wheel */}
+                          <g transform="translate(-13, 13)">
+                            <circle cx="0" cy="0" r="11" fill="#3B230E" stroke="#180E05" strokeWidth="2" />
+                            <circle cx="0" cy="0" r="8.6" fill="none" stroke="#8C6239" strokeWidth="1.5" />
+                            <line x1="-8.5" y1="0" x2="8.5" y2="0" stroke="#5C3A1B" strokeWidth="1.9" />
+                            <line x1="0" y1="-8.5" x2="0" y2="8.5" stroke="#5C3A1B" strokeWidth="1.9" />
+                            <line x1="-6" y1="-6" x2="6" y2="6" stroke="#5C3A1B" strokeWidth="1.5" />
+                            <line x1="-6" y1="6" x2="6" y2="-6" stroke="#5C3A1B" strokeWidth="1.5" />
+                            <circle cx="0" cy="0" r="3" fill="#D4AF37" stroke="#1C1208" strokeWidth="1" />
+                          </g>
+                          {/* Front wheel */}
+                          <g transform="translate(12, 13.5)">
+                            <circle cx="0" cy="0" r="11.2" fill="#462A12" stroke="#180E05" strokeWidth="2.1" />
+                            <circle cx="0" cy="0" r="8.8" fill="none" stroke="#9C7044" strokeWidth="1.5" />
+                            <line x1="-8.5" y1="0" x2="8.5" y2="0" stroke="#6E4420" strokeWidth="1.9" />
+                            <line x1="0" y1="-8.5" x2="0" y2="8.5" stroke="#6E4420" strokeWidth="1.9" />
+                            <line x1="-6" y1="-6" x2="6" y2="6" stroke="#6E4420" strokeWidth="1.5" />
+                            <line x1="-6" y1="6" x2="6" y2="-6" stroke="#6E4420" strokeWidth="1.5" />
+                            <circle cx="0" cy="0" r="3.1" fill="#E0B654" stroke="#1C1208" strokeWidth="1.1" />
+                          </g>
+                        </g>
+                      );
+                    }
+
+                    // first_aid_tent
+                    return (
+                      <g key={wm} transform={`translate(${wmX}, ${wmY})`}>
+                        {/* Ground shadows */}
+                        <ellipse cx="4" cy="24" rx="34" ry="9" fill="url(#battleCastShadow)" />
+                        <ellipse cx="0" cy="23" rx="30" ry="7.6" fill="url(#battleGroundAO)" />
+                        {/* Guy ropes & ground stakes */}
+                        <line x1="-22" y1="2" x2="-33" y2="21" stroke="#A68C58" strokeWidth="1.2" />
+                        <line x1="22" y1="2" x2="33" y2="21" stroke="#A68C58" strokeWidth="1.2" />
+                        <line x1="-33" y1="22" x2="-31" y2="17" stroke="#4A2E14" strokeWidth="2.4" strokeLinecap="round" />
+                        <line x1="33" y1="22" x2="31" y2="17" stroke="#4A2E14" strokeWidth="2.4" strokeLinecap="round" />
+                        {/* Central mast pole & pennant */}
+                        <line x1="0" y1="-26" x2="0" y2="-40" stroke="#4A2E14" strokeWidth="2.8" strokeLinecap="round" />
+                        <polygon points="0,-39 18,-35 13,-31 0,-29" fill="#B91C1C" stroke="#450A0A" strokeWidth="1" />
+                        <line x1="2" y1="-34" x2="10" y2="-34" stroke="#FDE047" strokeWidth="1.4" />
+                        <circle cx="0" cy="-40" r="2.2" fill="#E0B654" stroke="#3B230E" strokeWidth="0.9" />
+                        {/* Canvas tent body */}
+                        <polygon points="0,-26 -29,21 29,21" fill="#F2E7CF" stroke="#5C3D1E" strokeWidth="1.8" strokeLinejoin="round" />
+                        {/* Shaded rear/left slope */}
+                        <polygon points="0,-26 -29,21 -4,21" fill="#D9C8A6" stroke="#6B532B" strokeWidth="1" strokeLinejoin="round" />
+                        {/* Gold trimmed ridge seams */}
+                        <line x1="0" y1="-26" x2="-29" y2="21" stroke="#8C6239" strokeWidth="1.3" />
+                        <line x1="0" y1="-26" x2="29" y2="21" stroke="#8C6239" strokeWidth="1.3" />
+                        {/* Scalloped decorative canvas edge */}
+                        <path d="M-29,21 Q-22,25 -15,21 Q-7.5,25 0,21 Q7.5,25 15,21 Q22,25 29,21" fill="#C9B387" stroke="#5C3D1E" strokeWidth="1.2" />
+                        {/* Darkened parted doorway flap */}
+                        <polygon points="-2,5 -11,22 7,22" fill="#2B1C10" stroke="#4D351A" strokeWidth="1.2" />
+                        <polygon points="-2,5 -14,21 -9,22" fill="#E8D8B8" stroke="#6B532B" strokeWidth="1" />
+                        <polygon points="-2,5 10,21 5,22" fill="#E8D8B8" stroke="#6B532B" strokeWidth="1" />
+                        {/* Bold apothecary red cross emblem on upper front panel */}
+                        <g transform="translate(8, -2)">
+                          <circle cx="0" cy="0" r="8.8" fill="#FAF4E6" stroke="#A8843B" strokeWidth="1.3" />
+                          <rect x="-2.4" y="-6.2" width="4.8" height="12.4" rx="0.6" fill="#C81E1E" />
+                          <rect x="-6.2" y="-2.4" width="12.4" height="4.8" rx="0.6" fill="#C81E1E" />
+                        </g>
+                        {/* Small wooden medicine chest beside doorway */}
+                        <rect x="13" y="12" width="11" height="9" rx="1" fill="#7D4F24" stroke="#1C1208" strokeWidth="1.1" />
+                        <line x1="13" y1="15.5" x2="24" y2="15.5" stroke="#D4AF37" strokeWidth="1" />
+                        <rect x="17.5" y="14.5" width="2" height="2.4" fill="#FDE047" />
+                      </g>
+                    );
+                  })}
+                </g>
+              );
+            })()}
 
             {/* Layer 1: Hex Grid & Terrain/Siege Obstacles */}
             {Array.from({ length: combat.height }).map((_, r) =>
