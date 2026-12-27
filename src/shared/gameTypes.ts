@@ -480,6 +480,18 @@ export interface PendingLevelUpChoice {
   }[];
 }
 
+export interface PendingDiplomacyOffer {
+  playerId: string;
+  heroId: string;
+  objectId: string;
+  creatureId: string;
+  count: number;
+  offerType: 'free' | 'buy';
+  goldCost: number;
+  joinChancePct: number;
+  reason: string;
+}
+
 export type GameMode = 'solo' | 'hotseat' | 'online';
 
 export interface GameState {
@@ -504,6 +516,7 @@ export interface GameState {
   pendingChest: PendingChestChoice | null;
   pendingArena: PendingArenaChoice | null;
   pendingLevelUp: PendingLevelUpChoice | null;
+  pendingDiplomacy: PendingDiplomacyOffer | null;
   winnerId: string | null;
   turnTransitionPlayerId: string | null;
   eventLog: { id: string; day: number; text: string }[];

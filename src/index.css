@@ -62,13 +62,113 @@
 
 .homm-parchment {
   background:
-    radial-gradient(circle at 20% 20%, rgba(255, 248, 224, 0.45) 0%, transparent 55%),
-    linear-gradient(180deg, #E8D5B0 0%, #D7BE8F 100%);
+    radial-gradient(circle at 18% 14%, rgba(255, 250, 232, 0.55) 0%, transparent 52%),
+    radial-gradient(circle at 84% 88%, rgba(164, 118, 56, 0.24) 0%, transparent 48%),
+    linear-gradient(180deg, #EFE0BE 0%, #DFC694 52%, #D2B27A 100%);
   color: #24170C;
   border: 2px solid #7C5B23;
   box-shadow:
-    inset 0 0 24px rgba(102, 70, 28, 0.25),
-    0 4px 14px rgba(0, 0, 0, 0.5);
+    inset 0 0 0 1px rgba(255, 244, 210, 0.55),
+    inset 0 0 28px rgba(102, 70, 28, 0.28),
+    0 6px 18px rgba(0, 0, 0, 0.55);
+}
+
+.homm-scroll-sheet {
+  position: relative;
+  background:
+    radial-gradient(ellipse at 50% 8%, rgba(255, 251, 236, 0.7) 0%, transparent 55%),
+    radial-gradient(ellipse at 12% 92%, rgba(154, 108, 46, 0.24) 0%, transparent 52%),
+    radial-gradient(ellipse at 88% 88%, rgba(138, 92, 34, 0.26) 0%, transparent 50%),
+    linear-gradient(90deg, rgba(112, 74, 28, 0.22) 0%, rgba(255, 248, 224, 0.08) 7%, rgba(255, 248, 224, 0.08) 93%, rgba(112, 74, 28, 0.22) 100%),
+    linear-gradient(180deg, #F4E6C5 0%, #E7CFA0 54%, #DAC08B 100%);
+  color: #2A190B;
+  border-left: 3px solid #6E491E;
+  border-right: 3px solid #6E491E;
+  box-shadow:
+    inset 0 10px 18px -10px rgba(68, 42, 14, 0.55),
+    inset 0 -10px 18px -10px rgba(68, 42, 14, 0.55),
+    inset 0 0 36px rgba(122, 82, 32, 0.24),
+    0 20px 55px rgba(0, 0, 0, 0.8);
+}
+
+.homm-scroll-sheet-royal {
+  background:
+    radial-gradient(ellipse at 50% 10%, rgba(255, 244, 200, 0.42) 0%, transparent 56%),
+    radial-gradient(ellipse at 85% 90%, rgba(138, 94, 28, 0.3) 0%, transparent 52%),
+    linear-gradient(90deg, rgba(96, 62, 20, 0.26) 0%, rgba(255, 242, 198, 0.08) 6%, rgba(255, 242, 198, 0.08) 94%, rgba(96, 62, 20, 0.26) 100%),
+    linear-gradient(180deg, #F5E7C1 0%, #E5CA8E 52%, #D1AF6D 100%);
+}
+
+.homm-scroll-rod {
+  position: relative;
+  height: 18px;
+  border-radius: 9999px;
+  background:
+    linear-gradient(
+      180deg,
+      #8A6234 0%,
+      #C29552 24%,
+      #E4C37A 36%,
+      #7E5426 62%,
+      #3F2610 88%,
+      #2A1708 100%
+    );
+  border: 1px solid #2A1708;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 240, 196, 0.5),
+    0 5px 14px rgba(0, 0, 0, 0.65);
+}
+
+.homm-scroll-finial {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 18px;
+  height: 26px;
+  border-radius: 6px;
+  background: linear-gradient(
+    180deg,
+    #F3D97E 0%,
+    #C79634 38%,
+    #7B5215 78%,
+    #3E2709 100%
+  );
+  border: 1px solid #2A1708;
+  box-shadow:
+    inset 0 1px 1px rgba(255, 248, 210, 0.72),
+    0 3px 8px rgba(0, 0, 0, 0.65);
+}
+
+.homm-scroll-seal {
+  background:
+    radial-gradient(circle at 35% 30%, #DC4A3E 0%, #A11F1B 58%, #630E0C 100%);
+  border: 2px solid #F2D27C;
+  box-shadow:
+    inset 0 2px 4px rgba(255, 190, 175, 0.4),
+    inset 0 -3px 6px rgba(48, 6, 4, 0.7),
+    0 4px 12px rgba(0, 0, 0, 0.5);
+}
+
+.homm-scroll-divider {
+  height: 1px;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(116, 76, 28, 0.65) 20%,
+    rgba(146, 98, 34, 0.9) 50%,
+    rgba(116, 76, 28, 0.65) 80%,
+    transparent 100%
+  );
+}
+
+@keyframes scrollUnfurl {
+  0% { opacity: 0; transform: scaleY(0.84) translateY(8px); }
+  100% { opacity: 1; transform: scaleY(1) translateY(0); }
+}
+
+.animate-scroll-unfurl {
+  transform-origin: center;
+  animation: scrollUnfurl 220ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .homm-btn {
@@ -689,6 +789,7 @@
   .animate-dust-puff,
   .animate-flag-wave-fast,
   .animate-gentle-float,
+  .animate-scroll-unfurl,
   .animate-hit-shake {
     animation: none;
   }

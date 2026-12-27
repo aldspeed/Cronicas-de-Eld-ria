@@ -317,6 +317,7 @@ export function createGameFromMap(
     pendingChest: null,
     pendingArena: null,
     pendingLevelUp: null,
+    pendingDiplomacy: null,
     winnerId: null,
     turnTransitionPlayerId: null,
     eventLog: [
@@ -500,7 +501,8 @@ export function moveHeroOnMap(
     state.winnerId ||
     state.pendingChest ||
     state.pendingArena ||
-    state.pendingLevelUp
+    state.pendingLevelUp ||
+    state.pendingDiplomacy
   ) {
     return state;
   }
@@ -565,6 +567,13 @@ export function moveHeroOnMap(
 
     if (objAt && objAt.guardedBy && objAt.guardedBy.length > 0) {
       hero.movement = Math.max(0, Number((hero.movement - step.cost).toFixed(2)));
+      if (activePlayer.control !== 'ai') {
+        const offer = evaluateNeutralDiplomacy(activePlayer.id, hero, objAt);
+        if (offer) {
+          state.pendingDiplomacy = offer;
+          return state;
+        }
+      }
       state.combat = createCombatState(state, hero, null, null, objAt, { q: step.q, r: step.r });
       return state;
     }
@@ -880,6 +889,131 @@ export function resolveChestChoice(
   }
 
   state.pendingChest = null;
+  return state;
+}
+
+function estimateArmyPower(army: (ArmyStack | null)[]): number {
+  let total = 0;
+  for (const s of army) {
+    if (!s || s.count <= 0) continue;
+    const def = getCreatureEffectiveDef(s.creatureId, s.upgraded);
+    total += s.count * (def.hp + (def.minDamage + def.maxDamage) * 1.3 + def.tier * 12);
+  }
+  return total;
+}
+
+function hasArmyRoomFor(hero: Hero, creatureId: string): boolean {
+  return hero.army.some(
+    (s) => s === null || (s.creatureId === creatureId && !s.upgraded)
+  );
+}
+
+/**
+ * Avalia aleatoriamente (favorecido pelos atributos do cavaleiro, nível, Liderança e força do exército)
+ * se uma tropa neutra se oferece para aderir gratuitamente ou mediante pagamento em ouro.
+ */
+function evaluateNeutralDiplomacy(
+  playerId: string,
+  hero: Hero,
+  obj: MapObject
+): GameState['pendingDiplomacy'] {
+  const guard = obj.guardedBy?.[0];
+  if (!guard || guard.count <= 0) return null;
+  const def = CREATURES[guard.creatureId];
+  if (!def) return null;
+  if (!hasArmyRoomFor(hero, guard.creatureId)) return null;
+
+  const attrSum = hero.attack + hero.defense + hero.spellPower + hero.knowledge;
+  const levelBonus = (hero.level - 1) * 4;
+  const leadershipBonus = getHeroSkillLevel(hero, 'leadership') * 9;
+  const moraleBonus = Math.max(0, getHeroEffectiveMorale(hero)) * 3;
+  const diplomacyScore = attrSum * 1.6 + levelBonus + leadershipBonus + moraleBonus;
+
+  const heroPower = estimateArmyPower(hero.army);
+  const guardPower = estimateArmyPower(obj.guardedBy || []);
+  const powerRatio = heroPower / Math.max(1, guardPower);
+  const strengthBonus = powerRatio >= 2.2 ? 22 : powerRatio >= 1.5 ? 14 : powerRatio >= 1.1 ? 7 : 0;
+
+  // Higher-tier creatures are slightly prouder, while knight stats steadily sway them
+  const tierPenalty = Math.max(0, (def.tier - 2) * 3.5);
+  const freeChance = Math.min(62, Math.max(8, Math.round(9 + diplomacyScore * 0.65 + strengthBonus - tierPenalty)));
+  const buyChance = Math.min(44, Math.max(18, Math.round(22 + diplomacyScore * 0.35)));
+  const totalOfferChance = Math.min(88, freeChance + buyChance);
+
+  const roll = Math.random() * 100;
+  if (roll >= totalOfferChance) return null;
+
+  const isFree = roll < freeChance;
+  // Hero attributes also reduce hiring price (from 84% down to 46% of standard castle price)
+  const discountFactor = Math.max(0.46, Math.min(0.84, 0.86 - diplomacyScore * 0.008));
+  const unitGold = Math.max(40, def.cost.gold || 120);
+  const goldCost = isFree ? 0 : Math.max(150, Math.round((unitGold * guard.count * discountFactor) / 50) * 50);
+
+  const reason = isFree
+    ? powerRatio >= 1.5
+      ? `Impressionados com seu exército e a reputação de ${hero.name}, estes guerreiros oferecem juntar-se à sua bandeira sem exigir pagamento.`
+      : `A presença e os atributos de ${hero.name} conquistaram a confiança desta tropa, que deseja servi-lo gratuitamente.`
+    : `Respeitando o comando de ${hero.name}, estes mercenários evitam o derramamento de sangue e aceitam integrar sua equipe mediante pagamento.`;
+
+  return {
+    playerId,
+    heroId: hero.id,
+    objectId: obj.id,
+    creatureId: guard.creatureId,
+    count: guard.count,
+    offerType: isFree ? 'free' : 'buy',
+    goldCost,
+    joinChancePct: isFree ? freeChance : totalOfferChance,
+    reason,
+  };
+}
+
+export function resolveDiplomacyChoice(
+  prevState: GameState,
+  playerId: string,
+  decision: 'accept' | 'fight'
+): GameState {
+  const state = cloneState(prevState);
+  const offer = state.pendingDiplomacy;
+  if (!offer || offer.playerId !== playerId) return state;
+
+  const player = state.players.find((p) => p.id === playerId);
+  const hero = state.heroes.find((h) => h.id === offer.heroId);
+  const obj = state.objects.find((o) => o.id === offer.objectId);
+  state.pendingDiplomacy = null;
+
+  if (!player || !hero || !obj) return state;
+
+  if (decision === 'accept') {
+    if (offer.offerType === 'buy' && player.resources.gold < offer.goldCost) {
+      return prevState;
+    }
+    if (!hasArmyRoomFor(hero, offer.creatureId)) {
+      state.combat = createCombatState(state, hero, null, null, obj, { q: obj.q, r: obj.r });
+      return state;
+    }
+    if (offer.offerType === 'buy') {
+      player.resources.gold -= offer.goldCost;
+    }
+    addCreatureToArmy(hero.army, offer.creatureId, offer.count);
+    const cName = CREATURES[offer.creatureId]?.name || offer.creatureId;
+    hero.q = obj.q;
+    hero.r = obj.r;
+    obj.guardedBy = undefined;
+    revealFog(player, hero.q, hero.r, 4, state.width, state.height);
+
+    if (offer.offerType === 'free') {
+      addEvent(state, `${offer.count}× ${cName} aderiram gratuitamente ao exército de ${hero.name}!`);
+    } else {
+      addEvent(state, `${hero.name} contratou ${offer.count}× ${cName} por ${offer.goldCost} de Ouro.`);
+    }
+
+    // Also claim the mine or collect the treasure they were guarding
+    applyMapObjectInteraction(state, player, hero, obj);
+    return state;
+  }
+
+  state.combat = createCombatState(state, hero, null, null, obj, { q: obj.q, r: obj.r });
   return state;
 }
 
@@ -1401,7 +1535,7 @@ export function splitHeroArmySlot(
 
 export function endPlayerTurn(prevState: GameState, playerId: string, aiDepth = 0): GameState {
   let state = cloneState(prevState);
-  if (state.combat || state.winnerId || state.pendingChest) return state;
+  if (state.combat || state.winnerId || state.pendingChest || state.pendingDiplomacy) return state;
 
   const activePlayer = state.players[state.activePlayerIndex];
   if (!activePlayer || activePlayer.id !== playerId) return state;
@@ -1610,6 +1744,9 @@ function runAiAdventureTurn(state: GameState, aiPlayerId: string, aiDepth = 1): 
   }
   if (state.pendingLevelUp?.playerId === aiPlayerId && state.pendingLevelUp.options.length > 0) {
     state = resolveLevelUpChoice(state, aiPlayerId, state.pendingLevelUp.options[0].skillId);
+  }
+  if (state.pendingDiplomacy?.playerId === aiPlayerId) {
+    state = resolveDiplomacyChoice(state, aiPlayerId, 'fight');
   }
 
   if (!state.winnerId && !state.combat) {

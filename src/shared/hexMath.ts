@@ -458,21 +458,23 @@ export function getMicroPropAt(
   }
 
   // Decide passable low ground dressing vs solid landmark obstacle
-  const dressingChance = cluster > 0.56 ? 260 : 120;
-  const landmarkChance = passableCount >= 5 ? (cluster > 0.62 ? 80 : 42) : 0;
+  // Higher clustered coverage fills open plains with rich biome-authentic details
+  // while passableCount >= 5 strictly protects movement corridors.
+  const dressingChance = cluster > 0.5 ? 490 : cluster > 0.24 ? 320 : 185;
+  const landmarkChance = passableCount >= 5 ? (cluster > 0.54 ? 138 : cluster > 0.28 ? 84 : 46) : 0;
 
   let chosen: MicroPropKey | null = null;
 
   // Strictly biome-matched roadside storytelling landmarks
-  if (nearRoad && passableCount >= 5 && hVal < 58) {
+  if (nearRoad && passableCount >= 5 && hVal < 118) {
     const roadProps: MicroPropKey[] =
       terrain === 'sand'
-        ? ['decor_signpost', 'decor_wagon', 'decor_obelisk']
+        ? ['decor_signpost', 'decor_wagon', 'decor_obelisk', 'decor_sand_rocks']
         : terrain === 'swamp'
         ? ['decor_signpost', 'decor_cairn', 'decor_ivy_wall', 'decor_obelisk']
-        : ['decor_signpost', 'decor_wagon', 'decor_hay', 'decor_well', 'decor_ivy_wall'];
+        : ['decor_signpost', 'decor_wagon', 'decor_hay', 'decor_well', 'decor_ivy_wall', 'decor_statue'];
     chosen = roadProps[h2 % roadProps.length];
-  } else if (nearMountain && passableCount >= 5 && hVal < 92) {
+  } else if (nearMountain && passableCount >= 5 && hVal < 158) {
     const mtnProps: MicroPropKey[] =
       terrain === 'sand'
         ? ['decor_sand_rocks', 'decor_cairn', 'decor_obelisk']
@@ -480,11 +482,11 @@ export function getMicroPropAt(
         ? ['prop_boulder_cluster', 'decor_cairn', 'decor_obelisk', 'decor_stones']
         : ['decor_crystals', 'prop_boulder_cluster', 'decor_stones', 'decor_cairn'];
     chosen = mtnProps[h2 % mtnProps.length];
-  } else if (nearWater && terrain !== 'sand' && hVal < 190) {
+  } else if (nearWater && terrain !== 'sand' && hVal < 290) {
     chosen = h2 % 3 === 0 ? 'decor_stones' : 'decor_reeds';
   } else if (hVal < landmarkChance) {
     if (terrain === 'sand') {
-      const sandSolid: MicroPropKey[] = ['decor_cactus', 'decor_sand_rocks', 'decor_statue', 'decor_obelisk'];
+      const sandSolid: MicroPropKey[] = ['decor_cactus', 'decor_sand_rocks', 'decor_sand_rocks', 'decor_statue', 'decor_obelisk'];
       chosen = sandSolid[h2 % sandSolid.length];
     } else if (terrain === 'swamp') {
       const swampSolid: MicroPropKey[] = ['prop_fallen_log', 'prop_thicket', 'decor_cairn', 'decor_obelisk', 'decor_ivy_wall', 'prop_ruin_pillars'];
@@ -508,19 +510,21 @@ export function getMicroPropAt(
     }
   } else if (hVal < landmarkChance + dressingChance) {
     if (terrain === 'sand') {
-      if (h2 % 4 === 0) chosen = 'decor_sand_rocks';
-      else if (h2 % 7 === 0) chosen = 'decor_cactus';
+      if (h2 % 3 === 0) chosen = 'decor_sand_rocks';
+      else if (h2 % 5 === 0) chosen = 'decor_cactus';
+      else if (h2 % 7 === 0) chosen = 'decor_stones';
     } else if (terrain === 'swamp') {
-      const swampSoft: MicroPropKey[] = ['decor_reeds', 'decor_mushrooms', 'decor_stones'];
+      const swampSoft: MicroPropKey[] = ['decor_reeds', 'decor_reeds', 'decor_mushrooms', 'decor_stones'];
       chosen = swampSoft[h2 % swampSoft.length];
     } else {
       // Near woods favor mushrooms/mossy stones; open meadows favor wildflowers & clover mounds
       if (nearForest && h2 % 2 === 0) {
-        chosen = h2 % 4 === 0 ? 'decor_mushrooms' : 'decor_stones';
+        chosen = h2 % 3 === 0 ? 'decor_mushrooms' : 'decor_stones';
       } else {
         const grassSoft: MicroPropKey[] = [
           'decor_flowers',
           'decor_flowers',
+          'decor_hillock',
           'decor_hillock',
           'decor_mushrooms',
           'decor_stones',

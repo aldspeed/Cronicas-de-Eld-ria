@@ -7,6 +7,8 @@ import {
   Zap,
   Crosshair,
   Castle as CastleIcon,
+  Crown,
+  Skull,
   Wrench,
   ScrollText,
   X,
@@ -34,6 +36,8 @@ import {
   hexToPixel,
 } from '../shared/hexMath.ts';
 import { ArticulatedSvgSprite, CreatureArt, HeroPortrait, SpellIcon, SvgSprite } from './CreatureArt.tsx';
+import { ScrollNoticeFrame } from './ScrollNoticeModal.tsx';
+import { BATTLE_ANIM_SCALE, type GameSpeed } from '../utils/gameStorage.ts';
 
 interface CombatArenaProps {
   state: GameState;
@@ -49,6 +53,7 @@ interface CombatArenaProps {
   ) => void;
   onAutoCombat: () => void;
   onCloseCombat: () => void;
+  battleSpeed?: GameSpeed;
 }
 
 const COMBAT_HEX_SIZE = 34;
@@ -130,6 +135,7 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
   onCombatAction,
   onAutoCombat,
   onCloseCombat,
+  battleSpeed = 'normal',
 }) => {
   const combat = state.combat;
   const [selectedSpell, setSelectedSpell] = useState<SpellId | null>(null);
@@ -384,9 +390,10 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
         for (let i = 1; i < waypoints.length; i++) {
           totalLen += Math.hypot(waypoints[i].x - waypoints[i - 1].x, waypoints[i].y - waypoints[i - 1].y);
         }
+        const speedScale = BATTLE_ANIM_SCALE[battleSpeed] ?? 1;
         const dur = flying
-          ? Math.min(540, Math.max(360, Math.round(totalLen * 1.45)))
-          : Math.min(720, Math.max(280, Math.round(totalLen * 2.2)));
+          ? Math.max(60, Math.round(Math.min(540, Math.max(360, totalLen * 1.45)) * speedScale))
+          : Math.max(55, Math.round(Math.min(720, Math.max(280, totalLen * 2.2)) * speedScale));
         unitPrevGridRef.current.set(u.uid, { q: u.q, r: u.r });
         unitAnimsRef.current.set(u.uid, {
           waypoints,
@@ -495,7 +502,7 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
         setBattleDust((curr) => curr.filter((p) => !ids.has(p.id)));
       }, 520);
     }
-  }, [combat]);
+  }, [combat, battleSpeed]);
 
   // Brief impact micro-shake on heavy combat events
   useEffect(() => {
@@ -2131,32 +2138,50 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
             </div>
           )}
 
-          {/* Combat Result Overlay */}
+          {/* Combat Result Scroll Overlay */}
           {combat.status !== 'active' && (
-            <div className="absolute inset-0 z-30 bg-black/75 flex items-center justify-center p-4">
-              <div className="max-w-md w-full homm-panel p-6 text-center space-y-4">
-                <h3 className="text-2xl font-display font-bold text-[#F5D677]">
-                  {combat.status === 'attacker_won' ? 'Vitória Gloriosa!' : 'Derrota em Batalha'}
-                </h3>
-                <p className="text-sm text-[#E5D3AD]">
-                  {combat.status === 'attacker_won'
-                    ? 'As forças inimigas foram dizimadas no campo hexagonal.'
-                    : 'Seu exército não conseguiu romper as linhas inimigas.'}
-                </p>
-                {combat.rewards && (
-                  <div className="flex items-center justify-center gap-6 py-2.5 border-y border-[#6E5225] text-sm font-mono-nums text-[#F8E08A]">
-                    <span>+{combat.rewards.xp} XP</span>
-                    {combat.rewards.gold > 0 && <span>+{combat.rewards.gold} Ouro</span>}
-                  </div>
-                )}
-                <button
-                  type="button"
-                  onClick={onCloseCombat}
-                  className="homm-btn-gold w-full py-2.5 text-sm whitespace-nowrap cursor-pointer"
-                >
-                  Retornar ao Mapa
-                </button>
-              </div>
+            <div className="absolute inset-0 z-30 bg-black/75 flex items-center justify-center p-6">
+              <ScrollNoticeFrame
+                maxWidthClass="max-w-md"
+                variant={combat.status === 'attacker_won' ? 'victory' : 'defeat'}
+                sealIcon={
+                  combat.status === 'attacker_won' ? (
+                    <Crown className="w-6 h-6" />
+                  ) : (
+                    <Skull className="w-6 h-6" />
+                  )
+                }
+              >
+                <div className="text-center space-y-3.5">
+                  <h3 className="text-2xl font-display font-bold text-[#341E0A]">
+                    {combat.status === 'attacker_won' ? 'Vitória Gloriosa!' : 'Derrota em Batalha'}
+                  </h3>
+                  <div className="homm-scroll-divider" />
+                  <p className="text-sm text-[#4A3016] leading-relaxed">
+                    {combat.status === 'attacker_won'
+                      ? 'As forças inimigas foram dizimadas no campo hexagonal e o triunfo ecoa por todo o reino.'
+                      : 'Seu exército não conseguiu romper as linhas inimigas desta vez.'}
+                  </p>
+                  {combat.rewards && (
+                    <div className="py-2.5 border-y border-[#8C6126]/45 flex items-center justify-center gap-6 text-sm font-mono-nums font-bold text-[#3B220B]">
+                      <span>+{combat.rewards.xp} XP</span>
+                      {combat.rewards.gold > 0 && (
+                        <>
+                          <span aria-hidden="true" className="text-[#8C6126]/60">·</span>
+                          <span className="text-[#7A4B0E]">+{combat.rewards.gold} Ouro</span>
+                        </>
+                      )}
+                    </div>
+                  )}
+                  <button
+                    type="button"
+                    onClick={onCloseCombat}
+                    className="homm-btn-gold w-full py-2.5 text-sm whitespace-nowrap cursor-pointer"
+                  >
+                    Retornar ao Mapa
+                  </button>
+                </div>
+              </ScrollNoticeFrame>
             </div>
           )}
         </div>

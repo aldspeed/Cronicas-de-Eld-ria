@@ -3450,21 +3450,24 @@ export function generateStrategicMap(
           }
         }
 
-        // Interior sculpted forest barriers & boulder pockets (never glued to corners)
+        // Interior sculpted forest barriers, scenic groves & boulder outcrops (never glued to corners)
         if (terrain !== 'mountain' && terrain !== 'water') {
+          const nGrove = smoothNoise(q, r, 10, seed + 73);
           const ridgeWall = Math.abs(nRidge - 0.5);
-          const forestThreshold = theme === 'forest_maze' ? 0.095 : theme === 'desert_oasis' ? 0.028 : 0.056;
+          const forestThreshold = theme === 'forest_maze' ? 0.118 : theme === 'desert_oasis' ? 0.044 : 0.079;
           const forestBelt =
-            (ridgeWall < forestThreshold && nDetail > (theme === 'forest_maze' ? 0.28 : 0.36) && terrain !== 'sand') ||
-            (nMacro > (theme === 'forest_maze' ? 0.54 : 0.63) && nDetail > 0.44 && terrain === 'grass') ||
-            (nMacro < 0.33 && nDetail > 0.52 && terrain === 'swamp');
+            (ridgeWall < forestThreshold && nDetail > (theme === 'forest_maze' ? 0.24 : 0.31) && terrain !== 'sand') ||
+            (nMacro > (theme === 'forest_maze' ? 0.5 : 0.57) && nDetail > 0.39 && terrain === 'grass') ||
+            (nGrove > 0.71 && nDetail > 0.45 && terrain === 'grass') ||
+            (nGrove > 0.8 && nDetail > 0.52 && terrain === 'sand') ||
+            (nMacro < 0.38 && nDetail > 0.46 && terrain === 'swamp');
           const boulderPocket =
-            nRidge > (theme === 'desert_oasis' ? 0.74 : 0.79) &&
-            nDetail > 0.56 &&
-            ny > 0.13 &&
-            ny < 0.87 &&
-            nx > 0.13 &&
-            nx < 0.87;
+            ((nRidge > (theme === 'desert_oasis' ? 0.7 : 0.74) && nDetail > 0.5) ||
+              (nGrove < 0.19 && nDetail > 0.62)) &&
+            ny > 0.1 &&
+            ny < 0.9 &&
+            nx > 0.1 &&
+            nx < 0.9;
           if (boulderPocket) {
             terrain = 'mountain';
           } else if (forestBelt) {
@@ -3717,6 +3720,19 @@ export function generateStrategicMap(
     },
     { dx: 3, dy: 4, spec: { type: 'arena', label: 'Arena de Treino (+2 ATQ ou DEF)' } },
     { dx: 6, dy: -2, spec: { type: 'fountain_youth', label: 'Fonte da Juventude' } },
+    { dx: -4, dy: -2, spec: { type: 'mine_mercury', ownerId: null, label: 'Laboratório de Mercúrio' } },
+    {
+      dx: 8,
+      dy: -3,
+      spec: {
+        type: 'mine_gold',
+        ownerId: null,
+        guardedBy: [{ creatureId: 'pikeman', count: 14 }],
+        label: 'Mina de Ouro',
+      },
+    },
+    { dx: -3, dy: 5, spec: { type: 'resource_pile', resourceType: 'crystal', resourceAmount: 6, label: 'Cristal Bruto' } },
+    { dx: 7, dy: 3, spec: { type: 'resource_pile', resourceType: 'sulfur', resourceAmount: 6, label: 'Monte de Enxofre' } },
   ];
 
   for (const s of starterSpecs) {
@@ -3757,11 +3773,11 @@ export function generateStrategicMap(
   ];
   const artifactIds = Object.keys(ARTIFACTS);
 
-  const scaleFactor = Math.min(4.2, Math.max(1, width / 120));
-  const mineCount = Math.round(32 * scaleFactor);
-  const landmarkCount = Math.round(50 * scaleFactor);
-  const pileCount = Math.round(210 * scaleFactor);
-  const guardCount = Math.round(62 * scaleFactor);
+  const scaleFactor = Math.min(4.5, Math.max(1, width / 120));
+  const mineCount = Math.round(58 * scaleFactor);
+  const landmarkCount = Math.round(72 * scaleFactor);
+  const pileCount = Math.round(320 * scaleFactor);
+  const guardCount = Math.round(96 * scaleFactor);
 
   for (let i = 0; i < mineCount; i++) {
     const cx = Math.round(6 + hash2D(i, 1, seed + 101) * (width - 12));
@@ -3769,12 +3785,17 @@ export function generateStrategicMap(
     const pos = findOpenNear(cx, cy, 0, 10, seed + i * 3);
     if (!pos) continue;
     const m = mineTypes[i % mineTypes.length];
+    // Mix defended (~50%) and undefended (~50%) mines across the realm
+    const isDefended = hash2D(i, 9, seed + 511) < 0.5;
+    const countVariance = 0.8 + hash2D(i, 13, seed + 719) * 0.55;
     addObj({
       type: m.type,
       q: pos.q,
       r: pos.r,
       ownerId: null,
-      guardedBy: i % 3 === 0 ? [{ creatureId: m.guard, count: m.count }] : undefined,
+      guardedBy: isDefended
+        ? [{ creatureId: m.guard, count: Math.max(4, Math.round(m.count * countVariance)) }]
+        : undefined,
       label: m.label,
     });
   }

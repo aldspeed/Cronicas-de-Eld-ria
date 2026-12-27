@@ -21,6 +21,7 @@ import {
   recruitHeroFromTavern,
   resolveArenaChoice,
   resolveChestChoice,
+  resolveDiplomacyChoice,
   resolveLevelUpChoice,
   splitHeroArmySlot,
   stepCombatAi,
@@ -486,6 +487,12 @@ async function startServer() {
             next = resolveArenaChoice(next, playerId, act.stat === 'defense' ? 'defense' : 'attack');
           } else if (act.kind === 'levelUpChoice') {
             next = resolveLevelUpChoice(next, playerId, act.skillId as SecondarySkillId);
+          } else if (act.kind === 'diplomacyChoice') {
+            next = resolveDiplomacyChoice(
+              next,
+              playerId,
+              act.decision === 'accept' ? 'accept' : 'fight'
+            );
           } else if (act.kind === 'equipArtifact') {
             next = equipArtifactFromBackpack(next, playerId, String(act.heroId), Number(act.index));
           } else if (act.kind === 'unequipArtifact') {

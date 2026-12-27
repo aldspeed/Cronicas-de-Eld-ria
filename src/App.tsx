@@ -3,20 +3,19 @@ import {
   BookOpen,
   Bot,
   Castle as CastleIcon,
+  Coins,
   Crown,
   Globe,
-  Grid3x3,
+  Handshake,
   Hourglass,
   Home,
   Map as MapIcon,
-  Moon,
+  Monitor,
+  Settings,
   Shield,
-  SkipForward,
   Swords,
   User,
   Users,
-  Volume2,
-  VolumeX,
 } from 'lucide-react';
 import { AdventureMap, type MapViewportRect } from './components/AdventureMap.tsx';
 import { CastleScreen } from './components/CastleScreen.tsx';
@@ -27,6 +26,8 @@ import { MapEditor } from './components/MapEditor.tsx';
 import { Minimap } from './components/Minimap.tsx';
 import { MultiplayerLobby } from './components/MultiplayerLobby.tsx';
 import { ResourceBar } from './components/ResourceBar.tsx';
+import { ScrollNoticeFrame } from './components/ScrollNoticeModal.tsx';
+import { SettingsModal } from './components/SettingsModal.tsx';
 import {
   CREATURES,
   FACTION_CREATURES,
@@ -67,10 +68,10 @@ import {
   recruitHeroFromTavern,
   resolveArenaChoice,
   resolveChestChoice,
+  resolveDiplomacyChoice,
   resolveLevelUpChoice,
   splitHeroArmySlot,
   stepCombatAi,
-  toggleHeroSleep,
   tradeResourceAtMarket,
   transferArmySlot,
   unequipArtifact,
@@ -91,10 +92,22 @@ import type {
   WarMachineId,
 } from './shared/gameTypes.ts';
 import { findAdventurePath } from './shared/hexMath.ts';
+import {
+  BATTLE_AI_STEP_MS,
+  deleteSavedGameSlot,
+  listSavedGames,
+  loadGameSettings,
+  MOVE_STEP_MS,
+  restoreSavedGame,
+  saveGameSettings,
+  saveGameToSlot,
+  type GameSettings,
+  type SavedGameSlot,
+} from './utils/gameStorage.ts';
 import { soundFx } from './utils/soundFx.ts';
 import { preloadAllSprites } from './utils/spriteLoader.ts';
 
-type AppScreen = 'menu' | 'setup' | 'bestiary' | 'online_lobby' | 'editor' | 'playing';
+type AppScreen = 'menu' | 'setup' | 'bestiary' | 'online_lobby' | 'editor' | 'playing' | 'desktop_closed';
 
 function getOrCreateClientId(): string {
   const key = 'homm3_client_id';
@@ -181,8 +194,10 @@ export default function App() {
   const [gameState, setGameState] = useState<GameState | null>(null);
   const [openCastleId, setOpenCastleId] = useState<string | null>(null);
   const [openHeroId, setOpenHeroId] = useState<string | null>(null);
-  const [showGrid, setShowGrid] = useState(false);
-  const [muted, setMuted] = useState(false);
+  const [showGrid] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [gameSettings, setGameSettings] = useState<GameSettings>(() => loadGameSettings());
+  const [savedSlots, setSavedSlots] = useState<SavedGameSlot[]>(() => listSavedGames());
   const [menuBgErr, setMenuBgErr] = useState(false);
   const [viewportRect, setViewportRect] = useState<MapViewportRect | null>(null);
   const [focusHex, setFocusHex] = useState<{ q: number; r: number; nonce: number; instant?: boolean } | null>(null);
@@ -261,7 +276,62 @@ export default function App() {
     if (screen === 'online_lobby') ensureWebSocket();
   }, [screen, ensureWebSocket]);
 
-  // Auto-step AI units in combat during Solo/Hotseat
+  // Sync persisted audio mute state to sound engine
+  useEffect(() => {
+    soundFx.muted = gameSettings.muted;
+  }, [gameSettings.muted]);
+
+  const handleUpdateSettings = useCallback((next: GameSettings) => {
+    soundFx.muted = next.muted;
+    setGameSettings(next);
+    saveGameSettings(next);
+  }, []);
+
+  const handleSaveCurrentGame = useCallback(() => {
+    if (!gameState) return { ok: false, error: 'Nenhuma partida ativa para salvar.' };
+    if (gameState.mode === 'online') {
+      return { ok: false, error: 'Partidas online são salvas no servidor.' };
+    }
+    const slotId = `save_${gameState.mapId}_${gameState.mode}`;
+    const res = saveGameToSlot(slotId, gameState);
+    setSavedSlots(res.slots);
+    return { ok: res.ok, error: res.error };
+  }, [gameState]);
+
+  const handleLoadSavedGame = useCallback((slot: SavedGameSlot) => {
+    const restored = restoreSavedGame(slot);
+    if (!restored) return false;
+    setMarchState(null);
+    setOpenCastleId(null);
+    setOpenHeroId(null);
+    setGameState(restored);
+    setScreen('playing');
+    const firstHero = restored.heroes.find((h) => h.id === restored.selectedHeroId) || restored.heroes[0];
+    if (firstHero) {
+      setFocusHex({ q: firstHero.q, r: firstHero.r, nonce: Date.now(), instant: true });
+    }
+    return true;
+  }, []);
+
+  const handleDeleteSavedGame = useCallback((slotId: string) => {
+    setSavedSlots(deleteSavedGameSlot(slotId));
+  }, []);
+
+  const handleExitDesktop = useCallback(() => {
+    setMarchState(null);
+    setOpenCastleId(null);
+    setOpenHeroId(null);
+    setSettingsOpen(false);
+    setGameState(null);
+    setScreen('desktop_closed');
+    try {
+      window.close();
+    } catch {
+      // Browser may block closing tabs not opened by script
+    }
+  }, []);
+
+  // Auto-step AI units in combat during Solo/Hotseat respecting battle speed setting
   useEffect(() => {
     if (!gameState || gameState.mode === 'online') return;
     if (!gameState.combat || gameState.combat.status !== 'active') return;
@@ -269,20 +339,14 @@ export default function App() {
 
     const timer = setTimeout(() => {
       setGameState((prev) => (prev ? stepCombatAi(prev) : prev));
-    }, 520);
+    }, BATTLE_AI_STEP_MS[gameSettings.battleSpeed]);
     return () => clearTimeout(timer);
-  }, [gameState]);
+  }, [gameState, gameSettings.battleSpeed]);
 
   const sendWs = (payload: unknown) => {
     if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
       wsRef.current.send(JSON.stringify(payload));
     }
-  };
-
-  const toggleMute = () => {
-    const next = !muted;
-    soundFx.muted = next;
-    setMuted(next);
   };
 
   const startLocalGame = (mode: GameMode, mapObj?: CustomMapDefinition) => {
@@ -466,11 +530,13 @@ export default function App() {
       gameState.pendingChest ||
       gameState.pendingArena ||
       gameState.pendingLevelUp ||
+      gameState.pendingDiplomacy ||
       gameState.winnerId ||
       gameState.turnTransitionPlayerId ||
       gameState.weekAnnouncement ||
       openCastleId ||
       openHeroId ||
+      settingsOpen ||
       marchState.route.length === 0
     ) {
       setMarchState(null);
@@ -503,6 +569,7 @@ export default function App() {
           updated.pendingChest ||
           updated.pendingArena ||
           updated.pendingLevelUp ||
+          updated.pendingDiplomacy ||
           updated.winnerId
       );
 
@@ -511,12 +578,12 @@ export default function App() {
       } else {
         setMarchState({ heroId: marchState.heroId, route: rest });
       }
-    }, 195);
+    }, MOVE_STEP_MS[gameSettings.moveSpeed]);
 
     return () => clearTimeout(timer);
-  }, [marchState, gameState, viewingPlayerId, openCastleId, openHeroId]);
+  }, [marchState, gameState, viewingPlayerId, openCastleId, openHeroId, settingsOpen, gameSettings.moveSpeed]);
 
-  // Keyboard WASD / Arrow walking + Space for End Turn
+  // Keyboard WASD / Arrow walking + E for End Turn
   useEffect(() => {
     if (
       screen !== 'playing' ||
@@ -525,10 +592,12 @@ export default function App() {
       gameState.pendingChest ||
       gameState.pendingArena ||
       gameState.pendingLevelUp ||
+      gameState.pendingDiplomacy ||
       gameState.turnTransitionPlayerId ||
       gameState.weekAnnouncement ||
       openCastleId ||
-      openHeroId
+      openHeroId ||
+      settingsOpen
     ) {
       return;
     }
@@ -712,148 +781,117 @@ export default function App() {
             </span>
           </div>
 
-          {/* 3. Side-by-side Heroes & Towns Lists (Classic HoMM3!) */}
-          <div className="grid grid-cols-2 gap-1.5 p-2 border-b border-[#6E5225] max-h-40 overflow-y-auto">
-            {/* Heroes Column */}
-            <div className="space-y-1">
-              <div className="text-[10px] font-display text-[#D8C190] text-center">
-                Heróis ({ownedHeroes.length})
-              </div>
-              {ownedHeroes.map((h) => {
-                const sel = h.id === selectedHero?.id;
-                const movePct = Math.max(0, Math.min(100, (h.movement / h.maxMovement) * 100));
-                const manaPct = Math.max(0, Math.min(100, (h.mana / h.maxMana) * 100));
-                return (
-                  <button
-                    key={h.id}
-                    type="button"
-                    onClick={() => {
-                      setFocusHex({ q: h.q, r: h.r, nonce: Date.now() });
-                      if (sel) setOpenHeroId(h.id);
-                      else
-                        dispatchGameAction(
-                          (prev) => ({ ...prev, selectedHeroId: h.id }),
-                          { kind: 'selectHero', heroId: h.id }
-                        );
-                    }}
-                    className={`w-full p-1 flex items-center gap-1 homm-slot cursor-pointer ${
-                      sel ? 'homm-slot-selected' : ''
-                    }`}
-                    title={`${h.name} — Clique de novo para abrir a ficha`}
-                  >
-                    <div className="w-1.5 h-8 bg-[#0E0A07] flex flex-col justify-end overflow-hidden shrink-0">
-                      <div className="w-full bg-emerald-400" style={{ height: `${movePct}%` }} />
-                    </div>
-                    <HeroPortrait portrait={h.portrait} name={h.name} sizeClass="w-8 h-8" />
-                    <div className="w-1.5 h-8 bg-[#0E0A07] flex flex-col justify-end overflow-hidden shrink-0">
-                      <div className="w-full bg-sky-400" style={{ height: `${manaPct}%` }} />
-                    </div>
-                    <span className="text-[10px] text-[#F2E2B2] truncate font-medium flex-1 text-left">
-                      {h.name.split(' ')[0]}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-
-            {/* Castles Column */}
-            <div className="space-y-1">
-              <div className="text-[10px] font-display text-[#D8C190] text-center">
-                Cidades ({ownedCastles.length})
-              </div>
-              {ownedCastles.map((c) => (
-                <button
-                  key={c.id}
-                  type="button"
-                  onClick={() => setOpenCastleId(c.id)}
-                  className="w-full p-1.5 homm-slot hover:border-[#F0CE68] flex items-center gap-1.5 cursor-pointer"
-                  title={`Abrir ${c.name}`}
-                >
-                  <CastleIcon className="w-4 h-4 text-[#F0CE68] shrink-0" />
-                  <span className="text-[10px] text-[#F2E2B2] truncate font-medium">
-                    {c.name}
-                  </span>
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* 4. Classic HoMM3 Action Icon Strip */}
-          <div className="p-2 border-b border-[#6E5225] space-y-1.5">
-            <div className="grid grid-cols-4 gap-1">
+          {/* 3. Unified Command Field (Heroes/Knights, Cities, Hero Sheet, Settings, Main Menu, End Turn) */}
+          <div className="p-2 border-b border-[#6E5225] space-y-2">
+            {/* Primary command buttons */}
+            <div className="grid grid-cols-2 gap-1.5">
               <button
                 type="button"
                 disabled={!selectedHero}
                 onClick={() => selectedHero && setOpenHeroId(selectedHero.id)}
-                className="homm-btn h-9 flex items-center justify-center cursor-pointer"
+                className="homm-btn h-8 px-2 flex items-center justify-center gap-1.5 text-[11px] font-display cursor-pointer whitespace-nowrap"
                 title="Abrir Ficha do Herói"
               >
-                <User className="w-4 h-4 text-[#F4CE52]" />
+                <User className="w-3.5 h-3.5 text-[#F4CE52] shrink-0" />
+                <span>Ficha do Herói</span>
               </button>
               <button
                 type="button"
-                disabled={ownedHeroes.length < 2}
-                onClick={cycleNextHero}
-                className="homm-btn h-9 flex items-center justify-center cursor-pointer"
-                title="Próximo Herói"
+                disabled={ownedCastles.length === 0}
+                onClick={() => {
+                  const firstCastle = ownedCastles[0];
+                  if (firstCastle) setOpenCastleId(firstCastle.id);
+                }}
+                className="homm-btn h-8 px-2 flex items-center justify-center gap-1.5 text-[11px] font-display cursor-pointer whitespace-nowrap"
+                title="Abrir Cidade"
               >
-                <SkipForward className="w-4 h-4" />
+                <CastleIcon className="w-3.5 h-3.5 text-[#F4CE52] shrink-0" />
+                <span>Cidades ({ownedCastles.length})</span>
               </button>
               <button
                 type="button"
-                disabled={!selectedHero}
-                onClick={() =>
-                  selectedHero &&
-                  dispatchGameAction(
-                    (prev) => toggleHeroSleep(prev, viewingPlayerId, selectedHero.id),
-                    { kind: 'toggleSleep', heroId: selectedHero.id }
-                  )
-                }
-                className="homm-btn h-9 flex items-center justify-center cursor-pointer"
-                title="Dormir / Acordar Herói"
+                onClick={() => setSettingsOpen(true)}
+                className="homm-btn h-8 px-2 flex items-center justify-center gap-1.5 text-[11px] font-display cursor-pointer whitespace-nowrap"
+                title="Configurações"
               >
-                <Moon className={`w-4 h-4 ${selectedHero?.sleeping ? 'text-sky-300' : ''}`} />
-              </button>
-              <button
-                type="button"
-                onClick={() => setShowGrid((g) => !g)}
-                className="homm-btn h-9 flex items-center justify-center cursor-pointer"
-                title="Alternar Grade Hexagonal"
-              >
-                <Grid3x3 className={`w-4 h-4 ${showGrid ? 'text-[#F4CE52]' : 'text-[#8C7A5B]'}`} />
-              </button>
-              <button
-                type="button"
-                onClick={() => setScreen('editor')}
-                className="homm-btn h-9 flex items-center justify-center cursor-pointer"
-                title="Editor de Mapas"
-              >
-                <MapIcon className="w-4 h-4" />
-              </button>
-              <button
-                type="button"
-                onClick={() => setScreen('online_lobby')}
-                className="homm-btn h-9 flex items-center justify-center cursor-pointer"
-                title="Multiplayer Online"
-              >
-                <Globe className="w-4 h-4" />
-              </button>
-              <button
-                type="button"
-                onClick={toggleMute}
-                className="homm-btn h-9 flex items-center justify-center cursor-pointer"
-                title={muted ? 'Ativar Som' : 'Silenciar'}
-              >
-                {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+                <Settings className="w-3.5 h-3.5 text-[#E5C25C] shrink-0" />
+                <span>Configurações</span>
               </button>
               <button
                 type="button"
                 onClick={() => setScreen('menu')}
-                className="homm-btn h-9 flex items-center justify-center cursor-pointer"
+                className="homm-btn h-8 px-2 flex items-center justify-center gap-1.5 text-[11px] font-display cursor-pointer whitespace-nowrap"
                 title="Menu Principal"
               >
-                <Home className="w-4 h-4" />
+                <Home className="w-3.5 h-3.5 shrink-0" />
+                <span>Menu Principal</span>
               </button>
+            </div>
+
+            {/* Compact Knights (Heroes) & Cities selectors inside Command Field */}
+            <div className="grid grid-cols-2 gap-1.5 max-h-36 overflow-y-auto pt-1 border-t border-[#6E5225]/55">
+              {/* Heroes (Knights) */}
+              <div className="space-y-1">
+                <div className="text-[10px] font-display text-[#D8C190] text-center">
+                  Herói ({ownedHeroes.length})
+                </div>
+                {ownedHeroes.map((h) => {
+                  const sel = h.id === selectedHero?.id;
+                  const movePct = Math.max(0, Math.min(100, (h.movement / h.maxMovement) * 100));
+                  const manaPct = Math.max(0, Math.min(100, (h.mana / h.maxMana) * 100));
+                  return (
+                    <button
+                      key={h.id}
+                      type="button"
+                      onClick={() => {
+                        setFocusHex({ q: h.q, r: h.r, nonce: Date.now() });
+                        if (sel) setOpenHeroId(h.id);
+                        else
+                          dispatchGameAction(
+                            (prev) => ({ ...prev, selectedHeroId: h.id }),
+                            { kind: 'selectHero', heroId: h.id }
+                          );
+                      }}
+                      className={`w-full p-1 flex items-center gap-1 homm-slot cursor-pointer ${
+                        sel ? 'homm-slot-selected' : ''
+                      }`}
+                      title={`${h.name} — Clique de novo para abrir a ficha`}
+                    >
+                      <div className="w-1.5 h-7 bg-[#0E0A07] flex flex-col justify-end overflow-hidden shrink-0">
+                        <div className="w-full bg-emerald-400" style={{ height: `${movePct}%` }} />
+                      </div>
+                      <HeroPortrait portrait={h.portrait} name={h.name} sizeClass="w-7 h-7" />
+                      <div className="w-1.5 h-7 bg-[#0E0A07] flex flex-col justify-end overflow-hidden shrink-0">
+                        <div className="w-full bg-sky-400" style={{ height: `${manaPct}%` }} />
+                      </div>
+                      <span className="text-[10px] text-[#F2E2B2] truncate font-medium flex-1 text-left">
+                        {h.name.split(' ')[0]}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Castles (Cities) */}
+              <div className="space-y-1">
+                <div className="text-[10px] font-display text-[#D8C190] text-center">
+                  Cidades ({ownedCastles.length})
+                </div>
+                {ownedCastles.map((c) => (
+                  <button
+                    key={c.id}
+                    type="button"
+                    onClick={() => setOpenCastleId(c.id)}
+                    className="w-full p-1.5 homm-slot hover:border-[#F0CE68] flex items-center gap-1.5 cursor-pointer"
+                    title={`Abrir ${c.name}`}
+                  >
+                    <CastleIcon className="w-3.5 h-3.5 text-[#F0CE68] shrink-0" />
+                    <span className="text-[10px] text-[#F2E2B2] truncate font-medium">
+                      {c.name}
+                    </span>
+                  </button>
+                ))}
+              </div>
             </div>
 
             {/* Iconic Golden End Turn Hourglass Button */}
@@ -1138,99 +1176,233 @@ export default function App() {
                 { kind: 'combatClose' }
               );
             }}
+            battleSpeed={gameSettings.battleSpeed}
           />
         )}
 
-        {/* TREASURE CHEST PARCHMENT MODAL */}
+        {/* SETTINGS SCROLL MODAL */}
+        <SettingsModal
+          open={settingsOpen}
+          onClose={() => setSettingsOpen(false)}
+          settings={gameSettings}
+          onUpdateSettings={handleUpdateSettings}
+          activeGame={gameState}
+          savedSlots={savedSlots}
+          onSaveCurrentGame={handleSaveCurrentGame}
+          onLoadSavedGame={handleLoadSavedGame}
+          onDeleteSavedGame={handleDeleteSavedGame}
+          onNewGame={() => {
+            setGameState(null);
+            setScreen('setup');
+          }}
+          onGoHome={() => setScreen('menu')}
+          onExitDesktop={handleExitDesktop}
+        />
+
+        {/* NEUTRAL TROOP DIPLOMACY / RECRUITMENT SCROLL MODAL */}
+        {gameState.pendingDiplomacy &&
+          gameState.pendingDiplomacy.playerId === viewingPlayerId &&
+          (() => {
+            const offer = gameState.pendingDiplomacy;
+            const cDef = CREATURES[offer.creatureId];
+            const playerGold = viewingPlayer?.resources.gold || 0;
+            const canAffordOffer = offer.offerType === 'free' || playerGold >= offer.goldCost;
+            return (
+              <div className="fixed inset-0 z-50 bg-black/78 flex items-center justify-center p-6">
+                <ScrollNoticeFrame
+                  maxWidthClass="max-w-lg"
+                  variant={offer.offerType === 'free' ? 'victory' : 'royal'}
+                  sealIcon={<Handshake className="w-6 h-6" />}
+                >
+                  <div className="text-center space-y-3.5">
+                    <div>
+                      <h3 className="text-xl font-display font-bold text-[#341E0A]">
+                        {offer.offerType === 'free'
+                          ? 'Tropa Oferece Adesão!'
+                          : 'Proposta de Contratação'}
+                      </h3>
+                      <p className="text-xs text-[#6B461D] mt-0.5">
+                        {offer.count}× {cDef?.name || offer.creatureId} · Tier {cDef?.tier ?? 1} · Chance de persuasão: {offer.joinChancePct}%
+                      </p>
+                    </div>
+                    <div className="homm-scroll-divider" />
+                    <div className="flex items-center justify-center py-1">
+                      <div className="p-2.5 bg-[#DFC592]/75 border border-[#8C6126]/55 shadow-inner">
+                        <CreatureArt
+                          creatureId={offer.creatureId}
+                          size={86}
+                        />
+                      </div>
+                    </div>
+                    <p className="text-sm text-[#432910] leading-relaxed">
+                      {offer.reason}
+                    </p>
+                    {offer.offerType === 'buy' && (
+                      <div className="py-2 border-y border-[#8C6126]/45 text-sm font-mono-nums font-bold text-[#3B220B] flex items-center justify-center gap-4">
+                        <span className="flex items-center gap-1.5 text-[#7A4B0E]">
+                          <Coins className="w-4 h-4" />
+                          Custo: {offer.goldCost.toLocaleString('pt-BR')} Ouro
+                        </span>
+                        <span aria-hidden="true" className="text-[#8C6126]/60">·</span>
+                        <span className={canAffordOffer ? 'text-[#20582A]' : 'text-[#8E1C1C]'}>
+                          Seu ouro: {playerGold.toLocaleString('pt-BR')}
+                        </span>
+                      </div>
+                    )}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                      <button
+                        type="button"
+                        disabled={!canAffordOffer}
+                        onClick={() => {
+                          soundFx.playGold();
+                          dispatchGameAction(
+                            (prev) => resolveDiplomacyChoice(prev, viewingPlayerId, 'accept'),
+                            { kind: 'diplomacyChoice', decision: 'accept' }
+                          );
+                        }}
+                        className="homm-btn-gold p-3 text-center cursor-pointer disabled:opacity-45"
+                      >
+                        <div className="font-display font-bold text-sm">
+                          {offer.offerType === 'free'
+                            ? 'Aceitar na Equipe'
+                            : `Contratar (${offer.goldCost.toLocaleString('pt-BR')} Ouro)`}
+                        </div>
+                        <div className="text-[11px] opacity-85 mt-0.5">
+                          {offer.offerType === 'free'
+                            ? `+${offer.count} ${cDef?.name || 'tropas'} sem custo`
+                            : canAffordOffer
+                            ? 'Sem batalha, entra no exército'
+                            : 'Ouro insuficiente'}
+                        </div>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          soundFx.playStrike();
+                          dispatchGameAction(
+                            (prev) => resolveDiplomacyChoice(prev, viewingPlayerId, 'fight'),
+                            { kind: 'diplomacyChoice', decision: 'fight' }
+                          );
+                        }}
+                        className="homm-btn p-3 text-center cursor-pointer"
+                      >
+                        <div className="font-display font-bold text-sm text-[#F8D08B]">
+                          Atacar em Batalha
+                        </div>
+                        <div className="text-[11px] opacity-85 mt-0.5">
+                          Recusar e lutar por XP
+                        </div>
+                      </button>
+                    </div>
+                  </div>
+                </ScrollNoticeFrame>
+              </div>
+            );
+          })()}
+
+        {/* TREASURE CHEST SCROLL MODAL */}
         {gameState.pendingChest && gameState.pendingChest.playerId === viewingPlayerId && (
-          <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
-            <div className="max-w-md w-full homm-parchment p-6 space-y-4 text-center">
-              <h3 className="text-xl font-display font-bold text-[#3B2310]">Baú do Tesouro</h3>
-              <p className="text-sm text-[#4D341C]">
-                Após abrir o antigo baú, você encontra uma fortuna em moedas de ouro. Deseja guardá-las ou distribuí-las aos camponeses por experiência?
-              </p>
-              <div className="grid grid-cols-2 gap-3 pt-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    soundFx.playGold();
-                    dispatchGameAction(
-                      (prev) => resolveChestChoice(prev, viewingPlayerId, 'gold'),
-                      { kind: 'chestChoice', choice: 'gold' }
-                    );
-                  }}
-                  className="homm-btn-gold p-3.5 text-center cursor-pointer"
-                >
-                  <div className="font-mono-nums font-bold text-base">
-                    +{gameState.pendingChest.goldAmount} Ouro
-                  </div>
-                  <div className="text-[11px] opacity-85 mt-0.5">Para o tesouro</div>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    soundFx.playSpell();
-                    dispatchGameAction(
-                      (prev) => resolveChestChoice(prev, viewingPlayerId, 'xp'),
-                      { kind: 'chestChoice', choice: 'xp' }
-                    );
-                  }}
-                  className="homm-btn p-3.5 text-center cursor-pointer"
-                >
-                  <div className="font-mono-nums font-bold text-base text-[#8FD0FF]">
-                    +{gameState.pendingChest.xpAmount} XP
-                  </div>
-                  <div className="text-[11px] opacity-85 mt-0.5">Para o herói</div>
-                </button>
+          <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-6">
+            <ScrollNoticeFrame
+              maxWidthClass="max-w-md"
+              variant="royal"
+              sealIcon={<Coins className="w-6 h-6" />}
+            >
+              <div className="space-y-4 text-center">
+                <h3 className="text-xl font-display font-bold text-[#341E0A]">Baú do Tesouro</h3>
+                <div className="homm-scroll-divider" />
+                <p className="text-sm text-[#432910] leading-relaxed">
+                  Após abrir o antigo baú, você encontra uma fortuna em moedas de ouro. Deseja guardá-las ou distribuí-las aos camponeses por experiência?
+                </p>
+                <div className="grid grid-cols-2 gap-3 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      soundFx.playGold();
+                      dispatchGameAction(
+                        (prev) => resolveChestChoice(prev, viewingPlayerId, 'gold'),
+                        { kind: 'chestChoice', choice: 'gold' }
+                      );
+                    }}
+                    className="homm-btn-gold p-3.5 text-center cursor-pointer"
+                  >
+                    <div className="font-mono-nums font-bold text-base">
+                      +{gameState.pendingChest.goldAmount} Ouro
+                    </div>
+                    <div className="text-[11px] opacity-85 mt-0.5">Para o tesouro</div>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      soundFx.playSpell();
+                      dispatchGameAction(
+                        (prev) => resolveChestChoice(prev, viewingPlayerId, 'xp'),
+                        { kind: 'chestChoice', choice: 'xp' }
+                      );
+                    }}
+                    className="homm-btn p-3.5 text-center cursor-pointer"
+                  >
+                    <div className="font-mono-nums font-bold text-base text-[#8FD0FF]">
+                      +{gameState.pendingChest.xpAmount} XP
+                    </div>
+                    <div className="text-[11px] opacity-85 mt-0.5">Para o herói</div>
+                  </button>
+                </div>
               </div>
-            </div>
+            </ScrollNoticeFrame>
           </div>
         )}
 
-        {/* ARENA CHOICE PARCHMENT MODAL */}
+        {/* ARENA CHOICE SCROLL MODAL */}
         {gameState.pendingArena && gameState.pendingArena.playerId === viewingPlayerId && (
-          <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
-            <div className="max-w-md w-full homm-parchment p-6 space-y-4 text-center">
-              <Swords className="w-9 h-9 text-[#7A4A16] mx-auto" />
-              <h3 className="text-xl font-display font-bold text-[#3B2310]">Arena de Treinamento</h3>
-              <p className="text-sm text-[#4D341C]">
-                Você entra na arena e os mestres de armas oferecem um duelo de aprimoramento. Escolha qual atributo deseja treinar permanentemente:
-              </p>
-              <div className="grid grid-cols-2 gap-3 pt-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    soundFx.playStrike();
-                    dispatchGameAction(
-                      (prev) => resolveArenaChoice(prev, viewingPlayerId, 'attack'),
-                      { kind: 'arenaChoice', stat: 'attack' }
-                    );
-                  }}
-                  className="homm-btn-gold p-3.5 text-center cursor-pointer"
-                >
-                  <div className="font-mono-nums font-bold text-base">+2 Ataque</div>
-                  <div className="text-[11px] opacity-85 mt-0.5">Fúria ofensiva</div>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    soundFx.playStrike();
-                    dispatchGameAction(
-                      (prev) => resolveArenaChoice(prev, viewingPlayerId, 'defense'),
-                      { kind: 'arenaChoice', stat: 'defense' }
-                    );
-                  }}
-                  className="homm-btn p-3.5 text-center cursor-pointer"
-                >
-                  <div className="font-mono-nums font-bold text-base text-[#8FD0FF]">+2 Defesa</div>
-                  <div className="text-[11px] opacity-85 mt-0.5">Postura firme</div>
-                </button>
+          <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-6">
+            <ScrollNoticeFrame
+              maxWidthClass="max-w-md"
+              variant="parchment"
+              sealIcon={<Swords className="w-6 h-6" />}
+            >
+              <div className="space-y-4 text-center">
+                <h3 className="text-xl font-display font-bold text-[#341E0A]">Arena de Treinamento</h3>
+                <div className="homm-scroll-divider" />
+                <p className="text-sm text-[#432910] leading-relaxed">
+                  Você entra na arena e os mestres de armas oferecem um duelo de aprimoramento. Escolha qual atributo deseja treinar permanentemente:
+                </p>
+                <div className="grid grid-cols-2 gap-3 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      soundFx.playStrike();
+                      dispatchGameAction(
+                        (prev) => resolveArenaChoice(prev, viewingPlayerId, 'attack'),
+                        { kind: 'arenaChoice', stat: 'attack' }
+                      );
+                    }}
+                    className="homm-btn-gold p-3.5 text-center cursor-pointer"
+                  >
+                    <div className="font-mono-nums font-bold text-base">+2 Ataque</div>
+                    <div className="text-[11px] opacity-85 mt-0.5">Fúria ofensiva</div>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      soundFx.playStrike();
+                      dispatchGameAction(
+                        (prev) => resolveArenaChoice(prev, viewingPlayerId, 'defense'),
+                        { kind: 'arenaChoice', stat: 'defense' }
+                      );
+                    }}
+                    className="homm-btn p-3.5 text-center cursor-pointer"
+                  >
+                    <div className="font-mono-nums font-bold text-base text-[#8FD0FF]">+2 Defesa</div>
+                    <div className="text-[11px] opacity-85 mt-0.5">Postura firme</div>
+                  </button>
+                </div>
               </div>
-            </div>
+            </ScrollNoticeFrame>
           </div>
         )}
 
-        {/* LEVEL-UP SECONDARY SKILL CHOICE PARCHMENT MODAL */}
+        {/* LEVEL-UP SECONDARY SKILL CHOICE SCROLL MODAL */}
         {gameState.pendingLevelUp &&
           gameState.pendingLevelUp.playerId === viewingPlayerId &&
           (() => {
@@ -1248,123 +1420,177 @@ export default function App() {
               3: 'Mestre',
             };
             return (
-              <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4">
-                <div className="max-w-lg w-full homm-parchment p-6 space-y-4 text-center">
-                  <Crown className="w-10 h-10 text-[#8C6214] mx-auto" />
-                  <div>
-                    <h3 className="text-xl font-display font-bold text-[#3B2310]">
-                      {hero?.name || 'Herói'} atingiu o Nível {lvlUp.newLevel}!
-                    </h3>
-                    <p className="text-sm text-[#4D341C] mt-1">
-                      Você ganhou <strong>+1 de {statNames[lvlUp.primaryStatGained]}</strong>. Escolha uma perícia secundária para aprimorar:
-                    </p>
+              <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-6">
+                <ScrollNoticeFrame
+                  maxWidthClass="max-w-lg"
+                  variant="victory"
+                  sealIcon={<Crown className="w-6 h-6" />}
+                >
+                  <div className="space-y-4 text-center">
+                    <div>
+                      <h3 className="text-xl font-display font-bold text-[#341E0A]">
+                        {hero?.name || 'Herói'} atingiu o Nível {lvlUp.newLevel}!
+                      </h3>
+                      <p className="text-sm text-[#432910] mt-1">
+                        Você ganhou <strong>+1 de {statNames[lvlUp.primaryStatGained]}</strong>. Escolha uma perícia secundária para aprimorar:
+                      </p>
+                    </div>
+                    <div className="homm-scroll-divider" />
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                      {lvlUp.options.map((opt) => {
+                        const def = SECONDARY_SKILLS[opt.skillId];
+                        return (
+                          <button
+                            key={opt.skillId}
+                            type="button"
+                            onClick={() => {
+                              soundFx.playVictory();
+                              dispatchGameAction(
+                                (prev) => resolveLevelUpChoice(prev, viewingPlayerId, opt.skillId),
+                                { kind: 'levelUpChoice', skillId: opt.skillId }
+                              );
+                            }}
+                            className="homm-btn-gold p-3.5 text-left cursor-pointer space-y-1"
+                          >
+                            <div className="font-display font-bold text-sm">
+                              {skillLvlNames[opt.nextLevel]} — {def.name}
+                            </div>
+                            <div className="text-[11px] opacity-90 leading-snug">
+                              {def.description}
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
-                    {lvlUp.options.map((opt) => {
-                      const def = SECONDARY_SKILLS[opt.skillId];
-                      return (
-                        <button
-                          key={opt.skillId}
-                          type="button"
-                          onClick={() => {
-                            soundFx.playVictory();
-                            dispatchGameAction(
-                              (prev) => resolveLevelUpChoice(prev, viewingPlayerId, opt.skillId),
-                              { kind: 'levelUpChoice', skillId: opt.skillId }
-                            );
-                          }}
-                          className="homm-btn-gold p-3.5 text-left cursor-pointer space-y-1"
-                        >
-                          <div className="font-display font-bold text-sm">
-                            {skillLvlNames[opt.nextLevel]} — {def.name}
-                          </div>
-                          <div className="text-[11px] opacity-90 leading-snug">
-                            {def.description}
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
+                </ScrollNoticeFrame>
               </div>
             );
           })()}
 
-        {/* WEEKLY ASTROLOGERS ANNOUNCEMENT */}
+        {/* WEEKLY ASTROLOGERS ANNOUNCEMENT SCROLL */}
         {gameState.weekAnnouncement && !gameState.turnTransitionPlayerId && (
-          <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
-            <div className="max-w-md w-full homm-parchment p-6 text-center space-y-4">
-              <Crown className="w-9 h-9 text-[#8C6214] mx-auto" />
-              <h3 className="text-xl font-display font-bold text-[#3B2310]">
-                Mês {gameState.month}, Semana {gameState.week}
-              </h3>
-              <p className="text-sm text-[#4D341C]">{gameState.weekAnnouncement}</p>
-              <button
-                type="button"
-                onClick={() =>
-                  dispatchGameAction(
-                    (prev) => dismissWeekAnnouncement(prev),
-                    { kind: 'dismissWeek' }
-                  )
-                }
-                className="homm-btn-gold px-6 py-2 text-sm cursor-pointer"
-              >
-                OK
-              </button>
-            </div>
+          <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-6">
+            <ScrollNoticeFrame
+              maxWidthClass="max-w-md"
+              variant="royal"
+              sealIcon={<Crown className="w-6 h-6" />}
+            >
+              <div className="text-center space-y-4">
+                <h3 className="text-xl font-display font-bold text-[#341E0A]">
+                  Mês {gameState.month}, Semana {gameState.week}
+                </h3>
+                <div className="homm-scroll-divider" />
+                <p className="text-sm text-[#432910] leading-relaxed">{gameState.weekAnnouncement}</p>
+                <button
+                  type="button"
+                  onClick={() =>
+                    dispatchGameAction(
+                      (prev) => dismissWeekAnnouncement(prev),
+                      { kind: 'dismissWeek' }
+                    )
+                  }
+                  className="homm-btn-gold px-8 py-2 text-sm cursor-pointer"
+                >
+                  Confirmar
+                </button>
+              </div>
+            </ScrollNoticeFrame>
           </div>
         )}
 
-        {/* HOTSEAT HANDOFF */}
+        {/* HOTSEAT HANDOFF SCROLL */}
         {gameState.turnTransitionPlayerId && (
-          <div className="fixed inset-0 z-50 bg-[#0F0A06]/95 flex items-center justify-center p-4">
-            <div className="max-w-md w-full homm-panel p-6 text-center space-y-4">
-              <Users className="w-10 h-10 text-[#F4CE52] mx-auto" />
-              <h3 className="text-xl font-display font-bold text-[#FFF2CE]">
-                Passagem de Turno (Hotseat)
-              </h3>
-              <p className="text-sm text-[#D8C59B]">
-                Entregue o controle para{' '}
-                <strong style={{ color: activePlayer?.color }}>{activePlayer?.name}</strong> antes de
-                revelar o mapa.
-              </p>
-              <button
-                type="button"
-                onClick={() => setGameState((prev) => (prev ? dismissTurnTransition(prev) : prev))}
-                className="homm-btn-gold w-full py-2.5 text-sm cursor-pointer"
-              >
-                Assumir Turno
-              </button>
-            </div>
+          <div className="fixed inset-0 z-50 bg-[#0F0A06]/95 flex items-center justify-center p-6">
+            <ScrollNoticeFrame
+              maxWidthClass="max-w-md"
+              variant="parchment"
+              sealIcon={<Users className="w-6 h-6" />}
+            >
+              <div className="text-center space-y-4">
+                <h3 className="text-xl font-display font-bold text-[#341E0A]">
+                  Passagem de Turno (Hotseat)
+                </h3>
+                <div className="homm-scroll-divider" />
+                <p className="text-sm text-[#432910] leading-relaxed">
+                  Entregue o controle para{' '}
+                  <strong style={{ color: activePlayer?.color }}>{activePlayer?.name}</strong> antes de
+                  revelar o mapa.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setGameState((prev) => (prev ? dismissTurnTransition(prev) : prev))}
+                  className="homm-btn-gold w-full py-2.5 text-sm cursor-pointer"
+                >
+                  Assumir Turno
+                </button>
+              </div>
+            </ScrollNoticeFrame>
           </div>
         )}
 
-        {/* VICTORY MODAL */}
+        {/* VICTORY SCROLL MODAL */}
         {gameState.winnerId && (
-          <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4">
-            <div className="max-w-md w-full homm-panel p-6 text-center space-y-4">
-              <Crown className="w-12 h-12 text-[#F5D677] mx-auto" />
-              <h3 className="text-2xl font-display font-bold text-[#FFF2CE]">Campanha Concluída</h3>
-              <p className="text-sm text-[#E5D3AD]">
-                <strong>
-                  {gameState.players.find((p) => p.id === gameState.winnerId)?.name}
-                </strong>{' '}
-                conquistou todo o reino no Mês {gameState.month}, Semana {gameState.week}, Dia{' '}
-                {gameState.day}.
-              </p>
-              <button
-                type="button"
-                onClick={() => {
-                  setGameState(null);
-                  setScreen('menu');
-                }}
-                className="homm-btn-gold w-full py-2.5 text-sm cursor-pointer"
-              >
-                Voltar ao Menu Principal
-              </button>
-            </div>
+          <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-6">
+            <ScrollNoticeFrame
+              maxWidthClass="max-w-md"
+              variant="victory"
+              sealIcon={<Crown className="w-6 h-6" />}
+            >
+              <div className="text-center space-y-4">
+                <h3 className="text-2xl font-display font-bold text-[#341E0A]">Campanha Concluída</h3>
+                <div className="homm-scroll-divider" />
+                <p className="text-sm text-[#432910] leading-relaxed">
+                  <strong>
+                    {gameState.players.find((p) => p.id === gameState.winnerId)?.name}
+                  </strong>{' '}
+                  conquistou todo o reino no Mês {gameState.month}, Semana {gameState.week}, Dia{' '}
+                  {gameState.day}.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setGameState(null);
+                    setScreen('menu');
+                  }}
+                  className="homm-btn-gold w-full py-2.5 text-sm cursor-pointer"
+                >
+                  Voltar ao Menu Principal
+                </button>
+              </div>
+            </ScrollNoticeFrame>
           </div>
         )}
+      </div>
+    );
+  }
+
+  // ============================================================================
+  // RENDER: DESKTOP CLOSED VIEW (exit without saving)
+  // ============================================================================
+  if (screen === 'desktop_closed') {
+    return (
+      <div className="h-screen w-screen bg-[#120C07] flex items-center justify-center p-6">
+        <ScrollNoticeFrame
+          maxWidthClass="max-w-md"
+          variant="parchment"
+          sealIcon={<Monitor className="w-6 h-6" />}
+        >
+          <div className="text-center space-y-4">
+            <h2 className="text-2xl font-display font-bold text-[#341E0A]">Jogo Encerrado</h2>
+            <div className="homm-scroll-divider" />
+            <p className="text-sm text-[#432910] leading-relaxed">
+              A sessão foi fechada sem salvar o progresso atual. Você pode fechar esta janela ou aba para voltar à tela inicial do equipamento.
+            </p>
+            <button
+              type="button"
+              onClick={() => setScreen('menu')}
+              className="homm-btn-gold w-full py-2.5 text-sm cursor-pointer"
+            >
+              Reabrir Crônicas de Eldoria
+            </button>
+          </div>
+        </ScrollNoticeFrame>
       </div>
     );
   }
