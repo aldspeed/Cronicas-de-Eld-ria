@@ -150,6 +150,10 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
   const [movingUnitIds, setMovingUnitIds] = useState<Set<string>>(() => new Set());
   const [battleDust, setBattleDust] = useState<{ id: string; x: number; y: number; dx: number }[]>([]);
   const [shakeNonce, setShakeNonce] = useState<number>(0);
+  const [settledFxId, setSettledFxId] = useState<string | null>(null);
+  const [settledCombatEndId, setSettledCombatEndId] = useState<string | null>(null);
+  const [impactDelayMs, setImpactDelayMs] = useState<number>(280);
+  const [attackLaunchReadyId, setAttackLaunchReadyId] = useState<string | null>(null);
   const unitPrevGridRef = React.useRef<Map<string, { q: number; r: number }>>(new Map());
   const unitCurrPosRef = React.useRef<Map<string, { x: number; y: number }>>(new Map());
   const unitMoveFlipRef = React.useRef<Map<string, boolean>>(new Map());
@@ -166,6 +170,13 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
   >(new Map());
   const unitAnimRafRef = React.useRef<number | null>(null);
   const unitMoveTimersRef = React.useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
+  const impactTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+  const launchTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+  const combatEndTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastFxIdSeenRef = React.useRef<string | null>(null);
+  const lastCombatIdRef = React.useRef<string | null>(null);
+  const preHitUnitsRef = React.useRef<Map<string, CombatUnit>>(new Map());
+  const latestUnitsSnapshotRef = React.useRef<Map<string, CombatUnit>>(new Map());
   const prevFxIdRef = React.useRef<string | null>(null);
   const pinchStartRef = React.useRef<{ dist: number; zoom: number } | null>(null);
   const battleScrollRef = React.useRef<HTMLDivElement | null>(null);
@@ -504,22 +515,173 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
     }
   }, [combat, battleSpeed]);
 
-  // Brief impact micro-shake on heavy combat events
+  // Determine whether the latest visual event is an attack/spell whose damage must wait until impact
+  const latestFx = combat?.lastVisualEvent ?? null;
+  const isRangedLikeFx = Boolean(
+    latestFx &&
+      (latestFx.kind === 'ranged' ||
+        latestFx.kind === 'tower' ||
+        (latestFx.kind === 'luck' &&
+          latestFx.fromQ !== undefined &&
+          latestFx.fromR !== undefined &&
+          hexDistance(latestFx.fromQ, latestFx.fromR, latestFx.targetQ, latestFx.targetR) > 1))
+  );
+  const isMeleeLikeFx = Boolean(
+    latestFx &&
+      latestFx.fromQ !== undefined &&
+      latestFx.fromR !== undefined &&
+      (latestFx.kind === 'damage' ||
+        (latestFx.kind === 'luck' &&
+          hexDistance(latestFx.fromQ, latestFx.fromR, latestFx.targetQ, latestFx.targetR) <= 1))
+  );
+  const isDelayedImpactFx = Boolean(
+    latestFx &&
+      (isRangedLikeFx ||
+        isMeleeLikeFx ||
+        latestFx.kind === 'spell' ||
+        latestFx.kind === 'chain' ||
+        latestFx.kind === 'fireball' ||
+        latestFx.kind === 'siege_wall')
+  );
+
+  // Two-phase attack choreography:
+  // Snapshot pre-hit units synchronously during render so the target NEVER flashes reduced HP or disappears before the arrow/strike lands.
+  if (combat && combat.id !== lastCombatIdRef.current) {
+    lastCombatIdRef.current = combat.id;
+    lastFxIdSeenRef.current = combat.lastVisualEvent?.id ?? null;
+    const initMap = new Map<string, CombatUnit>();
+    for (const u of combat.units) initMap.set(u.uid, { ...u });
+    preHitUnitsRef.current = initMap;
+    latestUnitsSnapshotRef.current = new Map(initMap);
+  } else if (combat && latestFx && latestFx.id !== lastFxIdSeenRef.current) {
+    lastFxIdSeenRef.current = latestFx.id;
+    if (isDelayedImpactFx && latestUnitsSnapshotRef.current.size > 0) {
+      preHitUnitsRef.current = new Map(latestUnitsSnapshotRef.current);
+    } else {
+      const syncMap = new Map<string, CombatUnit>();
+      for (const u of combat.units) syncMap.set(u.uid, { ...u });
+      preHitUnitsRef.current = syncMap;
+    }
+  }
+
+  const impactPending = Boolean(
+    combat &&
+      isDelayedImpactFx &&
+      latestFx &&
+      settledFxId !== latestFx.id &&
+      preHitUnitsRef.current.size > 0
+  );
+
+  // Schedule flight/swing -> impact reveal (HP drop, shake, sparks, floating damage, and final victory scroll)
+  useEffect(() => {
+    if (impactTimerRef.current) clearTimeout(impactTimerRef.current);
+    if (launchTimerRef.current) clearTimeout(launchTimerRef.current);
+    if (combatEndTimerRef.current) clearTimeout(combatEndTimerRef.current);
+
+    if (!combat) {
+      preHitUnitsRef.current.clear();
+      latestUnitsSnapshotRef.current.clear();
+      setSettledFxId(null);
+      setSettledCombatEndId(null);
+      setAttackLaunchReadyId(null);
+      return;
+    }
+
+    const speedScale = BATTLE_ANIM_SCALE[battleSpeed] ?? 1;
+
+    if (!latestFx || !isDelayedImpactFx) {
+      const snap = new Map<string, CombatUnit>();
+      for (const u of combat.units) snap.set(u.uid, { ...u });
+      latestUnitsSnapshotRef.current = snap;
+      preHitUnitsRef.current = new Map(snap);
+      if (latestFx) setSettledFxId(latestFx.id);
+      if (combat.status !== 'active') {
+        setSettledCombatEndId(combat.id);
+      }
+      return;
+    }
+
+    if (settledFxId === latestFx.id) {
+      const snap = new Map<string, CombatUnit>();
+      for (const u of combat.units) snap.set(u.uid, { ...u });
+      latestUnitsSnapshotRef.current = snap;
+      preHitUnitsRef.current = new Map(snap);
+      if (combat.status !== 'active' && settledCombatEndId !== combat.id) {
+        combatEndTimerRef.current = setTimeout(() => {
+          setSettledCombatEndId(combat.id);
+        }, Math.max(220, Math.round(520 * speedScale)));
+      }
+      return;
+    }
+
+    // Check if the melee attacker also walked during this same action so the lunge waits until arrival
+    let walkWaitMs = 0;
+    if (isMeleeLikeFx && latestFx.fromQ !== undefined && latestFx.fromR !== undefined) {
+      const attackerUnit = combat.units.find(
+        (u) => u.q === latestFx.fromQ && u.r === latestFx.fromR && u.count > 0
+      );
+      if (attackerUnit) {
+        const anim = unitAnimsRef.current.get(attackerUnit.uid);
+        if (anim) {
+          walkWaitMs = Math.max(0, Math.round(anim.dur - (performance.now() - anim.start)));
+        }
+      }
+    }
+
+    const flightMs = isRangedLikeFx
+      ? Math.max(120, Math.round(360 * speedScale))
+      : latestFx.kind === 'siege_wall'
+      ? Math.max(140, Math.round(390 * speedScale))
+      : latestFx.kind === 'fireball'
+      ? Math.max(110, Math.round(280 * speedScale))
+      : latestFx.kind === 'chain' || latestFx.kind === 'spell'
+      ? Math.max(100, Math.round(260 * speedScale))
+      : Math.max(95, Math.round(240 * speedScale));
+
+    setImpactDelayMs(flightMs);
+
+    if (walkWaitMs > 20) {
+      setAttackLaunchReadyId(null);
+      launchTimerRef.current = setTimeout(() => {
+        setAttackLaunchReadyId(latestFx.id);
+      }, walkWaitMs);
+    } else {
+      setAttackLaunchReadyId(latestFx.id);
+    }
+
+    impactTimerRef.current = setTimeout(() => {
+      const snap = new Map<string, CombatUnit>();
+      for (const u of combat.units) snap.set(u.uid, { ...u });
+      latestUnitsSnapshotRef.current = snap;
+      preHitUnitsRef.current = new Map(snap);
+      setSettledFxId(latestFx.id);
+    }, walkWaitMs + flightMs);
+
+    return () => {
+      if (impactTimerRef.current) clearTimeout(impactTimerRef.current);
+      if (launchTimerRef.current) clearTimeout(launchTimerRef.current);
+      if (combatEndTimerRef.current) clearTimeout(combatEndTimerRef.current);
+    };
+  }, [combat, latestFx, isDelayedImpactFx, isRangedLikeFx, isMeleeLikeFx, battleSpeed, settledFxId, settledCombatEndId]);
+
+  // Brief impact micro-shake fired ONLY when the attack/spell actually lands
   useEffect(() => {
     const fx = combat?.lastVisualEvent;
-    if (!fx || fx.id === prevFxIdRef.current) return;
+    if (!fx || impactPending || fx.id === prevFxIdRef.current) return;
     prevFxIdRef.current = fx.id;
     if (
       fx.kind === 'damage' ||
+      fx.kind === 'ranged' ||
       fx.kind === 'fireball' ||
       fx.kind === 'chain' ||
       fx.kind === 'siege_wall' ||
       fx.kind === 'spell' ||
-      fx.kind === 'tower'
+      fx.kind === 'tower' ||
+      (fx.kind === 'luck' && fx.fromQ !== undefined)
     ) {
       setShakeNonce((n) => n + 1);
     }
-  }, [combat?.lastVisualEvent]);
+  }, [combat?.lastVisualEvent, impactPending]);
 
   // Fast combat keyboard shortcuts (W/Space=Wait, D=Defend, M=Spellbook, Esc=Cancel/Close)
   useEffect(() => {
@@ -549,6 +711,9 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
   useEffect(() => {
     return () => {
       unitMoveTimersRef.current.forEach((t) => clearTimeout(t));
+      if (impactTimerRef.current) clearTimeout(impactTimerRef.current);
+      if (launchTimerRef.current) clearTimeout(launchTimerRef.current);
+      if (combatEndTimerRef.current) clearTimeout(combatEndTimerRef.current);
       if (unitAnimRafRef.current !== null) cancelAnimationFrame(unitAnimRafRef.current);
     };
   }, []);
@@ -751,6 +916,8 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
 
   const fx = combat.lastVisualEvent;
   const fxPos = fx ? combatHexPos(fx.targetQ, fx.targetR) : null;
+  const fxHasLanded = Boolean(fx && !impactPending);
+  const fxLaunchActive = Boolean(fx && attackLaunchReadyId === fx.id);
   const isShakeKind =
     fx &&
     (fx.kind === 'damage' ||
@@ -759,7 +926,8 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
       fx.kind === 'tower' ||
       fx.kind === 'chain' ||
       fx.kind === 'fireball' ||
-      fx.kind === 'siege_wall');
+      fx.kind === 'siege_wall' ||
+      (fx.kind === 'luck' && fx.fromQ !== undefined));
 
   const chainPoints = useMemo(() => {
     if (!fx || fx.kind !== 'chain' || !fx.chainHexes || fx.chainHexes.length < 2) return '';
@@ -767,13 +935,25 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
     return buildJaggedPolyline(coords, fx.id);
   }, [fx]);
 
-  const livingUnits = useMemo(
-    () =>
-      [...combat.units]
-        .filter((u) => u.count > 0)
-        .sort((a, b) => a.r - b.r || a.q - b.q),
-    [combat.units]
-  );
+  // Display pre-hit HP/count (and keep fatally struck units visible) until the projectile/strike actually lands!
+  const livingUnits = useMemo(() => {
+    const base = combat.units.map((u) => {
+      if (impactPending) {
+        const pre = preHitUnitsRef.current.get(u.uid);
+        if (pre) {
+          return {
+            ...u,
+            count: pre.count,
+            currentHp: pre.currentHp,
+          };
+        }
+      }
+      return u;
+    });
+    return base
+      .filter((u) => u.count > 0)
+      .sort((a, b) => a.r - b.r || a.q - b.q);
+  }, [combat.units, impactPending]);
 
   const getActiveStatusTags = (u: CombatUnit) => {
     const tags: { label: string; rounds: number; positive: boolean }[] = [];
@@ -1596,11 +1776,18 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
               const isMoving = Boolean(animPos) || movingUnitIds.has(unit.uid);
               const isFlying = CREATURES[unit.creatureId].abilities.includes('flying');
               const isHitUnit = Boolean(
-                isShakeKind && fx && fx.targetQ === unit.q && fx.targetR === unit.r
+                fxHasLanded &&
+                  isShakeKind &&
+                  fx &&
+                  ((fx.targetQ === unit.q && fx.targetR === unit.r) ||
+                    (fx.kind === 'chain' && fx.chainHexes?.some((h) => h.q === unit.q && h.r === unit.r)) ||
+                    (fx.kind === 'fireball' &&
+                      hexDistance(fx.targetQ, fx.targetR, unit.q, unit.r) <= (fx.aoeRadius ?? 1)))
               );
               const isLunging = Boolean(
-                fx &&
-                  fx.kind === 'damage' &&
+                fxLaunchActive &&
+                  isMeleeLikeFx &&
+                  fx &&
                   fx.fromQ === unit.q &&
                   fx.fromR === unit.r
               );
@@ -1793,7 +1980,7 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
             {/* Layer 4: Dynamic Spell, Siege, Ranged, Morale & Luck FX */}
             {fx && fxPos && (
               <g key={fx.id} pointerEvents="none">
-                {/* Chain Lightning jagged polyline */}
+                {/* Chain Lightning jagged polyline strikes first, impact rings burst on arrival */}
                 {fx.kind === 'chain' && chainPoints && (
                   <g className="animate-lightning-flash">
                     <polyline
@@ -1813,46 +2000,62 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
                       strokeLinecap="round"
                       strokeLinejoin="round"
                     />
-                    {(fx.chainHexes || []).map((ch, idx) => {
-                      const pt = combatHexPos(ch.q, ch.r);
-                      return (
-                        <circle
-                          key={idx}
-                          cx={pt.x}
-                          cy={pt.y}
-                          r="16"
-                          fill="#BAE6FD"
-                          opacity="0.45"
-                        />
-                      );
-                    })}
+                    {fxHasLanded &&
+                      (fx.chainHexes || []).map((ch, idx) => {
+                        const pt = combatHexPos(ch.q, ch.r);
+                        return (
+                          <circle
+                            key={idx}
+                            cx={pt.x}
+                            cy={pt.y}
+                            r="16"
+                            fill="#BAE6FD"
+                            opacity="0.45"
+                          />
+                        );
+                      })}
                   </g>
                 )}
 
-                {/* Fireball expanding shockwave */}
+                {/* Fireball expanding shockwave (orb charges first, blast erupts on impact) */}
                 {fx.kind === 'fireball' && (
                   <g>
-                    <circle
-                      cx={fxPos.x}
-                      cy={fxPos.y}
-                      r="52"
-                      fill="rgba(249, 115, 22, 0.35)"
-                      stroke="#FDE047"
-                      strokeWidth="4"
-                      className="animate-aura-expand"
-                    />
-                    <circle
-                      cx={fxPos.x}
-                      cy={fxPos.y}
-                      r="26"
-                      fill="#FEF08A"
-                      opacity="0.7"
-                      className="animate-spell-flash"
-                    />
+                    {!fxHasLanded ? (
+                      <circle
+                        cx={fxPos.x}
+                        cy={fxPos.y - 16}
+                        r="14"
+                        fill="#FDE047"
+                        stroke="#F97316"
+                        strokeWidth="4"
+                        opacity="0.9"
+                        className="animate-spell-flash"
+                      />
+                    ) : (
+                      <>
+                        <circle
+                          cx={fxPos.x}
+                          cy={fxPos.y}
+                          r="52"
+                          fill="rgba(249, 115, 22, 0.35)"
+                          stroke="#FDE047"
+                          strokeWidth="4"
+                          className="animate-aura-expand"
+                        />
+                        <circle
+                          cx={fxPos.x}
+                          cy={fxPos.y}
+                          r="26"
+                          fill="#FEF08A"
+                          opacity="0.7"
+                          className="animate-spell-flash"
+                        />
+                      </>
+                    )}
                   </g>
                 )}
 
-                {/* Siege Catapult flaming boulder arc */}
+                {/* Siege Catapult flaming boulder arc (travels first, explodes on impact) */}
                 {fx.kind === 'siege_wall' && siegeStart && (
                   <g>
                     <path
@@ -1863,16 +2066,31 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
                       strokeDasharray="8 5"
                       className="animate-lightning-flash"
                     />
-                    <circle
-                      cx={fxPos.x}
-                      cy={fxPos.y}
-                      r="28"
-                      fill="rgba(251, 146, 60, 0.45)"
-                      stroke="#FDE047"
-                      strokeWidth="2.5"
-                      className="animate-aura-expand"
-                    />
+                    {fxHasLanded && (
+                      <circle
+                        cx={fxPos.x}
+                        cy={fxPos.y}
+                        r="28"
+                        fill="rgba(251, 146, 60, 0.45)"
+                        stroke="#FDE047"
+                        strokeWidth="2.5"
+                        className="animate-aura-expand"
+                      />
+                    )}
                   </g>
+                )}
+
+                {/* Single-target damage spell burst */}
+                {fx.kind === 'spell' && (
+                  <circle
+                    cx={fxPos.x}
+                    cy={fxPos.y - 14}
+                    r={fxHasLanded ? 24 : 11}
+                    fill={fxHasLanded ? 'rgba(56, 189, 248, 0.3)' : 'rgba(186, 230, 253, 0.85)'}
+                    stroke="#7DD3FC"
+                    strokeWidth={fxHasLanded ? 3.5 : 2.5}
+                    className={fxHasLanded ? 'animate-aura-expand' : 'animate-spell-flash'}
+                  />
                 )}
 
                 {/* Buff / Heal emerald/cyan aura ring */}
@@ -1901,8 +2119,8 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
                   />
                 )}
 
-                {/* Morale / Luck radiant golden burst */}
-                {(fx.kind === 'morale' || fx.kind === 'luck') && (
+                {/* Morale / Luck radiant golden burst (delayed until impact when tied to a lucky strike) */}
+                {(fx.kind === 'morale' || (fx.kind === 'luck' && fxHasLanded)) && (
                   <circle
                     cx={fxPos.x}
                     cy={fxPos.y}
@@ -1914,8 +2132,8 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
                   />
                 )}
 
-                {/* Melee slash arc & radial spark burst on hit */}
-                {fx.kind === 'damage' && (
+                {/* Melee slash arc (plays during swing) & radial spark burst (fires strictly on impact) */}
+                {isMeleeLikeFx && fxLaunchActive && (
                   <g>
                     <path
                       d={`M${fxPos.x - 26} ${fxPos.y - 42} Q${fxPos.x + 8} ${fxPos.y - 18} ${fxPos.x - 6} ${fxPos.y + 8}`}
@@ -1924,6 +2142,7 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
                       strokeWidth="4.5"
                       strokeLinecap="round"
                       className="animate-slash-arc"
+                      style={{ animationDuration: `${Math.max(120, Math.round(impactDelayMs * 1.15))}ms` }}
                     />
                     <path
                       d={`M${fxPos.x - 22} ${fxPos.y - 38} Q${fxPos.x + 12} ${fxPos.y - 16} ${fxPos.x - 2} ${fxPos.y + 6}`}
@@ -1932,33 +2151,48 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
                       strokeWidth="2.4"
                       strokeLinecap="round"
                       className="animate-slash-arc"
+                      style={{ animationDuration: `${Math.max(120, Math.round(impactDelayMs * 1.15))}ms` }}
                     />
-                    {[
-                      [-24, -28],
-                      [26, -24],
-                      [18, -42],
-                      [-18, -10],
-                      [24, 2],
-                      [-8, -46],
-                    ].map(([sx, sy], si) => (
-                      <circle
-                        key={si}
-                        cx={fxPos.x}
-                        cy={fxPos.y - 18}
-                        r={2.8}
-                        fill={si % 2 === 0 ? '#FEF08A' : '#FB923C'}
-                        className="animate-impact-spark"
-                        style={{
-                          ['--sx' as string]: `${sx}px`,
-                          ['--sy' as string]: `${sy}px`,
-                        }}
-                      />
-                    ))}
+                    {fxHasLanded &&
+                      [
+                        [-24, -28],
+                        [26, -24],
+                        [18, -42],
+                        [-18, -10],
+                        [24, 2],
+                        [-8, -46],
+                      ].map(([sx, sy], si) => (
+                        <circle
+                          key={si}
+                          cx={fxPos.x}
+                          cy={fxPos.y - 18}
+                          r={2.8}
+                          fill={si % 2 === 0 ? '#FEF08A' : '#FB923C'}
+                          className="animate-impact-spark"
+                          style={{
+                            ['--sx' as string]: `${sx}px`,
+                            ['--sy' as string]: `${sy}px`,
+                          }}
+                        />
+                      ))}
                   </g>
                 )}
 
-                {/* Ranged / Guard Tower glowing flying projectile + burst */}
-                {(fx.kind === 'ranged' || fx.kind === 'tower') &&
+                {/* Environmental / moat damage without attacker */}
+                {fx.kind === 'damage' && !isMeleeLikeFx && fxHasLanded && (
+                  <circle
+                    cx={fxPos.x}
+                    cy={fxPos.y - 12}
+                    r="18"
+                    fill="none"
+                    stroke="#F87171"
+                    strokeWidth="2.6"
+                    className="animate-aura-expand"
+                  />
+                )}
+
+                {/* Ranged / Guard Tower projectile: arrow flies FIRST, impact burst erupts strictly AFTER it arrives */}
+                {isRangedLikeFx &&
                   fx.fromQ !== undefined &&
                   fx.fromR !== undefined && (() => {
                     const startPt = combatHexPos(fx.fromQ, fx.fromR);
@@ -1968,90 +2202,101 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
                     const color = fx.kind === 'tower' ? '#FB923C' : '#FDE047';
                     return (
                       <g>
-                        <line
-                          x1={startPt.x}
-                          y1={startPt.y - 20}
-                          x2={fxPos.x}
-                          y2={fxPos.y - 20}
-                          stroke={color}
-                          strokeWidth="1.6"
-                          strokeDasharray="6 6"
-                          opacity="0.35"
-                        />
-                        <g
-                          className="animate-projectile-race"
-                          style={{
-                            ['--dx' as string]: `${dx}px`,
-                            ['--dy' as string]: `${dy}px`,
-                          }}
-                        >
-                          <g transform={`translate(${startPt.x}, ${startPt.y - 20}) rotate(${angle})`}>
-                            <line x1="-14" y1="0" x2="8" y2="0" stroke={color} strokeWidth="3.2" strokeLinecap="round" />
-                            <polygon points="10,0 3,-4 3,4" fill="#FFFFFF" />
-                          </g>
-                        </g>
-                        <circle
-                          cx={fxPos.x}
-                          cy={fxPos.y - 16}
-                          r="16"
-                          fill="none"
-                          stroke={color}
-                          strokeWidth="2.8"
-                          className="animate-aura-expand"
-                        />
-                        {[
-                          [-18, -22],
-                          [18, -18],
-                          [14, 12],
-                          [-14, 14],
-                        ].map(([sx, sy], si) => (
-                          <circle
-                            key={si}
-                            cx={fxPos.x}
-                            cy={fxPos.y - 18}
-                            r="2.4"
-                            fill="#FEF08A"
-                            className="animate-impact-spark"
-                            style={{
-                              ['--sx' as string]: `${sx}px`,
-                              ['--sy' as string]: `${sy}px`,
-                            }}
-                          />
-                        ))}
+                        {!fxHasLanded && (
+                          <>
+                            <line
+                              x1={startPt.x}
+                              y1={startPt.y - 20}
+                              x2={fxPos.x}
+                              y2={fxPos.y - 20}
+                              stroke={color}
+                              strokeWidth="1.4"
+                              strokeDasharray="6 6"
+                              opacity="0.28"
+                            />
+                            <g
+                              className="animate-projectile-race"
+                              style={{
+                                animationDuration: `${impactDelayMs}ms`,
+                                ['--dx' as string]: `${dx}px`,
+                                ['--dy' as string]: `${dy}px`,
+                              }}
+                            >
+                              <g transform={`translate(${startPt.x}, ${startPt.y - 20}) rotate(${angle})`}>
+                                <line x1="-16" y1="0" x2="8" y2="0" stroke={color} strokeWidth="3.4" strokeLinecap="round" />
+                                <polygon points="12,0 3,-4.5 3,4.5" fill="#FFFFFF" />
+                              </g>
+                            </g>
+                          </>
+                        )}
+                        {fxHasLanded && (
+                          <>
+                            <circle
+                              cx={fxPos.x}
+                              cy={fxPos.y - 16}
+                              r="17"
+                              fill="none"
+                              stroke={color}
+                              strokeWidth="2.8"
+                              className="animate-aura-expand"
+                            />
+                            {[
+                              [-18, -22],
+                              [18, -18],
+                              [14, 12],
+                              [-14, 14],
+                            ].map(([sx, sy], si) => (
+                              <circle
+                                key={si}
+                                cx={fxPos.x}
+                                cy={fxPos.y - 18}
+                                r="2.6"
+                                fill="#FEF08A"
+                                className="animate-impact-spark"
+                                style={{
+                                  ['--sx' as string]: `${sx}px`,
+                                  ['--sy' as string]: `${sy}px`,
+                                }}
+                              />
+                            ))}
+                          </>
+                        )}
                       </g>
                     );
                   })()}
 
-                {/* Floating Label */}
-                <g className="animate-damage-float">
-                  <text
-                    x={fxPos.x}
-                    y={fxPos.y - 48}
-                    textAnchor="middle"
-                    fontSize="13.5"
-                    fontWeight="800"
-                    fill={
-                      fx.kind === 'heal'
-                        ? '#86EFAC'
-                        : fx.kind === 'spell' || fx.kind === 'chain'
-                        ? '#7DD3FC'
-                        : fx.kind === 'fireball' || fx.kind === 'siege_wall' || fx.kind === 'tower'
-                        ? '#FDBA74'
-                        : fx.kind === 'debuff'
-                        ? '#D8B4FE'
-                        : fx.kind === 'buff'
-                        ? '#67E8F9'
-                        : fx.kind === 'morale' || fx.kind === 'luck'
-                        ? '#FEF08A'
-                        : '#FDE047'
-                    }
-                    stroke="#000000"
-                    strokeWidth="3"
-                    paintOrder="stroke"
-                  >
-                    {fx.label}
-                  </text>
-                </g>
+                {/* Floating Damage/Effect Label appears strictly AFTER impact lands */}
+                {fxHasLanded && (
+                  <g className="animate-damage-float">
+                    <text
+                      x={fxPos.x}
+                      y={fxPos.y - 48}
+                      textAnchor="middle"
+                      fontSize="13.5"
+                      fontWeight="800"
+                      fill={
+                        fx.kind === 'heal'
+                          ? '#86EFAC'
+                          : fx.kind === 'spell' || fx.kind === 'chain'
+                          ? '#7DD3FC'
+                          : fx.kind === 'fireball' || fx.kind === 'siege_wall' || fx.kind === 'tower'
+                          ? '#FDBA74'
+                          : fx.kind === 'debuff'
+                          ? '#D8B4FE'
+                          : fx.kind === 'buff'
+                          ? '#67E8F9'
+                          : fx.kind === 'morale' || fx.kind === 'luck'
+                          ? '#FEF08A'
+                          : '#FDE047'
+                      }
+                      stroke="#000000"
+                      strokeWidth="3"
+                      paintOrder="stroke"
+                    >
+                      {fx.label}
+                    </text>
+                  </g>
+                )}
               </g>
             )}
           </svg>
@@ -2138,8 +2383,8 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
             </div>
           )}
 
-          {/* Combat Result Scroll Overlay */}
-          {combat.status !== 'active' && (
+          {/* Combat Result Scroll Overlay (waits until final killing blow finishes) */}
+          {combat.status !== 'active' && !impactPending && settledCombatEndId === combat.id && (
             <div className="absolute inset-0 z-30 bg-black/75 flex items-center justify-center p-6">
               <ScrollNoticeFrame
                 maxWidthClass="max-w-md"
