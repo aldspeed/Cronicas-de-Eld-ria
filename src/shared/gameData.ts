@@ -3933,9 +3933,9 @@ export function generateStrategicMap(
   };
 
   let objSeq = 0;
-  const addObj = (obj: Omit<MapObject, 'id'>) => {
+  const addObj = (obj: Omit<MapObject, 'id'>): MapObject | null => {
     const idx = obj.r * width + obj.q;
-    if (used.has(idx)) return;
+    if (used.has(idx)) return null;
     if (
       tiles[idx].terrain === 'mountain' ||
       tiles[idx].terrain === 'water' ||
@@ -3944,10 +3944,56 @@ export function generateStrategicMap(
       tiles[idx].terrain = homeGround;
     }
     markUsed(obj.q, obj.r);
-    objects.push({ ...obj, id: `gen_obj_${++objSeq}` });
+    const created: MapObject = { ...obj, id: `gen_obj_${++objSeq}` };
+    objects.push(created);
+    return created;
   };
 
-  const starterSpecs: { dx: number; dy: number; spec: Omit<MapObject, 'id' | 'q' | 'r'> }[] = [
+  /**
+   * Places a pure guardian stack on an adjacent FRONT (south) or SIDE (east/west) hex
+   * relative to `target`, never overlapping on top of the mine/artifact itself.
+   */
+  const placeGuardNearObject = (
+    target: MapObject,
+    creatureId: string,
+    count: number
+  ): boolean => {
+    const dirs = (target.r & 1) === 0 ? evenDirs : oddDirs;
+    // Order: SW (d=4), SE (d=5) [front/south first], then E (d=0), W (d=3) [sides]
+    const frontSideDirs = [4, 5, 0, 3];
+    for (const d of frontSideDirs) {
+      const nq = target.q + dirs[d][0];
+      const nr = target.r + dirs[d][1];
+      if (nq < 2 || nq >= width - 2 || nr < 2 || nr >= height - 2) continue;
+      if (nr < target.r) continue;
+      const nIdx = nr * width + nq;
+      if (used.has(nIdx)) continue;
+      const nt = tiles[nIdx].terrain;
+      if (nt === 'water') continue;
+      if (nt === 'mountain' || nt === 'forest') {
+        tiles[nIdx].terrain = homeGround;
+      }
+      addObj({
+        type: 'resource_pile',
+        q: nq,
+        r: nr,
+        resourceType: 'gold',
+        resourceAmount: 0,
+        label: '',
+        guardsObjectId: target.id,
+        guardedBy: [{ creatureId, count }],
+      });
+      return true;
+    }
+    return false;
+  };
+
+  const starterSpecs: {
+    dx: number;
+    dy: number;
+    guard?: { creatureId: string; count: number };
+    spec: Omit<MapObject, 'id' | 'q' | 'r'>;
+  }[] = [
     { dx: 3, dy: -1, spec: { type: 'resource_pile', resourceType: 'wood', resourceAmount: 8, label: 'Pilha de Madeira' } },
     { dx: 4, dy: 1, spec: { type: 'resource_pile', resourceType: 'gold', resourceAmount: 1000, label: 'Bolsa de Ouro' } },
     { dx: 2, dy: 2, spec: { type: 'treasure_chest', goldValue: 1500, xpValue: 1000, label: 'Baú do Tesouro' } },
@@ -3960,11 +4006,11 @@ export function generateStrategicMap(
     {
       dx: 7,
       dy: 0,
+      guard: { creatureId: 'skeleton', count: 14 },
       spec: {
         type: 'resource_pile',
         resourceType: 'ore',
         resourceAmount: 8,
-        guardedBy: [{ creatureId: 'skeleton', count: 14 }],
         label: 'Pilha de Minério',
       },
     },
@@ -3974,10 +4020,10 @@ export function generateStrategicMap(
     {
       dx: 8,
       dy: -3,
+      guard: { creatureId: 'pikeman', count: 14 },
       spec: {
         type: 'mine_gold',
         ownerId: null,
-        guardedBy: [{ creatureId: 'pikeman', count: 14 }],
         label: 'Mina de Ouro',
       },
     },
@@ -3993,7 +4039,10 @@ export function generateStrategicMap(
       const q = Math.max(4, Math.min(width - 5, sp.q + s.dx * flipX));
       const r = Math.max(4, Math.min(height - 5, sp.r + s.dy * flipY));
       clearDisc(q, r, 1, homeGround);
-      addObj({ ...s.spec, q, r });
+      const created = addObj({ ...s.spec, q, r });
+      if (created && s.guard) {
+        placeGuardNearObject(created, s.guard.creatureId, s.guard.count);
+      }
     }
   }
   pruneSmallMountainComponents(6);
@@ -4036,19 +4085,23 @@ export function generateStrategicMap(
     const pos = findOpenNear(cx, cy, 0, 10, seed + i * 3);
     if (!pos) continue;
     const m = mineTypes[i % mineTypes.length];
-    // Mix defended (~50%) and undefended (~50%) mines across the realm
+    // Mix defended (~50%) and undefended (~50%) mines across the realm; guards stand front/side!
     const isDefended = hash2D(i, 9, seed + 511) < 0.5;
     const countVariance = 0.8 + hash2D(i, 13, seed + 719) * 0.55;
-    addObj({
+    const createdMine = addObj({
       type: m.type,
       q: pos.q,
       r: pos.r,
       ownerId: null,
-      guardedBy: isDefended
-        ? [{ creatureId: m.guard, count: Math.max(4, Math.round(m.count * countVariance)) }]
-        : undefined,
       label: m.label,
     });
+    if (createdMine && isDefended) {
+      placeGuardNearObject(
+        createdMine,
+        m.guard,
+        Math.max(4, Math.round(m.count * countVariance))
+      );
+    }
   }
 
   for (let i = 0; i < landmarkCount; i++) {
@@ -4078,15 +4131,48 @@ export function generateStrategicMap(
     } else {
       const artId = artifactIds[i % artifactIds.length];
       const g = guardPool[(i + 5) % guardPool.length];
-      addObj({
+      const createdArt = addObj({
         type: 'artifact_relic',
         q: pos.q,
         r: pos.r,
         artifactId: artId,
         statBonus: ARTIFACTS[artId].bonus,
-        guardedBy: [{ creatureId: g.creatureId, count: g.count }],
         label: ARTIFACTS[artId].name,
       });
+      if (createdArt) {
+        placeGuardNearObject(createdArt, g.creatureId, g.count);
+      }
+    }
+  }
+
+  // Additional standalone artifact relics across the realm (~85% defended on front/side hex!)
+  const extraArtifactCount = Math.round(36 * scaleFactor);
+  for (let i = 0; i < extraArtifactCount; i++) {
+    const cx = Math.round(6 + hash2D(i, 19, seed + 881) * (width - 12));
+    const cy = Math.round(6 + hash2D(i, 23, seed + 881) * (height - 12));
+    const pos = findOpenNear(cx, cy, 0, 9, seed + i * 17 + 901);
+    if (!pos) continue;
+    const artId = artifactIds[(i * 3 + 1) % artifactIds.length];
+    const artDef = ARTIFACTS[artId];
+    const createdArt = addObj({
+      type: 'artifact_relic',
+      q: pos.q,
+      r: pos.r,
+      artifactId: artId,
+      statBonus: artDef.bonus,
+      label: artDef.name,
+    });
+    if (createdArt) {
+      const isDefended = hash2D(i, 29, seed + 937) < 0.85;
+      if (isDefended) {
+        const g = guardPool[(i + Math.floor(hash2D(i, 31, seed + 953) * guardPool.length)) % guardPool.length];
+        const countVariance = 0.85 + hash2D(i, 37, seed + 971) * 0.55;
+        placeGuardNearObject(
+          createdArt,
+          g.creatureId,
+          Math.max(3, Math.round(g.count * countVariance))
+        );
+      }
     }
   }
 
@@ -4136,10 +4222,122 @@ export function generateStrategicMap(
     }
   }
 
+  // Prioritize narrow passages, mountain/forest corridors, and roads so guards truly block paths
+  const chokeCandidates: { q: number; r: number; score: number }[] = [];
+  const spawnAnchors = [
+    ...castles.map((c) => ({ q: c.q, r: c.r })),
+    ...heroSpawns.map((h) => ({ q: h.q, r: h.r })),
+  ];
+
+  for (let r = 4; r < height - 4; r++) {
+    const dirs = (r & 1) === 0 ? evenDirs : oddDirs;
+    for (let q = 4; q < width - 4; q++) {
+      const idx = r * width + q;
+      if (used.has(idx) || !reachableMask[idx]) continue;
+      const t = tiles[idx].terrain;
+      if (t === 'mountain' || t === 'water' || t === 'forest') continue;
+
+      let tooCloseToSpawn = false;
+      for (let a = 0; a < spawnAnchors.length; a++) {
+        const dq = q - spawnAnchors[a].q;
+        const dr = r - spawnAnchors[a].r;
+        if (dq * dq + dr * dr < 49) {
+          tooCloseToSpawn = true;
+          break;
+        }
+      }
+      if (tooCloseToSpawn) continue;
+
+      let blockedCount = 0;
+      let b0 = 0;
+      let b1 = 0;
+      let b2 = 0;
+      let b3 = 0;
+      let b4 = 0;
+      let b5 = 0;
+      let nearRoad = false;
+      for (let d = 0; d < 6; d++) {
+        const nq = q + dirs[d][0];
+        const nr = r + dirs[d][1];
+        let isBlocked = 1;
+        if (nq >= 0 && nq < width && nr >= 0 && nr < height) {
+          const nt = tiles[nr * width + nq].terrain;
+          isBlocked = nt === 'mountain' || nt === 'water' || nt === 'forest' ? 1 : 0;
+          if (nt === 'road') nearRoad = true;
+        }
+        blockedCount += isBlocked;
+        if (d === 0) b0 = isBlocked;
+        else if (d === 1) b1 = isBlocked;
+        else if (d === 2) b2 = isBlocked;
+        else if (d === 3) b3 = isBlocked;
+        else if (d === 4) b4 = isBlocked;
+        else b5 = isBlocked;
+      }
+
+      // Skip dead-end pockets (5+ blocked sides)
+      if (blockedCount >= 5) continue;
+
+      const pinchPairs = (b0 && b3 ? 1 : 0) + (b1 && b4 ? 1 : 0) + (b2 && b5 ? 1 : 0);
+      const onRoad = t === 'road';
+      if (!onRoad && pinchPairs === 0 && blockedCount < 3) continue;
+
+      let score = pinchPairs * 24;
+      if (blockedCount === 4 && pinchPairs >= 1) score += 28;
+      else if (blockedCount === 3 && pinchPairs >= 1) score += 18;
+      else if (blockedCount === 3) score += 6;
+      if (onRoad) score += 32;
+      else if (nearRoad && pinchPairs >= 1) score += 14;
+      score += hash2D(q, r, seed + 887) * 6;
+
+      chokeCandidates.push({ q, r, score });
+    }
+  }
+
+  chokeCandidates.sort((a, b) => b.score - a.score);
+
+  const placedGuardPos: { q: number; r: number }[] = [];
+  const tryPickChoke = (minDistSq: number): { q: number; r: number }[] => {
+    const picked: { q: number; r: number }[] = [];
+    for (let i = 0; i < chokeCandidates.length && placedGuardPos.length + picked.length < guardCount; i++) {
+      const cand = chokeCandidates[i];
+      if (used.has(cand.r * width + cand.q)) continue;
+      let tooClose = false;
+      for (let j = 0; j < placedGuardPos.length; j++) {
+        const dq = cand.q - placedGuardPos[j].q;
+        const dr = cand.r - placedGuardPos[j].r;
+        if (dq * dq + dr * dr < minDistSq) {
+          tooClose = true;
+          break;
+        }
+      }
+      if (!tooClose) {
+        for (let j = 0; j < picked.length; j++) {
+          const dq = cand.q - picked[j].q;
+          const dr = cand.r - picked[j].r;
+          if (dq * dq + dr * dr < minDistSq) {
+            tooClose = true;
+            break;
+          }
+        }
+      }
+      if (!tooClose) picked.push({ q: cand.q, r: cand.r });
+    }
+    return picked;
+  };
+
+  const spacingWide = Math.max(5, Math.floor(width / 22));
+  placedGuardPos.push(...tryPickChoke(spacingWide * spacingWide));
+  if (placedGuardPos.length < guardCount) {
+    placedGuardPos.push(...tryPickChoke(9));
+  }
+
   for (let i = 0; i < guardCount; i++) {
-    const cx = Math.round(8 + hash2D(i, 7, seed + 404) * (width - 16));
-    const cy = Math.round(8 + hash2D(i, 8, seed + 404) * (height - 16));
-    const pos = findOpenNear(cx, cy, 0, 9, seed + i * 13);
+    let pos: { q: number; r: number } | null = placedGuardPos[i] || null;
+    if (!pos) {
+      const cx = Math.round(8 + hash2D(i, 7, seed + 404) * (width - 16));
+      const cy = Math.round(8 + hash2D(i, 8, seed + 404) * (height - 16));
+      pos = findOpenNear(cx, cy, 0, 9, seed + i * 13);
+    }
     if (!pos) continue;
     const g = guardPool[i % guardPool.length];
     const rType = resourceTypes[(i * 3) % resourceTypes.length];

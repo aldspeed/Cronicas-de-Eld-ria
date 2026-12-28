@@ -1,7 +1,14 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Castle as CastleIcon, Lock, Shield, Unlock, X } from 'lucide-react';
 import { ARTIFACTS, CREATURES, FACTIONS } from '../shared/gameData.ts';
-import { getBlockedAdventureHexKeys, getQuantityLabel } from '../shared/gameEngine.ts';
+import {
+  getActiveGuardForObject,
+  getBlockedAdventureHexKeys,
+  getQuantityLabel,
+  isMineFrontOrSide,
+  isNoStepObject,
+  isPureGuardObject,
+} from '../shared/gameEngine.ts';
 import type { Castle, GameState, Hero, MapObject, ResourceType, TerrainType } from '../shared/gameTypes.ts';
 import {
   buildStaticClearKeys,
@@ -11,6 +18,7 @@ import {
   getMicroPropAt,
   getMountainVariantSpec,
   getTerrainMoveCost,
+  hexDistance,
   hexKey,
   hexPolygonPoints,
   hexToPixel,
@@ -42,6 +50,8 @@ interface AdventureMapProps {
   onOpenCastle: (castleId: string) => void;
   onOpenHero: (heroId: string) => void;
   onMeetFriendlyHero?: (heroAId: string, heroBId: string) => void;
+  onInteractObject?: (heroId: string, objectId: string) => void;
+  onSelectInspectInfo?: (info: InspectData | null) => void;
 }
 
 const HEX_SIZE = 39;
@@ -281,7 +291,7 @@ interface InspectStat {
   accent?: string;
 }
 
-interface InspectData {
+export interface InspectData {
   badge: string;
   badgeTone: 'gold' | 'danger' | 'ally' | 'neutral';
   title: string;
@@ -408,6 +418,8 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
   onOpenCastle,
   onOpenHero,
   onMeetFriendlyHero,
+  onInteractObject,
+  onSelectInspectInfo,
 }) => {
   const [hoveredHex, setHoveredHex] = useState<{ q: number; r: number } | null>(null);
   const [zoom, setZoom] = useState(2);
@@ -1043,6 +1055,44 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
     [state.heroes, visibleBounds]
   );
 
+  const findBestAdjacentForObject = (
+    hero: Hero,
+    obj: MapObject,
+    frontSideOnly: boolean
+  ): { q: number; r: number } | null => {
+    const blocked = getBlockedAdventureHexKeys(state, hero.id);
+    const neighbors = getHexNeighbors(obj.q, obj.r, state.width, state.height).filter((n) => {
+      if (frontSideOnly && n.r < obj.r) return false;
+      const t = getTerrainAt(n.q, n.r);
+      if (!t || t === 'mountain' || t === 'water' || t === 'forest') return false;
+      if (n.q === hero.q && n.r === hero.r) return true;
+      return !blocked.has(hexKey(n.q, n.r));
+    });
+    if (neighbors.length === 0) return null;
+    let best: { q: number; r: number } | null = null;
+    let bestCost = Infinity;
+    for (const n of neighbors) {
+      if (n.q === hero.q && n.r === hero.r) return n;
+      const res = findAdventurePath(
+        hero.q,
+        hero.r,
+        n.q,
+        n.r,
+        state.width,
+        state.height,
+        state.tiles,
+        blocked,
+        true,
+        isMicroPropBlocked
+      );
+      if (res && res.path.length > 0 && res.totalCost < bestCost) {
+        bestCost = res.totalCost;
+        best = n;
+      }
+    }
+    return best;
+  };
+
   const handleHexClick = (q: number, r: number) => {
     if (dragRef.current.moved) {
       dragRef.current.moved = false;
@@ -1052,6 +1102,11 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
     const k = hexKey(q, r);
     const heroHere = heroByHex.get(k);
     const castleHere = castleByHex.get(k);
+    const objHere = objectByHex.get(k);
+
+    if (onSelectInspectInfo) {
+      onSelectInspectInfo(exploredSet.has(k) ? getInspectDetails(q, r) : null);
+    }
 
     if (heroHere && heroHere.ownerId === viewingPlayerId && canControlActiveTurn) {
       if (selectedHero?.id === heroHere.id) {
@@ -1078,6 +1133,58 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
     }
 
     if (canControlActiveTurn && selectedHero && selectedHero.ownerId === viewingPlayerId) {
+      if (objHere && objHere.type.startsWith('mine_')) {
+        const linkedGuard = getActiveGuardForObject(state, objHere.id);
+        if (linkedGuard) {
+          onMoveHero(selectedHero.id, linkedGuard.q, linkedGuard.r);
+          return;
+        }
+        if (isMineFrontOrSide(selectedHero.q, selectedHero.r, objHere.q, objHere.r)) {
+          onMoveHero(selectedHero.id, objHere.q, objHere.r);
+          return;
+        }
+        // If north of the mine (rear side), route around to an open front/side hex first
+        if (selectedHero.r < objHere.r) {
+          const adj = findBestAdjacentForObject(selectedHero, objHere, true);
+          if (adj && (adj.q !== selectedHero.q || adj.r !== selectedHero.r)) {
+            onMoveHero(selectedHero.id, adj.q, adj.r);
+            return;
+          }
+        }
+        // Otherwise walk straight onto the mine hex to claim it
+        onMoveHero(selectedHero.id, q, r);
+        return;
+      }
+
+      if (objHere && isNoStepObject(objHere)) {
+        const dist = hexDistance(selectedHero.q, selectedHero.r, objHere.q, objHere.r);
+        const linkedGuard = getActiveGuardForObject(state, objHere.id);
+
+        if (dist === 1) {
+          if (onInteractObject) {
+            onInteractObject(selectedHero.id, objHere.id);
+          }
+          return;
+        }
+
+        // If defended by an adjacent guard, walk to engage the guard first
+        if (linkedGuard) {
+          onMoveHero(selectedHero.id, linkedGuard.q, linkedGuard.r);
+          return;
+        }
+
+        // Route to best allowed open adjacent hex without stepping onto the object
+        const adj = findBestAdjacentForObject(selectedHero, objHere, false);
+        if (adj) {
+          if (adj.q === selectedHero.q && adj.r === selectedHero.r) {
+            if (onInteractObject) onInteractObject(selectedHero.id, objHere.id);
+          } else {
+            onMoveHero(selectedHero.id, adj.q, adj.r);
+          }
+        }
+        return;
+      }
+
       onMoveHero(selectedHero.id, q, r);
     }
   };
@@ -1179,15 +1286,22 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
         const def = CREATURES[guard.creatureId];
         const qtyWord = getQuantityWords(guard.count);
         const qtyRange = getQuantityLabel(guard.count);
-        const isPureGuard = obj.type === 'resource_pile' && !obj.label;
+        const guardedTarget = obj.guardsObjectId
+          ? state.objects.find((o) => o.id === obj.guardsObjectId && !o.collected)
+          : null;
+        const isPureGuard = isPureGuardObject(obj) || (obj.type === 'resource_pile' && !obj.label);
+        const protectedName = guardedTarget
+          ? guardedTarget.label || (guardedTarget.resourceType ? RESOURCE_INFO[guardedTarget.resourceType].name : 'Tesouro')
+          : obj.label || (obj.resourceType ? RESOURCE_INFO[obj.resourceType].name : 'Tesouro');
         return {
-          badge: obj.label ? 'Local Guardado' : 'Criaturas Neutras',
+          badge: guardedTarget || !isPureGuard ? 'Guardião' : 'Criaturas Neutras',
           badgeTone: 'danger',
           title: def?.name || guard.creatureId,
           subtitle: `${qtyWord} · ${qtyRange}`,
-          detail: isPureGuard
-            ? 'Grupo hostil bloqueando o caminho. Ataque para vencer e coletar XP.'
-            : `Protegendo: ${obj.label || (obj.resourceType ? RESOURCE_INFO[obj.resourceType].name : 'Tesouro')}.`,
+          detail:
+            guardedTarget || !isPureGuard
+              ? `Protegendo: ${protectedName}. Derrote ou negocie para liberar o acesso.`
+              : 'Grupo hostil bloqueando o caminho. Ataque para vencer e coletar XP.',
           spriteKey: guard.creatureId,
           stats: def
             ? [
@@ -1204,6 +1318,8 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
         };
       }
 
+      const linkedGuard = getActiveGuardForObject(state, obj.id);
+
       if (obj.type === 'resource_pile') {
         const rType: ResourceType = obj.resourceType || 'gold';
         const info = RESOURCE_INFO[rType];
@@ -1215,13 +1331,15 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
           ? '+500 a +1000'
           : '+5 a +10';
         return {
-          badge: 'Monte de Recursos',
-          badgeTone: 'gold',
+          badge: linkedGuard ? 'Recurso Guardado' : 'Monte de Recursos',
+          badgeTone: linkedGuard ? 'danger' : 'gold',
           title: info.name,
           subtitle: `Quantidade: ${amountStr}`,
           detail: info.desc,
           spriteKey: info.sprite,
-          footnote: 'Clique esquerdo com um herói para coletar.',
+          footnote: linkedGuard
+            ? 'Derrote o guardião ao lado/frente primeiro. Pare ao lado e clique para coletar.'
+            : 'Chegue ao lado e clique no recurso para coletar (não é possível pisar em cima).',
         };
       }
 
@@ -1230,15 +1348,23 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
         const info = RESOURCE_INFO[rType] || RESOURCE_INFO.gold;
         const owner = obj.ownerId ? state.players.find((p) => p.id === obj.ownerId) : null;
         return {
-          badge: owner ? 'Mina Capturada' : 'Mina Neutra',
-          badgeTone: owner?.id === viewingPlayerId ? 'ally' : owner ? 'danger' : 'gold',
+          badge: linkedGuard ? 'Mina Guardada' : owner ? 'Mina Capturada' : 'Mina Neutra',
+          badgeTone: linkedGuard
+            ? 'danger'
+            : owner?.id === viewingPlayerId
+            ? 'ally'
+            : owner
+            ? 'danger'
+            : 'gold',
           title: info.mineName,
           subtitle: `Produção: ${info.daily}`,
           detail: owner
             ? `Sob o domínio de ${owner.name}.`
-            : 'Envie um herói para hastear sua bandeira nesta mina.',
+            : 'Entre na mina pela frente ou lateral para hastear sua bandeira.',
           spriteKey: 'prop_mine',
-          footnote: info.desc,
+          footnote: linkedGuard
+            ? 'Mina protegida por guardiões à frente/lateral. Derrote-os e entre na mina para capturar.'
+            : 'Fique sobre a mina (entrando pela frente ou lateral) para capturá-la.',
         };
       }
 
@@ -1322,14 +1448,24 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
       if (obj.type === 'shrine_power' || obj.type === 'artifact_relic') {
         const art = obj.artifactId ? ARTIFACTS[obj.artifactId] : undefined;
         return {
-          badge: obj.type === 'artifact_relic' ? 'Relíquia' : 'Santuário',
-          badgeTone: 'gold',
+          badge: linkedGuard
+            ? 'Relíquia Guardada'
+            : obj.type === 'artifact_relic'
+            ? 'Relíquia'
+            : 'Santuário',
+          badgeTone: linkedGuard ? 'danger' : 'gold',
           title: art ? art.name : obj.label || (obj.type === 'artifact_relic' ? 'Artefato Antigo' : 'Santuário do Poder'),
           subtitle: art ? `Slot: ${art.slot}` : 'Bônus Mágico Permanente',
           detail: art
             ? art.description
             : 'Fortalece o Poder Mágico ou Conhecimento do herói que alcançá-lo.',
           spriteKey: obj.type === 'artifact_relic' ? 'prop_artifact_relic' : 'prop_shrine',
+          footnote:
+            obj.type === 'artifact_relic'
+              ? linkedGuard
+                ? 'Protegido por guerreiros ao lado/frente. Pare ao lado e clique após vencer.'
+                : 'Pare ao lado e clique no artefato para equipar ou guardar na mochila.'
+              : undefined,
         };
       }
 
@@ -2416,7 +2552,7 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
                         </g>
                       )}
 
-                      {obj.type === 'resource_pile' && (
+                      {obj.type === 'resource_pile' && !isPureGuardObject(obj) && (
                         <g>
                           <ellipse cx={x + 2} cy={y + 11} rx="13" ry="3.8" fill="url(#castShadow)" />
                           <ellipse cx={x} cy={y + 11} rx="11" ry="3.2" fill="url(#groundAO)" />

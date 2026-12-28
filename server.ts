@@ -15,6 +15,7 @@ import {
   equipArtifactFromBackpack,
   exchangeHeroArmySlot,
   exchangeHeroArtifact,
+  interactAdjacentObject,
   isCombatTurnAiControlled,
   moveHeroArmySlot,
   moveHeroIntoCastleGarrison,
@@ -486,6 +487,13 @@ async function startServer() {
               Number(act.q),
               Number(act.r)
             );
+          } else if (act.kind === 'interactObject') {
+            next = interactAdjacentObject(
+              next,
+              playerId,
+              String(act.heroId),
+              String(act.objectId)
+            );
           } else if (act.kind === 'chestChoice') {
             next = resolveChestChoice(next, playerId, act.choice === 'xp' ? 'xp' : 'gold');
           } else if (act.kind === 'arenaChoice') {
@@ -496,7 +504,7 @@ async function startServer() {
             next = resolveDiplomacyChoice(
               next,
               playerId,
-              act.decision === 'accept' ? 'accept' : 'fight'
+              act.decision === 'accept' ? 'accept' : act.decision === 'skip' ? 'skip' : 'fight'
             );
           } else if (act.kind === 'equipArtifact') {
             next = equipArtifactFromBackpack(next, playerId, String(act.heroId), Number(act.index));

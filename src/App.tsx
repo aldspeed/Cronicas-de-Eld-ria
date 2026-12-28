@@ -4,6 +4,7 @@ import {
   Bot,
   Castle as CastleIcon,
   ChevronDown,
+  ChevronUp,
   Coins,
   Crown,
   Globe,
@@ -17,13 +18,15 @@ import {
   Swords,
   User,
   Users,
+  X,
 } from 'lucide-react';
-import { AdventureMap, type MapViewportRect } from './components/AdventureMap.tsx';
+import { AdventureMap, type InspectData, type MapViewportRect } from './components/AdventureMap.tsx';
 import { CastleScreen } from './components/CastleScreen.tsx';
 import { CombatArena } from './components/CombatArena.tsx';
-import { CreatureArt, HeroPortrait } from './components/CreatureArt.tsx';
+import { CreatureArt, HeroPortrait, SvgSprite } from './components/CreatureArt.tsx';
 import { HeroExchangeModal } from './components/HeroExchangeModal.tsx';
 import { HeroScreen } from './components/HeroScreen.tsx';
+import { KingdomOverviewModal } from './components/KingdomOverviewModal.tsx';
 import { MapEditor } from './components/MapEditor.tsx';
 import { Minimap } from './components/Minimap.tsx';
 import { MultiplayerLobby } from './components/MultiplayerLobby.tsx';
@@ -63,6 +66,7 @@ import {
   exchangeHeroArtifact,
   getBlockedAdventureHexKeys,
   getCastleDailyIncome,
+  interactAdjacentObject,
   isCombatTurnAiControlled,
   isUnitAdjacentToEnemy,
   MAX_FIELD_HEROES,
@@ -203,8 +207,10 @@ export default function App() {
   const [openCastleId, setOpenCastleId] = useState<string | null>(null);
   const [openHeroId, setOpenHeroId] = useState<string | null>(null);
   const [exchangeHeroPair, setExchangeHeroPair] = useState<{ a: string; b: string } | null>(null);
-  const [cityPickerOpen, setCityPickerOpen] = useState(false);
-  const [heroPickerOpen, setHeroPickerOpen] = useState(false);
+  const [heroScrollOffset, setHeroScrollOffset] = useState(0);
+  const [cityScrollOffset, setCityScrollOffset] = useState(0);
+  const [kingdomOverviewOpen, setKingdomOverviewOpen] = useState(false);
+  const [inspectedInfo, setInspectedInfo] = useState<InspectData | null>(null);
   const [showGrid] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [gameSettings, setGameSettings] = useState<GameSettings>(() => loadGameSettings());
@@ -292,6 +298,11 @@ export default function App() {
   useEffect(() => {
     soundFx.muted = gameSettings.muted;
   }, [gameSettings.muted]);
+
+  // Reset Info Panel back to the Day Summary whenever a new day starts
+  useEffect(() => {
+    setInspectedInfo(null);
+  }, [gameState?.month, gameState?.week, gameState?.day]);
 
   const handleUpdateSettings = useCallback((next: GameSettings) => {
     soundFx.muted = next.muted;
@@ -698,7 +709,87 @@ export default function App() {
     const ownedHeroes = gameState.heroes.filter((h) => h.ownerId === viewingPlayer.id);
     const fieldHeroes = ownedHeroes.filter((h) => !h.garrisonedInCastleId);
     const fieldHeroCount = fieldHeroes.length;
-    const dailyIncome = ownedCastles.reduce((sum, c) => sum + getCastleDailyIncome(c), 0);
+    const castleIncome = ownedCastles.reduce((sum, c) => sum + getCastleDailyIncome(c), 0);
+    const mineIncome = {
+      gold: 0,
+      wood: 0,
+      ore: 0,
+      mercury: 0,
+      sulfur: 0,
+      crystal: 0,
+      gems: 0,
+    };
+    let ownedMineCount = 0;
+    for (const o of gameState.objects) {
+      if (o.collected || o.ownerId !== viewingPlayer.id) continue;
+      if (o.type === 'mine_gold') { mineIncome.gold += 1000; ownedMineCount++; }
+      else if (o.type === 'mine_wood') { mineIncome.wood += 2; ownedMineCount++; }
+      else if (o.type === 'mine_ore') { mineIncome.ore += 2; ownedMineCount++; }
+      else if (o.type === 'mine_mercury') { mineIncome.mercury += 1; ownedMineCount++; }
+      else if (o.type === 'mine_sulfur') { mineIncome.sulfur += 1; ownedMineCount++; }
+      else if (o.type === 'mine_crystal') { mineIncome.crystal += 1; ownedMineCount++; }
+      else if (o.type === 'mine_gems') { mineIncome.gems += 1; ownedMineCount++; }
+    }
+    const dailyIncome = castleIncome + mineIncome.gold;
+
+    const MAX_VISIBLE_SIDE = 4;
+    const maxHeroOffset = Math.max(0, ownedHeroes.length - MAX_VISIBLE_SIDE);
+    const safeHeroOffset = Math.min(heroScrollOffset, maxHeroOffset);
+    const visibleHeroesList = ownedHeroes.slice(safeHeroOffset, safeHeroOffset + MAX_VISIBLE_SIDE);
+
+    const maxCityOffset = Math.max(0, ownedCastles.length - MAX_VISIBLE_SIDE);
+    const safeCityOffset = Math.min(cityScrollOffset, maxCityOffset);
+    const visibleCitiesList = ownedCastles.slice(safeCityOffset, safeCityOffset + MAX_VISIBLE_SIDE);
+
+    const selectHeroItem = (h: (typeof ownedHeroes)[number], allowOpenIfSame = false) => {
+      const isGarrisoned = Boolean(h.garrisonedInCastleId);
+      if (isGarrisoned && h.garrisonedInCastleId) {
+        if (allowOpenIfSame) setOpenCastleId(h.garrisonedInCastleId);
+        return;
+      }
+      setFocusHex({ q: h.q, r: h.r, nonce: Date.now() });
+      if (allowOpenIfSame && h.id === selectedHero?.id) {
+        setOpenHeroId(h.id);
+      } else {
+        dispatchGameAction(
+          (prev) => ({ ...prev, selectedHeroId: h.id }),
+          { kind: 'selectHero', heroId: h.id }
+        );
+      }
+    };
+
+    const navigateHero = (dir: -1 | 1) => {
+      if (ownedHeroes.length === 0) return;
+      const curIdx = ownedHeroes.findIndex((h) => h.id === selectedHero?.id);
+      const nextIdx =
+        curIdx < 0 ? 0 : Math.max(0, Math.min(ownedHeroes.length - 1, curIdx + dir));
+      if (nextIdx < safeHeroOffset) {
+        setHeroScrollOffset(nextIdx);
+      } else if (nextIdx >= safeHeroOffset + MAX_VISIBLE_SIDE) {
+        setHeroScrollOffset(nextIdx - MAX_VISIBLE_SIDE + 1);
+      } else if (curIdx === nextIdx && ownedHeroes.length > MAX_VISIBLE_SIDE) {
+        setHeroScrollOffset(Math.max(0, Math.min(maxHeroOffset, safeHeroOffset + dir)));
+      }
+      const target = ownedHeroes[nextIdx];
+      if (target && !target.garrisonedInCastleId) {
+        selectHeroItem(target, false);
+      }
+    };
+
+    const navigateCity = (dir: -1 | 1) => {
+      if (ownedCastles.length === 0) return;
+      const curIdx = openCastleId ? ownedCastles.findIndex((c) => c.id === openCastleId) : -1;
+      if (curIdx >= 0) {
+        const nextIdx = Math.max(0, Math.min(ownedCastles.length - 1, curIdx + dir));
+        if (nextIdx < safeCityOffset) setCityScrollOffset(nextIdx);
+        else if (nextIdx >= safeCityOffset + MAX_VISIBLE_SIDE) {
+          setCityScrollOffset(nextIdx - MAX_VISIBLE_SIDE + 1);
+        }
+        setOpenCastleId(ownedCastles[nextIdx].id);
+      } else {
+        setCityScrollOffset(Math.max(0, Math.min(maxCityOffset, safeCityOffset + dir)));
+      }
+    };
 
     const cycleNextHero = () => {
       if (ownedHeroes.length === 0) return;
@@ -836,6 +927,15 @@ export default function App() {
                   );
                 }
               }}
+              onInteractObject={(heroId, objectId) => {
+                pendingMeetHeroRef.current = null;
+                setMarchState(null);
+                dispatchGameAction(
+                  (prev) => interactAdjacentObject(prev, viewingPlayerId, heroId, objectId),
+                  { kind: 'interactObject', heroId, objectId }
+                );
+              }}
+              onSelectInspectInfo={(info) => setInspectedInfo(info)}
             />
           </div>
 
@@ -848,162 +948,10 @@ export default function App() {
           />
         </div>
 
-        {/* VERTICAL HEROES & CITIES BARS right beside the command box */}
-        <div className="shrink-0 flex gap-1">
-          {/* Heroes Bar (max 8 field heroes + garrisoned shown with badge) */}
-          <div
-            className="w-[58px] sm:w-[64px] homm-frame-border homm-panel flex flex-col overflow-hidden"
-            title={`Heróis em campo: ${fieldHeroCount}/${MAX_FIELD_HEROES}`}
-          >
-            <div className="px-1 py-1 bg-[#1B120B] border-b border-[#6E5225] flex flex-col items-center justify-center shrink-0">
-              <div className="flex items-center gap-0.5 text-[9.5px] font-display font-bold text-[#F5D677] leading-none">
-                <User className="w-3 h-3 shrink-0" />
-                <span>Heróis</span>
-              </div>
-              <span
-                className={`text-[9px] font-mono-nums leading-tight mt-0.5 ${
-                  fieldHeroCount >= MAX_FIELD_HEROES ? 'text-amber-300' : 'text-[#CBB58A]'
-                }`}
-              >
-                {fieldHeroCount}/{MAX_FIELD_HEROES}
-              </span>
-            </div>
-            <div className="flex-1 overflow-y-auto p-1 space-y-1 min-h-0">
-              {ownedHeroes.length === 0 ? (
-                <div className="text-[9px] text-[#7D6B4E] text-center py-2">—</div>
-              ) : (
-                ownedHeroes.map((h) => {
-                  const sel = h.id === selectedHero?.id;
-                  const isGarrisoned = Boolean(h.garrisonedInCastleId);
-                  const movePct = Math.max(0, Math.min(100, (h.movement / Math.max(1, h.maxMovement)) * 100));
-                  const manaPct = Math.max(0, Math.min(100, (h.mana / Math.max(1, h.maxMana)) * 100));
-                  return (
-                    <button
-                      key={h.id}
-                      type="button"
-                      onClick={() => {
-                        setCityPickerOpen(false);
-                        setHeroPickerOpen(false);
-                        if (isGarrisoned && h.garrisonedInCastleId) {
-                          setOpenCastleId(h.garrisonedInCastleId);
-                          return;
-                        }
-                        setFocusHex({ q: h.q, r: h.r, nonce: Date.now() });
-                        if (sel) {
-                          setOpenHeroId(h.id);
-                        } else {
-                          dispatchGameAction(
-                            (prev) => ({ ...prev, selectedHeroId: h.id }),
-                            { kind: 'selectHero', heroId: h.id }
-                          );
-                        }
-                      }}
-                      title={`${h.name} (Nv.${h.level})${
-                        isGarrisoned
-                          ? ' · Na Guarnição (clique para abrir cidade)'
-                          : ` · Mov ${h.movement.toFixed(0)}/${h.maxMovement} · MP ${h.mana}`
-                      }`}
-                      className={`w-full p-1 flex flex-col items-center gap-0.5 homm-slot cursor-pointer relative ${
-                        sel && !isGarrisoned ? 'homm-slot-selected' : 'hover:border-[#F0CE68]'
-                      }`}
-                    >
-                      {isGarrisoned && (
-                        <span
-                          className="absolute top-0.5 right-0.5 z-10 w-3.5 h-3.5 bg-[#1B120B] border border-[#D4AF37] flex items-center justify-center"
-                          title="Dentro da cidade"
-                        >
-                          <CastleIcon className="w-2.5 h-2.5 text-[#F5D677]" />
-                        </span>
-                      )}
-                      <div className="flex items-center justify-center gap-0.5 w-full">
-                        <div className="w-1 h-8 bg-[#0E0A07] flex flex-col justify-end overflow-hidden shrink-0">
-                          <div className="w-full bg-emerald-400" style={{ height: `${movePct}%` }} />
-                        </div>
-                        <HeroPortrait portrait={h.portrait} name={h.name} sizeClass="w-8 h-8 shrink-0" />
-                        <div className="w-1 h-8 bg-[#0E0A07] flex flex-col justify-end overflow-hidden shrink-0">
-                          <div className="w-full bg-sky-400" style={{ height: `${manaPct}%` }} />
-                        </div>
-                      </div>
-                      <span className="text-[8.5px] leading-tight text-[#F2E2B2] font-semibold truncate w-full text-center">
-                        {h.name.split(' ')[0]}
-                      </span>
-                    </button>
-                  );
-                })
-              )}
-            </div>
-          </div>
-
-          {/* Cities Bar (unlimited count, scrollable vertically) */}
-          <div
-            className="w-[58px] sm:w-[64px] homm-frame-border homm-panel flex flex-col overflow-hidden"
-            title={`Cidades: ${ownedCastles.length} (ilimitado)`}
-          >
-            <div className="px-1 py-1 bg-[#1B120B] border-b border-[#6E5225] flex flex-col items-center justify-center shrink-0">
-              <div className="flex items-center gap-0.5 text-[9.5px] font-display font-bold text-[#F5D677] leading-none">
-                <CastleIcon className="w-3 h-3 shrink-0" />
-                <span>Cidades</span>
-              </div>
-              <span className="text-[9px] font-mono-nums text-[#CBB58A] leading-tight mt-0.5">
-                {ownedCastles.length}
-              </span>
-            </div>
-            <div className="flex-1 overflow-y-auto p-1 space-y-1 min-h-0">
-              {ownedCastles.length === 0 ? (
-                <div className="text-[9px] text-[#7D6B4E] text-center py-2">—</div>
-              ) : (
-                ownedCastles.map((c) => {
-                  const isOpen = openCastleId === c.id;
-                  const hasGarrisonHero = Boolean(c.garrisonHeroId);
-                  return (
-                    <button
-                      key={c.id}
-                      type="button"
-                      onClick={() => {
-                        setCityPickerOpen(false);
-                        setHeroPickerOpen(false);
-                        setOpenCastleId(c.id);
-                      }}
-                      title={`${c.name} · ${FACTIONS[c.faction].name}${
-                        !c.builtToday ? ' · Pode construir hoje' : ''
-                      }${hasGarrisonHero ? ' · Herói na guarnição' : ''}`}
-                      className={`w-full p-1 flex flex-col items-center gap-0.5 homm-slot cursor-pointer relative ${
-                        isOpen ? 'homm-slot-selected' : 'hover:border-[#F0CE68]'
-                      }`}
-                    >
-                      {!c.builtToday && (
-                        <span
-                          className="absolute top-0.5 right-0.5 w-2 h-2 rounded-full bg-amber-400 border border-[#1B120B]"
-                          title="Pode construir hoje"
-                        />
-                      )}
-                      {hasGarrisonHero && (
-                        <span
-                          className="absolute top-0.5 left-0.5 w-2 h-2 rounded-full bg-sky-400 border border-[#1B120B]"
-                          title="Herói na guarnição"
-                        />
-                      )}
-                      <div className="w-8 h-8 flex items-center justify-center bg-[#21170E] border border-[#6E5225]">
-                        <CastleIcon
-                          className="w-5 h-5"
-                          style={{ color: FACTIONS[c.faction].accentColor || '#F0CE68' }}
-                        />
-                      </div>
-                      <span className="text-[8.5px] leading-tight text-[#F2E2B2] font-semibold truncate w-full text-center">
-                        {c.name.split(' ')[0]}
-                      </span>
-                    </button>
-                  );
-                })
-              )}
-            </div>
-          </div>
-        </div>
-
         {/* RIGHT SIDEBAR: Authentic HoMM3 Bronze/Wood Command Column */}
         <aside className="w-[264px] shrink-0 homm-frame-border homm-panel flex flex-col overflow-hidden">
-          {/* 1. Minimap */}
-          <div className="p-2 border-b border-[#6E5225]">
+          {/* 1. Compact Minimap (click to open zoomed interactive view) */}
+          <div className="p-1.5 border-b border-[#6E5225]">
             <Minimap
               state={gameState}
               viewingPlayerId={viewingPlayerId}
@@ -1026,155 +974,238 @@ export default function App() {
           </div>
 
           {/* 2. Date / Turn Banner */}
-          <div className="px-2.5 py-1.5 bg-[#1B120B] border-b border-[#6E5225] flex items-center justify-between text-[11px]">
+          <div className="px-2.5 py-1 bg-[#1B120B] border-b border-[#6E5225] flex items-center justify-between text-[11px]">
             <span className="font-display font-bold truncate" style={{ color: activePlayer?.color }}>
               {activePlayer?.name}
             </span>
             <span className="font-mono-nums text-[#E5C25C] shrink-0">
-              M{gameState.month}·S{gameState.week}·D{gameState.day}
+              Mês {gameState.month} · Sem {gameState.week} · Dia {gameState.day}
             </span>
           </div>
 
-          {/* 3. Unified Command Field — all buttons & selectors together in one single grid */}
-          <div className="relative p-2 border-b border-[#6E5225] space-y-1.5">
-            <div className="grid grid-cols-2 gap-1.5">
-              {/* Herói (Cavaleiro) selector button */}
-              <button
-                type="button"
-                disabled={ownedHeroes.length === 0}
-                onClick={() => {
-                  setCityPickerOpen(false);
-                  if (ownedHeroes.length === 1) {
-                    const only = ownedHeroes[0];
-                    setFocusHex({ q: only.q, r: only.r, nonce: Date.now() });
-                    dispatchGameAction(
-                      (prev) => ({ ...prev, selectedHeroId: only.id }),
-                      { kind: 'selectHero', heroId: only.id }
-                    );
-                  } else if (ownedHeroes.length > 1) {
-                    setHeroPickerOpen((v) => !v);
-                  }
-                }}
-                className={`homm-btn h-9 px-2 flex items-center justify-between gap-1 text-[11px] font-display cursor-pointer ${
-                  heroPickerOpen ? 'border-[#F4CE52]' : ''
-                }`}
-                title={
-                  ownedHeroes.length > 1
-                    ? 'Escolher cavaleiro'
-                    : selectedHero
-                    ? `Centralizar em ${selectedHero.name}`
-                    : 'Sem heróis'
-                }
-              >
-                <span className="flex items-center gap-1.5 min-w-0">
-                  {selectedHero ? (
-                    <HeroPortrait portrait={selectedHero.portrait} name={selectedHero.name} sizeClass="w-5 h-5" />
-                  ) : (
-                    <User className="w-3.5 h-3.5 text-[#F4CE52] shrink-0" />
-                  )}
-                  <span className="truncate">
-                    {selectedHero ? selectedHero.name.split(' ')[0] : 'Herói'}
+          {/* 3. Slim Heroes & Cities Bars (LEFT) + Icon Command Box (RIGHT) inside sidebar */}
+          <div className="p-1.5 border-b border-[#6E5225] flex gap-1.5 items-stretch">
+            {/* LEFT: Slim Vertical Heroes & Cities 4-slot bars inside the sidebar */}
+            <div className="flex gap-0.5 shrink-0">
+              {/* Slim Heroes bar */}
+              <div className="w-[41px] homm-inset p-0.5 flex flex-col items-center gap-0.5">
+                <div
+                  className="w-full text-center leading-none pb-0.5 border-b border-[#5B4220]"
+                  title={`Heróis em campo: ${fieldHeroCount}/${MAX_FIELD_HEROES}`}
+                >
+                  <User className="w-2.5 h-2.5 mx-auto text-[#F5D677]" />
+                  <span
+                    className={`block text-[8px] font-mono-nums font-bold ${
+                      fieldHeroCount >= MAX_FIELD_HEROES ? 'text-amber-300' : 'text-[#E5D3AD]'
+                    }`}
+                  >
+                    {fieldHeroCount}/{MAX_FIELD_HEROES}
                   </span>
-                </span>
-                {ownedHeroes.length > 1 && (
-                  <ChevronDown
-                    className={`w-3.5 h-3.5 text-[#E5C25C] shrink-0 transition-transform ${
-                      heroPickerOpen ? 'rotate-180' : ''
-                    }`}
-                  />
-                )}
-              </button>
-
-              {/* Cidades button — direct open if 1, scrollable list if >1 */}
-              <button
-                type="button"
-                disabled={ownedCastles.length === 0}
-                onClick={() => {
-                  setHeroPickerOpen(false);
-                  if (ownedCastles.length === 1) {
-                    setCityPickerOpen(false);
-                    setOpenCastleId(ownedCastles[0].id);
-                  } else if (ownedCastles.length > 1) {
-                    setCityPickerOpen((v) => !v);
+                </div>
+                <button
+                  type="button"
+                  disabled={
+                    ownedHeroes.length <= 1 ||
+                    (safeHeroOffset === 0 &&
+                      ownedHeroes.findIndex((h) => h.id === selectedHero?.id) <= 0)
                   }
-                }}
-                className={`homm-btn h-9 px-2 flex items-center justify-between gap-1 text-[11px] font-display cursor-pointer whitespace-nowrap ${
-                  cityPickerOpen ? 'border-[#F4CE52]' : ''
-                }`}
-                title={
-                  ownedCastles.length > 1
-                    ? 'Escolher cidade para abrir'
-                    : ownedCastles[0]
-                    ? `Abrir ${ownedCastles[0].name}`
-                    : 'Sem cidades'
-                }
-              >
-                <span className="flex items-center gap-1.5 min-w-0">
-                  <CastleIcon className="w-3.5 h-3.5 text-[#F4CE52] shrink-0" />
-                  <span className="truncate">Cidades ({ownedCastles.length})</span>
-                </span>
-                {ownedCastles.length > 1 && (
-                  <ChevronDown
-                    className={`w-3.5 h-3.5 text-[#E5C25C] shrink-0 transition-transform ${
-                      cityPickerOpen ? 'rotate-180' : ''
-                    }`}
-                  />
-                )}
-              </button>
+                  onClick={() => navigateHero(-1)}
+                  className="homm-btn w-full h-3.5 flex items-center justify-center cursor-pointer disabled:opacity-35"
+                  title="Herói anterior"
+                  aria-label="Herói anterior"
+                >
+                  <ChevronUp className="w-2.5 h-2.5 text-[#F0CE68]" />
+                </button>
+                <div className="w-full space-y-0.5">
+                  {Array.from({ length: MAX_VISIBLE_SIDE }).map((_, idx) => {
+                    const h = visibleHeroesList[idx];
+                    if (!h) {
+                      return (
+                        <div
+                          key={`sh_empty_${idx}`}
+                          className="w-full h-8 border border-[#3E2E19]/60 bg-[#140E09]/60 flex items-center justify-center text-[7px] text-[#5C4B32]"
+                        >
+                          —
+                        </div>
+                      );
+                    }
+                    const sel = h.id === selectedHero?.id;
+                    const isGarrisoned = Boolean(h.garrisonedInCastleId);
+                    const movePct = Math.max(0, Math.min(100, (h.movement / Math.max(1, h.maxMovement)) * 100));
+                    const manaPct = Math.max(0, Math.min(100, (h.mana / Math.max(1, h.maxMana)) * 100));
+                    return (
+                      <button
+                        key={h.id}
+                        type="button"
+                        onClick={() => selectHeroItem(h, true)}
+                        title={`${h.name} (Nv.${h.level})${
+                          isGarrisoned
+                            ? ' · Na Guarnição (clique para abrir cidade)'
+                            : ` · Mov ${h.movement.toFixed(0)}/${h.maxMovement} · MP ${h.mana}`
+                        }`}
+                        className={`w-full h-8 p-0.5 flex items-center justify-center gap-0.5 homm-slot cursor-pointer relative ${
+                          sel && !isGarrisoned ? 'homm-slot-selected' : 'hover:border-[#F0CE68]'
+                        }`}
+                      >
+                        <div className="w-0.5 h-6 bg-[#0E0A07] flex flex-col justify-end overflow-hidden shrink-0">
+                          <div className="w-full bg-emerald-400" style={{ height: `${movePct}%` }} />
+                        </div>
+                        <HeroPortrait portrait={h.portrait} name={h.name} sizeClass="w-6 h-6 shrink-0" />
+                        <div className="w-0.5 h-6 bg-[#0E0A07] flex flex-col justify-end overflow-hidden shrink-0">
+                          <div className="w-full bg-sky-400" style={{ height: `${manaPct}%` }} />
+                        </div>
+                        {isGarrisoned && (
+                          <CastleIcon className="w-2.5 h-2.5 text-amber-300 absolute bottom-0 right-0 drop-shadow" />
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+                <button
+                  type="button"
+                  disabled={
+                    ownedHeroes.length <= 1 ||
+                    (safeHeroOffset >= maxHeroOffset &&
+                      ownedHeroes.findIndex((h) => h.id === selectedHero?.id) >= ownedHeroes.length - 1)
+                  }
+                  onClick={() => navigateHero(1)}
+                  className="homm-btn w-full h-3.5 flex items-center justify-center cursor-pointer disabled:opacity-35"
+                  title="Próximo herói"
+                  aria-label="Próximo herói"
+                >
+                  <ChevronDown className="w-2.5 h-2.5 text-[#F0CE68]" />
+                </button>
+              </div>
 
-              {/* Abrir Ficha do Herói */}
-              <button
-                type="button"
-                disabled={!selectedHero}
-                onClick={() => {
-                  setCityPickerOpen(false);
-                  setHeroPickerOpen(false);
-                  if (selectedHero) setOpenHeroId(selectedHero.id);
-                }}
-                className="homm-btn h-9 px-2 flex items-center justify-center gap-1.5 text-[11px] font-display cursor-pointer whitespace-nowrap"
-                title="Abrir Ficha do Herói"
-              >
-                <User className="w-3.5 h-3.5 text-[#F4CE52] shrink-0" />
-                <span>Ficha do Herói</span>
-              </button>
+              {/* Slim Cities bar (unlimited total) */}
+              <div className="w-[41px] homm-inset p-0.5 flex flex-col items-center gap-0.5">
+                <div
+                  className="w-full text-center leading-none pb-0.5 border-b border-[#5B4220]"
+                  title={`Cidades: ${ownedCastles.length}`}
+                >
+                  <CastleIcon className="w-2.5 h-2.5 mx-auto text-[#F5D677]" />
+                  <span className="block text-[8px] font-mono-nums font-bold text-[#E5D3AD]">
+                    {ownedCastles.length}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  disabled={ownedCastles.length <= MAX_VISIBLE_SIDE && !openCastleId}
+                  onClick={() => navigateCity(-1)}
+                  className="homm-btn w-full h-3.5 flex items-center justify-center cursor-pointer disabled:opacity-35"
+                  title="Cidade anterior"
+                  aria-label="Cidade anterior"
+                >
+                  <ChevronUp className="w-2.5 h-2.5 text-[#F0CE68]" />
+                </button>
+                <div className="w-full space-y-0.5">
+                  {Array.from({ length: MAX_VISIBLE_SIDE }).map((_, idx) => {
+                    const c = visibleCitiesList[idx];
+                    if (!c) {
+                      return (
+                        <div
+                          key={`sc_empty_${idx}`}
+                          className="w-full h-8 border border-[#3E2E19]/60 bg-[#140E09]/60 flex items-center justify-center text-[7px] text-[#5C4B32]"
+                        >
+                          —
+                        </div>
+                      );
+                    }
+                    const isOpen = openCastleId === c.id;
+                    const hasGarrisonHero = Boolean(c.garrisonHeroId);
+                    return (
+                      <button
+                        key={c.id}
+                        type="button"
+                        onClick={() => setOpenCastleId(c.id)}
+                        title={`${c.name} · ${FACTIONS[c.faction].name}${
+                          !c.builtToday ? ' · Pode construir hoje' : ''
+                        }${hasGarrisonHero ? ' · Herói na guarnição' : ''}`}
+                        className={`w-full h-8 p-0.5 flex flex-col items-center justify-center homm-slot cursor-pointer relative ${
+                          isOpen ? 'homm-slot-selected' : 'hover:border-[#F0CE68]'
+                        }`}
+                      >
+                        <CastleIcon
+                          className="w-4.5 h-4.5"
+                          style={{ color: FACTIONS[c.faction].accentColor || '#F0CE68' }}
+                        />
+                        {!c.builtToday && (
+                          <span className="absolute top-0.5 right-0.5 w-1.5 h-1.5 rounded-full bg-amber-400" />
+                        )}
+                        {hasGarrisonHero && (
+                          <span
+                            className="absolute bottom-0.5 right-0.5 w-1.5 h-1.5 rounded-full bg-sky-400"
+                            title="Herói na guarnição"
+                          />
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+                <button
+                  type="button"
+                  disabled={ownedCastles.length <= MAX_VISIBLE_SIDE && !openCastleId}
+                  onClick={() => navigateCity(1)}
+                  className="homm-btn w-full h-3.5 flex items-center justify-center cursor-pointer disabled:opacity-35"
+                  title="Próxima cidade"
+                  aria-label="Próxima cidade"
+                >
+                  <ChevronDown className="w-2.5 h-2.5 text-[#F0CE68]" />
+                </button>
+              </div>
+            </div>
 
-              {/* Configurações */}
-              <button
-                type="button"
-                onClick={() => {
-                  setCityPickerOpen(false);
-                  setHeroPickerOpen(false);
-                  setSettingsOpen(true);
-                }}
-                className="homm-btn h-9 px-2 flex items-center justify-center gap-1.5 text-[11px] font-display cursor-pointer whitespace-nowrap"
-                title="Configurações"
-              >
-                <Settings className="w-3.5 h-3.5 text-[#E5C25C] shrink-0" />
-                <span>Configurações</span>
-              </button>
+            {/* RIGHT: Icon-Only Command Buttons Grid */}
+            <div className="flex-1 min-w-0 flex flex-col gap-1.5">
+              <div className="grid grid-cols-2 gap-1.5 flex-1">
+                <button
+                  type="button"
+                  disabled={!selectedHero}
+                  onClick={() => {
+                    if (selectedHero) setOpenHeroId(selectedHero.id);
+                  }}
+                  className="homm-btn flex items-center justify-center cursor-pointer disabled:opacity-40"
+                  title="Abrir Ficha do Herói"
+                  aria-label="Abrir Ficha do Herói"
+                >
+                  <User className="w-7 h-7 text-[#F4CE52]" />
+                </button>
 
-              {/* Menu Principal */}
-              <button
-                type="button"
-                onClick={() => {
-                  setCityPickerOpen(false);
-                  setHeroPickerOpen(false);
-                  setScreen('menu');
-                }}
-                className="homm-btn col-span-2 h-8 px-2 flex items-center justify-center gap-1.5 text-[11px] font-display cursor-pointer whitespace-nowrap"
-                title="Menu Principal"
-              >
-                <Home className="w-3.5 h-3.5 shrink-0" />
-                <span>Menu Principal</span>
-              </button>
+                <button
+                  type="button"
+                  onClick={() => setKingdomOverviewOpen(true)}
+                  className="homm-btn flex items-center justify-center cursor-pointer"
+                  title="Castelo — Panorama do Reino"
+                  aria-label="Castelo — Panorama do Reino"
+                >
+                  <CastleIcon className="w-7 h-7 text-[#F4CE52]" />
+                </button>
 
-              {/* Iconic Golden End Turn Hourglass Button */}
+                <button
+                  type="button"
+                  onClick={() => setSettingsOpen(true)}
+                  className="homm-btn flex items-center justify-center cursor-pointer"
+                  title="Configurações"
+                  aria-label="Configurações"
+                >
+                  <Settings className="w-7 h-7 text-[#E5C25C]" />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setScreen('menu')}
+                  className="homm-btn flex items-center justify-center cursor-pointer"
+                  title="Menu Principal"
+                  aria-label="Menu Principal"
+                >
+                  <Home className="w-7 h-7 text-[#E5D3AD]" />
+                </button>
+              </div>
+
               <button
                 type="button"
                 disabled={!canControlActiveTurn}
                 onClick={() => {
-                  setCityPickerOpen(false);
-                  setHeroPickerOpen(false);
                   setMarchState(null);
                   soundFx.playTurnStart();
                   dispatchGameAction(
@@ -1182,93 +1213,151 @@ export default function App() {
                     { kind: 'endTurn' }
                   );
                 }}
-                className="homm-btn-gold col-span-2 py-2.5 text-xs font-display flex items-center justify-center gap-2 cursor-pointer"
+                className="homm-btn-gold h-12 flex items-center justify-center cursor-pointer disabled:opacity-45"
+                title={canControlActiveTurn ? 'Finalizar Turno (E)' : 'Turno do Oponente...'}
+                aria-label={canControlActiveTurn ? 'Finalizar Turno (E)' : 'Turno do Oponente'}
               >
-                <Hourglass className="w-4 h-4" />
-                {canControlActiveTurn ? 'Finalizar Turno (E)' : 'Turno do Oponente...'}
+                <Hourglass className="w-7 h-7" />
               </button>
             </div>
+          </div>
 
-            {/* Scrollable Hero Picker Dropdown (shown when >1 hero) */}
-            {heroPickerOpen && ownedHeroes.length > 1 && (
-              <div className="absolute left-2 right-2 top-[48px] z-40 homm-panel border-2 border-[#D4AF37] shadow-2xl p-1.5 max-h-48 overflow-y-auto space-y-1">
-                <div className="text-[10px] font-display text-[#E5C25C] px-1 pb-1 border-b border-[#6E5225]/60">
-                  Escolher Cavaleiro ({ownedHeroes.length})
-                </div>
-                {ownedHeroes.map((h) => {
-                  const sel = h.id === selectedHero?.id;
-                  const movePct = Math.max(0, Math.min(100, (h.movement / h.maxMovement) * 100));
-                  const manaPct = Math.max(0, Math.min(100, (h.mana / h.maxMana) * 100));
-                  return (
-                    <button
-                      key={h.id}
-                      type="button"
-                      onClick={() => {
-                        setHeroPickerOpen(false);
-                        setFocusHex({ q: h.q, r: h.r, nonce: Date.now() });
-                        if (sel) setOpenHeroId(h.id);
-                        else
-                          dispatchGameAction(
-                            (prev) => ({ ...prev, selectedHeroId: h.id }),
-                            { kind: 'selectHero', heroId: h.id }
-                          );
-                      }}
-                      className={`w-full p-1.5 flex items-center gap-1.5 homm-slot cursor-pointer ${
-                        sel ? 'homm-slot-selected' : 'hover:border-[#F0CE68]'
-                      }`}
-                    >
-                      <div className="w-1.5 h-7 bg-[#0E0A07] flex flex-col justify-end overflow-hidden shrink-0">
-                        <div className="w-full bg-emerald-400" style={{ height: `${movePct}%` }} />
-                      </div>
-                      <HeroPortrait portrait={h.portrait} name={h.name} sizeClass="w-7 h-7" />
-                      <div className="w-1.5 h-7 bg-[#0E0A07] flex flex-col justify-end overflow-hidden shrink-0">
-                        <div className="w-full bg-sky-400" style={{ height: `${manaPct}%` }} />
-                      </div>
-                      <div className="min-w-0 flex-1 text-left">
-                        <div className="text-[11px] font-bold text-[#F6E2A2] truncate">{h.name}</div>
-                        <div className="text-[9.5px] font-mono-nums text-[#C8B288]">
-                          Nv.{h.level} · Mov {h.movement.toFixed(0)} · MP {h.mana}
-                        </div>
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-
-            {/* Scrollable City Picker Dropdown (shown when >1 city) */}
-            {cityPickerOpen && ownedCastles.length > 1 && (
-              <div className="absolute left-2 right-2 top-[48px] z-40 homm-panel border-2 border-[#D4AF37] shadow-2xl p-1.5 max-h-52 overflow-y-auto space-y-1">
-                <div className="text-[10px] font-display text-[#E5C25C] px-1 pb-1 border-b border-[#6E5225]/60">
-                  Escolher Cidade ({ownedCastles.length})
-                </div>
-                {ownedCastles.map((c) => (
-                  <button
-                    key={c.id}
-                    type="button"
-                    onClick={() => {
-                      setCityPickerOpen(false);
-                      setOpenCastleId(c.id);
-                    }}
-                    className="w-full p-2 homm-slot hover:border-[#F0CE68] flex items-center gap-2 cursor-pointer text-left"
-                  >
-                    <CastleIcon className="w-4 h-4 text-[#F0CE68] shrink-0" />
-                    <div className="min-w-0 flex-1">
-                      <div className="text-[11px] font-display font-bold text-[#F6E2A2] truncate">
-                        {c.name}
-                      </div>
-                      <div className="text-[9.5px] text-[#C8B288] truncate">
-                        {FACTIONS[c.faction].name} · {getCastleDailyIncome(c).toLocaleString('pt-BR')} Ouro/dia
-                      </div>
+          {/* 4. Info Screen (Tela de Informações — selected map object/city/hero/guard OR day summary) */}
+          <div className="p-2 border-b border-[#6E5225] bg-[#18110B] min-h-[138px] max-h-[195px] overflow-y-auto">
+            {inspectedInfo ? (
+              <div className="space-y-1.5">
+                <div className="flex items-start gap-2">
+                  {inspectedInfo.portrait ? (
+                    <HeroPortrait
+                      portrait={inspectedInfo.portrait}
+                      name={inspectedInfo.heroName || inspectedInfo.title}
+                      sizeClass="w-10 h-10 shrink-0"
+                    />
+                  ) : inspectedInfo.spriteKey ? (
+                    <div className="w-10 h-10 shrink-0 rounded bg-[#21170E] border border-[#6E5225] flex items-center justify-center overflow-hidden">
+                      <svg viewBox="0 0 40 40" className="w-9 h-9">
+                        <SvgSprite spriteKey={inspectedInfo.spriteKey} x={2} y={2} width={36} height={36} />
+                      </svg>
                     </div>
-                  </button>
-                ))}
+                  ) : null}
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center justify-between gap-1">
+                      <span
+                        className={`text-[9px] font-bold uppercase tracking-wider px-1 py-0.2 rounded ${
+                          inspectedInfo.badgeTone === 'danger'
+                            ? 'bg-red-900/70 text-red-200 border border-red-600/60'
+                            : inspectedInfo.badgeTone === 'ally'
+                            ? 'bg-emerald-900/70 text-emerald-200 border border-emerald-600/60'
+                            : inspectedInfo.badgeTone === 'gold'
+                            ? 'bg-amber-900/70 text-amber-200 border border-amber-500/60'
+                            : 'bg-[#2C2014] text-[#D8C59B] border border-[#6E5225]'
+                        }`}
+                      >
+                        {inspectedInfo.badge}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setInspectedInfo(null)}
+                        className="text-[#9E8762] hover:text-[#FFF2CE] cursor-pointer"
+                        title="Voltar ao resumo do dia"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    </div>
+                    <div className="text-[11.5px] font-display font-bold text-[#F6E2A2] leading-tight mt-0.5 truncate">
+                      {inspectedInfo.title}
+                    </div>
+                    {inspectedInfo.subtitle && (
+                      <div className="text-[9.5px] text-[#C8B288] leading-tight truncate">
+                        {inspectedInfo.subtitle}
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                <div className="text-[10px] text-[#E5D3AD] leading-snug">
+                  {inspectedInfo.detail}
+                </div>
+
+                {inspectedInfo.stats && inspectedInfo.stats.length > 0 && (
+                  <div className="grid grid-cols-4 gap-0.5 text-center text-[9px] font-mono-nums homm-inset p-1">
+                    {inspectedInfo.stats.map((st, idx) => (
+                      <div key={idx}>
+                        <span className="text-[#B8A17A] block leading-none">{st.label}</span>
+                        <strong className="text-[#FFF3CD]">{st.value}</strong>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {inspectedInfo.extraLines && inspectedInfo.extraLines.length > 0 && (
+                  <div className="homm-inset px-1.5 py-1 space-y-0.5 max-h-[68px] overflow-y-auto">
+                    {inspectedInfo.extraLines.map((ln, idx) => (
+                      <div key={idx} className="flex justify-between text-[9.5px] gap-1">
+                        <span className="text-[#D8C59B] truncate">{ln.left}</span>
+                        <span className="font-mono-nums text-[#F6E2A2] shrink-0">{ln.right}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {inspectedInfo.footnote && (
+                  <div className="text-[9.5px] text-[#B9A179] italic leading-snug">
+                    {inspectedInfo.footnote}
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between border-b border-[#4D391C] pb-1">
+                  <span className="text-[9.5px] font-display font-bold uppercase tracking-wider text-[#F2CE66]">
+                    Informações
+                  </span>
+                  <span className="text-[9px] font-mono-nums text-[#C9B38A]">
+                    {ownedCastles.length} cid. · {ownedMineCount} min.
+                  </span>
+                </div>
+                <div className="homm-inset px-2 py-1.5 text-center">
+                  <div className="text-[12px] font-display font-bold text-[#F6E2A2]">
+                    Mês {gameState.month} · Semana {gameState.week} · Dia {gameState.day}
+                  </div>
+                  <div className="text-[9.5px] text-[#8CE07A] font-mono-nums mt-0.5">
+                    Renda: +{dailyIncome.toLocaleString('pt-BR')} Ouro/dia
+                  </div>
+                </div>
+                {(mineIncome.wood > 0 ||
+                  mineIncome.ore > 0 ||
+                  mineIncome.mercury > 0 ||
+                  mineIncome.sulfur > 0 ||
+                  mineIncome.crystal > 0 ||
+                  mineIncome.gems > 0) && (
+                  <div className="flex flex-wrap gap-x-2 gap-y-0.5 text-[9.5px] font-mono-nums text-[#D8C59B] px-0.5">
+                    {mineIncome.wood > 0 && <span>Mad +{mineIncome.wood}</span>}
+                    {mineIncome.ore > 0 && <span>Min +{mineIncome.ore}</span>}
+                    {mineIncome.mercury > 0 && <span>Mer +{mineIncome.mercury}</span>}
+                    {mineIncome.sulfur > 0 && <span>Enx +{mineIncome.sulfur}</span>}
+                    {mineIncome.crystal > 0 && <span>Cri +{mineIncome.crystal}</span>}
+                    {mineIncome.gems > 0 && <span>Gem +{mineIncome.gems}</span>}
+                  </div>
+                )}
+                {gameState.eventLog[0] ? (
+                  <div className="text-[9.5px] text-[#E5D3AD] leading-snug border-t border-[#4D391C] pt-1">
+                    <span className="font-mono-nums text-[#E5C25C] mr-1">
+                      D{gameState.eventLog[0].day}:
+                    </span>
+                    {gameState.eventLog[0].text}
+                  </div>
+                ) : (
+                  <div className="text-[9.5px] text-[#A99573] italic text-center pt-1">
+                    Clique em cidades, heróis, guerreiros, minas ou artefatos para ver detalhes.
+                  </div>
+                )}
               </div>
             )}
           </div>
 
           {/* 5. Selected Hero Card + 7-Slot Army Preview */}
-          <div className="p-2 border-b border-[#6E5225] space-y-2">
+          <div className="p-2 border-b border-[#6E5225] space-y-1.5">
             {selectedHero ? (
               <>
                 <button
@@ -1276,38 +1365,19 @@ export default function App() {
                   onClick={() => setOpenHeroId(selectedHero.id)}
                   className="w-full flex items-center gap-2 text-left hover:brightness-110 cursor-pointer"
                 >
-                  <HeroPortrait portrait={selectedHero.portrait} name={selectedHero.name} sizeClass="w-11 h-11" />
+                  <HeroPortrait portrait={selectedHero.portrait} name={selectedHero.name} sizeClass="w-9 h-9" />
                   <div className="min-w-0 flex-1">
-                    <div className="text-xs font-display font-bold text-[#F6E2A2] truncate">
+                    <div className="text-[11px] font-display font-bold text-[#F6E2A2] truncate">
                       {selectedHero.name}
                     </div>
-                    <div className="text-[10px] text-[#C8B288]">
-                      {selectedHero.heroClass} · Nv.{selectedHero.level}
+                    <div className="text-[9.5px] text-[#C8B288]">
+                      Nv.{selectedHero.level} · ATQ {selectedHero.attack} · DEF {selectedHero.defense} · POD {selectedHero.spellPower} · CON {selectedHero.knowledge}
                     </div>
-                    <div className="text-[10px] font-mono-nums text-[#8CE07A]">
+                    <div className="text-[9.5px] font-mono-nums text-[#8CE07A]">
                       Mov {selectedHero.movement.toFixed(1)}/{selectedHero.maxMovement} · MP {selectedHero.mana}
                     </div>
                   </div>
                 </button>
-
-                <div className="grid grid-cols-4 gap-1 text-center text-[10px] font-mono-nums homm-inset p-1">
-                  <div>
-                    <span className="text-[#B8A17A] block">ATQ</span>
-                    <strong className="text-[#FFF3CD]">{selectedHero.attack}</strong>
-                  </div>
-                  <div>
-                    <span className="text-[#B8A17A] block">DEF</span>
-                    <strong className="text-[#FFF3CD]">{selectedHero.defense}</strong>
-                  </div>
-                  <div>
-                    <span className="text-[#B8A17A] block">POD</span>
-                    <strong className="text-sky-300">{selectedHero.spellPower}</strong>
-                  </div>
-                  <div>
-                    <span className="text-[#B8A17A] block">CON</span>
-                    <strong className="text-emerald-300">{selectedHero.knowledge}</strong>
-                  </div>
-                </div>
 
                 <div className="grid grid-cols-7 gap-0.5">
                   {selectedHero.army.map((stack, idx) => {
@@ -1316,19 +1386,19 @@ export default function App() {
                       <div
                         key={idx}
                         title={stack && eff ? `${eff.name}${stack.upgraded ? ' ★' : ''} (${stack.count})` : 'Vazio'}
-                        className={`relative homm-slot h-11 flex flex-col items-center justify-center p-0.5 ${
+                        className={`relative homm-slot h-10 flex flex-col items-center justify-center p-0.5 ${
                           stack?.upgraded ? 'border-[#F5D677]' : ''
                         }`}
                       >
                         {stack ? (
                           <>
                             {stack.upgraded && (
-                              <span className="absolute top-0 right-0.5 text-[8px] leading-none text-[#F5D677] font-bold">
+                              <span className="absolute top-0 right-0.5 text-[7px] leading-none text-[#F5D677] font-bold">
                                 ★
                               </span>
                             )}
-                            <CreatureArt creatureId={stack.creatureId} size={22} />
-                            <span className="text-[9px] font-mono-nums font-bold text-[#FFF2CE] leading-none">
+                            <CreatureArt creatureId={stack.creatureId} size={20} />
+                            <span className="text-[8.5px] font-mono-nums font-bold text-[#FFF2CE] leading-none">
                               {stack.count}
                             </span>
                           </>
@@ -1341,17 +1411,17 @@ export default function App() {
                 </div>
               </>
             ) : (
-              <div className="text-xs text-[#A99573] text-center py-3">
+              <div className="text-xs text-[#A99573] text-center py-2">
                 Nenhum herói selecionado.
               </div>
             )}
           </div>
 
           {/* 6. Compact Chronicle Log */}
-          <div className="flex-1 overflow-y-auto p-2 space-y-1.5 min-h-[70px] bg-[#160F09]">
-            <div className="text-[10px] font-display text-[#C9B38A]">Crônica</div>
-            {gameState.eventLog.slice(0, 10).map((ev) => (
-              <div key={ev.id} className="text-[10.5px] text-[#D8C59B] leading-snug">
+          <div className="flex-1 overflow-y-auto p-2 space-y-1 min-h-[55px] bg-[#160F09]">
+            <div className="text-[9.5px] font-display text-[#C9B38A]">Crônica</div>
+            {gameState.eventLog.slice(0, 8).map((ev) => (
+              <div key={ev.id} className="text-[10px] text-[#D8C59B] leading-snug">
                 <span className="font-mono-nums text-[#8C6D2E] mr-1">D{ev.day}</span>
                 {ev.text}
               </div>
@@ -1499,6 +1569,15 @@ export default function App() {
               );
             }}
             onClose={() => setOpenHeroId(null)}
+          />
+        )}
+
+        {/* KINGDOM / CASTLE OVERVIEW MODAL */}
+        {kingdomOverviewOpen && (
+          <KingdomOverviewModal
+            state={gameState}
+            playerId={viewingPlayerId}
+            onClose={() => setKingdomOverviewOpen(false)}
           />
         )}
 
@@ -1694,23 +1773,27 @@ export default function App() {
             const offer = gameState.pendingDiplomacy;
             const cDef = CREATURES[offer.creatureId];
             const playerGold = viewingPlayer?.resources.gold || 0;
-            const canAffordOffer = offer.offerType === 'free' || playerGold >= offer.goldCost;
+            const isFlee = offer.offerType === 'flee';
+            const canAffordOffer = isFlee || offer.offerType === 'free' || playerGold >= offer.goldCost;
             return (
               <div className="fixed inset-0 z-50 bg-black/78 flex items-center justify-center p-6">
                 <ScrollNoticeFrame
                   maxWidthClass="max-w-lg"
-                  variant={offer.offerType === 'free' ? 'victory' : 'royal'}
-                  sealIcon={<Handshake className="w-6 h-6" />}
+                  variant={offer.offerType === 'free' || isFlee ? 'victory' : 'royal'}
+                  sealIcon={isFlee ? <Shield className="w-6 h-6" /> : <Handshake className="w-6 h-6" />}
                 >
                   <div className="text-center space-y-3.5">
                     <div>
                       <h3 className="text-xl font-display font-bold text-[#341E0A]">
-                        {offer.offerType === 'free'
+                        {isFlee
+                          ? 'Inimigos Muito Fracos!'
+                          : offer.offerType === 'free'
                           ? 'Tropa Oferece Adesão!'
                           : 'Proposta de Contratação'}
                       </h3>
                       <p className="text-xs text-[#6B461D] mt-0.5">
-                        {offer.count}× {cDef?.name || offer.creatureId} · Tier {cDef?.tier ?? 1} · Chance de persuasão: {offer.joinChancePct}%
+                        {offer.count}× {cDef?.name || offer.creatureId} · Tier {cDef?.tier ?? 1}
+                        {!isFlee ? ` · Chance: ${offer.joinChancePct}%` : ' · Recuam diante da sua força'}
                       </p>
                     </div>
                     <div className="homm-scroll-divider" />
@@ -1744,19 +1827,28 @@ export default function App() {
                         onClick={() => {
                           soundFx.playGold();
                           dispatchGameAction(
-                            (prev) => resolveDiplomacyChoice(prev, viewingPlayerId, 'accept'),
-                            { kind: 'diplomacyChoice', decision: 'accept' }
+                            (prev) =>
+                              resolveDiplomacyChoice(
+                                prev,
+                                viewingPlayerId,
+                                isFlee ? 'skip' : 'accept'
+                              ),
+                            { kind: 'diplomacyChoice', decision: isFlee ? 'skip' : 'accept' }
                           );
                         }}
                         className="homm-btn-gold p-3 text-center cursor-pointer disabled:opacity-45"
                       >
                         <div className="font-display font-bold text-sm">
-                          {offer.offerType === 'free'
+                          {isFlee
+                            ? 'Passar sem Batalhar'
+                            : offer.offerType === 'free'
                             ? 'Aceitar na Equipe'
                             : `Contratar (${offer.goldCost.toLocaleString('pt-BR')} Ouro)`}
                         </div>
                         <div className="text-[11px] opacity-85 mt-0.5">
-                          {offer.offerType === 'free'
+                          {isFlee
+                            ? 'Os guardas fogem e liberam o caminho'
+                            : offer.offerType === 'free'
                             ? `+${offer.count} ${cDef?.name || 'tropas'} sem custo`
                             : canAffordOffer
                             ? 'Sem batalha, entra no exército'
@@ -1778,7 +1870,7 @@ export default function App() {
                           Atacar em Batalha
                         </div>
                         <div className="text-[11px] opacity-85 mt-0.5">
-                          Recusar e lutar por XP
+                          {isFlee ? 'Perseguir e lutar por XP' : 'Recusar e lutar por XP'}
                         </div>
                       </button>
                     </div>

@@ -305,6 +305,7 @@ export interface MapObject {
   r: number;
   ownerId?: string | null;
   guardedBy?: ArmyStack[];
+  guardsObjectId?: string;
   goldValue?: number;
   xpValue?: number;
   resourceType?: ResourceType;
@@ -488,7 +489,7 @@ export interface PendingDiplomacyOffer {
   objectId: string;
   creatureId: string;
   count: number;
-  offerType: 'free' | 'buy';
+  offerType: 'free' | 'buy' | 'flee';
   goldCost: number;
   joinChancePct: number;
   reason: string;

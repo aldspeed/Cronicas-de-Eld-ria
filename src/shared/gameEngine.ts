@@ -386,6 +386,112 @@ export function getBlockedAdventureHexKeys(
   return blocked;
 }
 
+export function isPureGuardObject(obj: MapObject): boolean {
+  return obj.type === 'resource_pile' && obj.resourceAmount === 0;
+}
+
+export function isNoStepObject(obj: MapObject): boolean {
+  if (isPureGuardObject(obj)) return false;
+  return (
+    obj.type === 'resource_pile' ||
+    obj.type === 'artifact_relic' ||
+    obj.type === 'treasure_chest' ||
+    obj.type === 'campfire'
+  );
+}
+
+/**
+ * Odd-r hex grid front/side access check for mines:
+ * Front (SW, SE: nr > mineR) and lateral (E, W: nr === mineR) are allowed.
+ * Rear northern hexes (NW, NE: nr < mineR) are blocked.
+ */
+export function isMineFrontOrSide(
+  heroQ: number,
+  heroR: number,
+  mineQ: number,
+  mineR: number
+): boolean {
+  return hexDistance(heroQ, heroR, mineQ, mineR) === 1 && heroR >= mineR;
+}
+
+export function getActiveGuardForObject(
+  state: GameState,
+  objectId: string
+): MapObject | null {
+  return (
+    state.objects.find(
+      (o) =>
+        !o.collected &&
+        o.guardsObjectId === objectId &&
+        o.guardedBy &&
+        o.guardedBy.length > 0
+    ) || null
+  );
+}
+
+export function interactAdjacentObject(
+  prevState: GameState,
+  playerId: string,
+  heroId: string,
+  objectId: string
+): GameState {
+  const state = cloneState(prevState);
+  if (
+    state.combat ||
+    state.winnerId ||
+    state.pendingChest ||
+    state.pendingArena ||
+    state.pendingLevelUp ||
+    state.pendingDiplomacy
+  ) {
+    return state;
+  }
+
+  const activePlayer = state.players[state.activePlayerIndex];
+  if (!activePlayer || activePlayer.id !== playerId) return state;
+
+  const hero = state.heroes.find((h) => h.id === heroId && h.ownerId === playerId && !h.garrisonedInCastleId);
+  if (!hero) return state;
+
+  const obj = state.objects.find((o) => o.id === objectId && !o.collected);
+  if (!obj || obj.type.startsWith('mine_')) return state;
+
+  const dist = hexDistance(hero.q, hero.r, obj.q, obj.r);
+  if (dist !== 1) return state;
+
+  const linkedGuard = getActiveGuardForObject(state, obj.id);
+  if (linkedGuard && linkedGuard.guardedBy && linkedGuard.guardedBy.length > 0) {
+    if (activePlayer.control !== 'ai') {
+      const offer = evaluateNeutralDiplomacy(activePlayer.id, hero, linkedGuard);
+      if (offer) {
+        state.pendingDiplomacy = offer;
+        return state;
+      }
+    }
+    state.combat = createCombatState(state, hero, null, null, linkedGuard, {
+      q: linkedGuard.q,
+      r: linkedGuard.r,
+    });
+    return state;
+  }
+
+  if (obj.guardedBy && obj.guardedBy.length > 0) {
+    if (activePlayer.control !== 'ai') {
+      const offer = evaluateNeutralDiplomacy(activePlayer.id, hero, obj);
+      if (offer) {
+        state.pendingDiplomacy = offer;
+        return state;
+      }
+    }
+    state.combat = createCombatState(state, hero, null, null, obj, { q: obj.q, r: obj.r });
+    return state;
+  }
+
+  hero.sleeping = false;
+  applyMapObjectInteraction(state, activePlayer, hero, obj);
+  return state;
+}
+
 export function createMicroPropBlocker(
   state: GameState,
   precomputedClearKeys?: Set<string>
@@ -622,6 +728,50 @@ export function moveHeroOnMap(
       return state;
     }
 
+    if (objAt && objAt.type.startsWith('mine_')) {
+      if (hero.r < objAt.r) {
+        addEvent(state, `A entrada de ${objAt.label || 'esta mina'} só é acessível pela frente ou lateral.`);
+        break;
+      }
+      const linkedGuard = getActiveGuardForObject(state, objAt.id);
+      if (linkedGuard && linkedGuard.guardedBy && linkedGuard.guardedBy.length > 0) {
+        if (activePlayer.control !== 'ai') {
+          const offer = evaluateNeutralDiplomacy(activePlayer.id, hero, linkedGuard);
+          if (offer) {
+            state.pendingDiplomacy = offer;
+            return state;
+          }
+        }
+        state.combat = createCombatState(state, hero, null, null, linkedGuard, {
+          q: linkedGuard.q,
+          r: linkedGuard.r,
+        });
+        return state;
+      }
+    }
+
+    if (objAt && isNoStepObject(objAt)) {
+      const linkedGuard = getActiveGuardForObject(state, objAt.id);
+      if (linkedGuard && linkedGuard.guardedBy && linkedGuard.guardedBy.length > 0) {
+        if (activePlayer.control !== 'ai') {
+          const offer = evaluateNeutralDiplomacy(activePlayer.id, hero, linkedGuard);
+          if (offer) {
+            state.pendingDiplomacy = offer;
+            return state;
+          }
+        }
+        state.combat = createCombatState(state, hero, null, null, linkedGuard, {
+          q: linkedGuard.q,
+          r: linkedGuard.r,
+        });
+        return state;
+      }
+      if (activePlayer.control === 'ai') {
+        applyMapObjectInteraction(state, activePlayer, hero, objAt);
+      }
+      break;
+    }
+
     hero.q = step.q;
     hero.r = step.r;
     hero.movement = Math.max(0, Number((hero.movement - step.cost).toFixed(2)));
@@ -714,6 +864,10 @@ function applyMapObjectInteraction(
   }
 
   if (obj.type === 'resource_pile') {
+    if (obj.resourceAmount === 0) {
+      obj.collected = true;
+      return;
+    }
     const resType: ResourceType = obj.resourceType || 'gold';
     const amt = obj.resourceAmount || 5;
     player.resources[resType] += amt;
@@ -954,7 +1108,7 @@ function hasArmyRoomFor(hero: Hero, creatureId: string): boolean {
 
 /**
  * Avalia aleatoriamente (favorecido pelos atributos do cavaleiro, nível, Liderança e força do exército)
- * se uma tropa neutra se oferece para aderir gratuitamente ou mediante pagamento em ouro.
+ * se uma tropa neutra oferece adesão/contrato (bem raro) ou foge diante de inimigos muito fracos.
  */
 function evaluateNeutralDiplomacy(
   playerId: string,
@@ -965,56 +1119,82 @@ function evaluateNeutralDiplomacy(
   if (!guard || guard.count <= 0) return null;
   const def = CREATURES[guard.creatureId];
   if (!def) return null;
-  if (!hasArmyRoomFor(hero, guard.creatureId)) return null;
 
   const attrSum = hero.attack + hero.defense + hero.spellPower + hero.knowledge;
-  const levelBonus = (hero.level - 1) * 4;
-  const leadershipBonus = getHeroSkillLevel(hero, 'leadership') * 9;
-  const moraleBonus = Math.max(0, getHeroEffectiveMorale(hero)) * 3;
-  const diplomacyScore = attrSum * 1.6 + levelBonus + leadershipBonus + moraleBonus;
+  const levelBonus = (hero.level - 1) * 2.5;
+  const leadershipBonus = getHeroSkillLevel(hero, 'leadership') * 6;
+  const moraleBonus = Math.max(0, getHeroEffectiveMorale(hero)) * 2;
+  const diplomacyScore = attrSum * 0.9 + levelBonus + leadershipBonus + moraleBonus;
 
   const heroPower = estimateArmyPower(hero.army);
   const guardPower = estimateArmyPower(obj.guardedBy || []);
   const powerRatio = heroPower / Math.max(1, guardPower);
-  // Higher-tier creatures are prouder; diplomacy offers happen only occasionally (never every battle)
-  const tierPenalty = Math.max(0, (def.tier - 2) * 3);
-  const strengthBonus = powerRatio >= 2.2 ? 9 : powerRatio >= 1.5 ? 5 : powerRatio >= 1.1 ? 2 : 0;
-  const freeChance = Math.min(18, Math.max(3, Math.round(3 + diplomacyScore * 0.22 + strengthBonus * 0.55 - tierPenalty)));
-  const buyChance = Math.min(26, Math.max(9, Math.round(9 + diplomacyScore * 0.24 + strengthBonus * 0.45)));
-  const totalOfferChance = Math.min(42, freeChance + buyChance);
+  const isVeryWeak = powerRatio >= 2.8;
 
-  const roll = Math.random() * 100;
-  if (roll >= totalOfferChance) return null;
+  // Rare recruitment/contract offer (only if hero has army space)
+  if (hasArmyRoomFor(hero, guard.creatureId)) {
+    const tierPenalty = Math.max(0, (def.tier - 1) * 4);
+    const strengthBonus = powerRatio >= 2.8 ? 6 : powerRatio >= 2.0 ? 3 : powerRatio >= 1.4 ? 1 : 0;
+    const freeChance = Math.min(
+      8,
+      Math.max(0, Math.round(diplomacyScore * 0.08 + strengthBonus * 0.25 - tierPenalty))
+    );
+    const buyChance = Math.min(
+      14,
+      Math.max(2, Math.round(2 + diplomacyScore * 0.1 + strengthBonus * 0.25 - tierPenalty * 0.5))
+    );
+    const totalOfferChance = Math.min(20, freeChance + buyChance);
 
-  const isFree = roll < freeChance;
-  // Hero attributes also reduce hiring price (from 84% down to 46% of standard castle price)
-  const discountFactor = Math.max(0.46, Math.min(0.84, 0.86 - diplomacyScore * 0.008));
-  const unitGold = Math.max(40, def.cost.gold || 120);
-  const goldCost = isFree ? 0 : Math.max(150, Math.round((unitGold * guard.count * discountFactor) / 50) * 50);
+    const roll = Math.random() * 100;
+    if (roll < totalOfferChance) {
+      const isFree = roll < freeChance;
+      // Stricter mercenary pricing: 85% to 125% of castle price
+      const priceFactor = Math.max(0.85, Math.min(1.25, 1.25 - diplomacyScore * 0.005));
+      const unitGold = Math.max(60, def.cost.gold || 140);
+      const goldCost = isFree
+        ? 0
+        : Math.max(250, Math.round((unitGold * guard.count * priceFactor) / 50) * 50);
 
-  const reason = isFree
-    ? powerRatio >= 1.5
-      ? `Impressionados com seu exército e a reputação de ${hero.name}, estes guerreiros oferecem juntar-se à sua bandeira sem exigir pagamento.`
-      : `A presença e os atributos de ${hero.name} conquistaram a confiança desta tropa, que deseja servi-lo gratuitamente.`
-    : `Respeitando o comando de ${hero.name}, estes mercenários evitam o derramamento de sangue e aceitam integrar sua equipe mediante pagamento.`;
+      const reason = isFree
+        ? `Raramente impressionados, estes guerreiros admiram a fama de ${hero.name} e oferecem juntar-se sem cobrar ouro.`
+        : `Estes mercenários evitam o combate, mas exigem pagamento elevado para reforçar o exército de ${hero.name}.`;
 
-  return {
-    playerId,
-    heroId: hero.id,
-    objectId: obj.id,
-    creatureId: guard.creatureId,
-    count: guard.count,
-    offerType: isFree ? 'free' : 'buy',
-    goldCost,
-    joinChancePct: isFree ? freeChance : totalOfferChance,
-    reason,
-  };
+      return {
+        playerId,
+        heroId: hero.id,
+        objectId: obj.id,
+        creatureId: guard.creatureId,
+        count: guard.count,
+        offerType: isFree ? 'free' : 'buy',
+        goldCost,
+        joinChancePct: isFree ? freeChance : totalOfferChance,
+        reason,
+      };
+    }
+  }
+
+  // Allow skipping battle altogether against very weak neutral enemies
+  if (isVeryWeak) {
+    return {
+      playerId,
+      heroId: hero.id,
+      objectId: obj.id,
+      creatureId: guard.creatureId,
+      count: guard.count,
+      offerType: 'flee',
+      goldCost: 0,
+      joinChancePct: 100,
+      reason: `Estes inimigos são muito fracos diante do exército de ${hero.name} e recuam apavorados. Deseja passar sem batalhar?`,
+    };
+  }
+
+  return null;
 }
 
 export function resolveDiplomacyChoice(
   prevState: GameState,
   playerId: string,
-  decision: 'accept' | 'fight'
+  decision: 'accept' | 'skip' | 'fight'
 ): GameState {
   const state = cloneState(prevState);
   const offer = state.pendingDiplomacy;
@@ -1026,6 +1206,23 @@ export function resolveDiplomacyChoice(
   state.pendingDiplomacy = null;
 
   if (!player || !hero || !obj) return state;
+
+  if (decision === 'skip' || (offer.offerType === 'flee' && decision === 'accept')) {
+    const cName = CREATURES[offer.creatureId]?.name || offer.creatureId;
+    if (!isNoStepObject(obj)) {
+      hero.q = obj.q;
+      hero.r = obj.r;
+    }
+    obj.guardedBy = undefined;
+    revealFog(player, hero.q, hero.r, 4, state.width, state.height);
+    addEvent(state, `${offer.count}× ${cName} recuaram diante da força de ${hero.name}!`);
+    if (isPureGuardObject(obj)) {
+      obj.collected = true;
+    } else if (!isNoStepObject(obj)) {
+      applyMapObjectInteraction(state, player, hero, obj);
+    }
+    return state;
+  }
 
   if (decision === 'accept') {
     if (offer.offerType === 'buy' && player.resources.gold < offer.goldCost) {
@@ -1040,8 +1237,10 @@ export function resolveDiplomacyChoice(
     }
     addCreatureToArmy(hero.army, offer.creatureId, offer.count);
     const cName = CREATURES[offer.creatureId]?.name || offer.creatureId;
-    hero.q = obj.q;
-    hero.r = obj.r;
+    if (!isNoStepObject(obj)) {
+      hero.q = obj.q;
+      hero.r = obj.r;
+    }
     obj.guardedBy = undefined;
     revealFog(player, hero.q, hero.r, 4, state.width, state.height);
 
@@ -1051,8 +1250,11 @@ export function resolveDiplomacyChoice(
       addEvent(state, `${hero.name} contratou ${offer.count}× ${cName} por ${offer.goldCost} de Ouro.`);
     }
 
-    // Also claim the mine or collect the treasure they were guarding
-    applyMapObjectInteraction(state, player, hero, obj);
+    if (isPureGuardObject(obj)) {
+      obj.collected = true;
+    } else if (!isNoStepObject(obj)) {
+      applyMapObjectInteraction(state, player, hero, obj);
+    }
     return state;
   }
 
@@ -2525,8 +2727,10 @@ function finalizeCombatIfOver(state: GameState): boolean {
       }
 
       atkHero.army = survivingStacks;
-      atkHero.q = combat.targetHex.q;
-      atkHero.r = combat.targetHex.r;
+      if (!obj || !isNoStepObject(obj)) {
+        atkHero.q = combat.targetHex.q;
+        atkHero.r = combat.targetHex.r;
+      }
       const atkPlayer = state.players.find((p) => p.id === atkHero.ownerId);
       if (atkPlayer) {
         atkPlayer.resources.gold += 500;
@@ -2548,8 +2752,12 @@ function finalizeCombatIfOver(state: GameState): boolean {
     }
     if (obj && atkHero) {
       obj.guardedBy = undefined;
-      const atkPlayer = state.players.find((p) => p.id === atkHero.ownerId);
-      if (atkPlayer) applyMapObjectInteraction(state, atkPlayer, atkHero, obj);
+      if (isPureGuardObject(obj)) {
+        obj.collected = true;
+      } else if (!isNoStepObject(obj)) {
+        const atkPlayer = state.players.find((p) => p.id === atkHero.ownerId);
+        if (atkPlayer) applyMapObjectInteraction(state, atkPlayer, atkHero, obj);
+      }
     }
     addCombatLog(combat, `Vitória! (+${xpTotal} XP · +500 Ouro)`, 'victory');
   } else {
