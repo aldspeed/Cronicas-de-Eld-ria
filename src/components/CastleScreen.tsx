@@ -22,6 +22,8 @@ import {
   ChevronUp,
   ArrowUpCircle,
   Star,
+  LogIn,
+  LogOut,
 } from 'lucide-react';
 import {
   CREATURES,
@@ -62,6 +64,12 @@ interface CastleScreenProps {
   onSwitchCastle?: (castleId: string) => void;
   resources: Resources;
   visitingHero: Hero | null;
+  garrisonHero?: Hero | null;
+  fieldHeroCount?: number;
+  maxFieldHeroes?: number;
+  onMoveHeroToGarrison?: (castleId: string) => void;
+  onMoveHeroOutOfGarrison?: (castleId: string) => void;
+  onExchangeWithGarrisonHero?: () => void;
   canControl: boolean;
   onBuild: (castleId: string, buildingId: BuildingId) => void;
   onRecruit: (castleId: string, creatureId: string, amount: number) => void;
@@ -157,6 +165,12 @@ export const CastleScreen: React.FC<CastleScreenProps> = ({
   onSwitchCastle,
   resources,
   visitingHero,
+  garrisonHero = null,
+  fieldHeroCount = 0,
+  maxFieldHeroes = 8,
+  onMoveHeroToGarrison,
+  onMoveHeroOutOfGarrison,
+  onExchangeWithGarrisonHero,
   canControl,
   onBuild,
   onRecruit,
@@ -924,6 +938,23 @@ export const CastleScreen: React.FC<CastleScreenProps> = ({
                 </div>
               ) : (
                 <>
+                  <div className="flex items-center justify-between text-xs mb-2 px-1">
+                    <span className="text-[#CBB58A]">
+                      Heróis em campo:{' '}
+                      <strong
+                        className={
+                          fieldHeroCount >= maxFieldHeroes ? 'text-amber-300' : 'text-[#F6E2A2]'
+                        }
+                      >
+                        {fieldHeroCount}/{maxFieldHeroes}
+                      </strong>
+                    </span>
+                    {fieldHeroCount >= maxFieldHeroes && (
+                      <span className="text-[10.5px] text-amber-300">
+                        Limite em campo atingido — coloque um herói na guarnição para liberar vaga.
+                      </span>
+                    )}
+                  </div>
                   {castle.tavernHeroPool.length === 0 ? (
                     <div className="homm-inset p-5 text-center text-sm text-[#CBB58A]">
                       Todos os heróis disponíveis já foram recrutados nesta cidade.
@@ -996,11 +1027,13 @@ export const CastleScreen: React.FC<CastleScreenProps> = ({
 
                           <button
                             type="button"
-                            disabled={!canControl || resources.gold < 2500}
+                            disabled={!canControl || resources.gold < 2500 || fieldHeroCount >= maxFieldHeroes}
                             onClick={() => onRecruitHero(castle.id, idx)}
                             className="homm-btn-gold w-full py-2 text-xs whitespace-nowrap cursor-pointer"
                           >
-                            Contratar Herói (2.500 Ouro)
+                            {fieldHeroCount >= maxFieldHeroes
+                              ? `Limite de ${maxFieldHeroes} Heróis em Campo`
+                              : 'Contratar Herói (2.500 Ouro)'}
                           </button>
                         </div>
                       ))}
@@ -1318,9 +1351,67 @@ export const CastleScreen: React.FC<CastleScreenProps> = ({
                   </span>
                 </>
               )}
+              {garrisonHero && (
+                <>
+                  <span className="text-[#6E5225]">·</span>
+                  <span className="flex items-center gap-1 min-w-0 truncate" title={`Dentro da guarnição: ${garrisonHero.name}`}>
+                    <HeroPortrait
+                      portrait={garrisonHero.portrait}
+                      name={garrisonHero.name}
+                      sizeClass="w-5 h-5"
+                    />
+                    <span className="truncate text-[#CBB58A]">
+                      {garrisonHero.name}
+                    </span>
+                    <span className="text-[9.5px] text-amber-300 shrink-0">(Dentro)</span>
+                  </span>
+                </>
+              )}
             </button>
 
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex items-center gap-1.5 shrink-0">
+              {canControl && visitingHero && garrisonHero && onExchangeWithGarrisonHero && (
+                <button
+                  type="button"
+                  onClick={onExchangeWithGarrisonHero}
+                  className="homm-btn-gold px-2 py-0.5 text-[10.5px] flex items-center gap-1 whitespace-nowrap cursor-pointer"
+                  title="Trocar tropas, artefatos e magias entre o herói visitante e o herói da guarnição"
+                >
+                  <ArrowLeftRight className="w-3.5 h-3.5" />
+                  Trocar / Magias
+                </button>
+              )}
+              {canControl && visitingHero && onMoveHeroToGarrison && (
+                <button
+                  type="button"
+                  onClick={() => onMoveHeroToGarrison(castle.id)}
+                  className="homm-btn px-2 py-0.5 text-[10.5px] flex items-center gap-1 whitespace-nowrap cursor-pointer"
+                  title={
+                    garrisonHero
+                      ? `Colocar ${visitingHero.name} dentro da guarnição e trazer ${garrisonHero.name} para o portão`
+                      : `Mover ${visitingHero.name} para dentro da guarnição, liberando o portão para outro herói`
+                  }
+                >
+                  <LogIn className="w-3.5 h-3.5 text-[#E5C25C]" />
+                  {garrisonHero ? 'Trocar Posição' : 'Entrar na Cidade'}
+                </button>
+              )}
+              {canControl && garrisonHero && !visitingHero && onMoveHeroOutOfGarrison && (
+                <button
+                  type="button"
+                  disabled={fieldHeroCount >= maxFieldHeroes}
+                  onClick={() => onMoveHeroOutOfGarrison(castle.id)}
+                  className="homm-btn px-2 py-0.5 text-[10.5px] flex items-center gap-1 whitespace-nowrap cursor-pointer"
+                  title={
+                    fieldHeroCount >= maxFieldHeroes
+                      ? `Limite de ${maxFieldHeroes} heróis em campo atingido`
+                      : `Trazer ${garrisonHero.name} de volta para o portão da cidade`
+                  }
+                >
+                  <LogOut className="w-3.5 h-3.5 text-emerald-300" />
+                  Sair p/ Portão
+                </button>
+              )}
               {upgradableTotal.count > 0 && (
                 <button
                   type="button"
@@ -1369,10 +1460,24 @@ export const CastleScreen: React.FC<CastleScreenProps> = ({
                 {/* Garrison Row (Compact) */}
                 <div className="grid grid-cols-[36px_1fr] gap-1.5 items-center">
                   <div
-                    className="homm-slot h-11 flex items-center justify-center"
-                    title="Guarnição do Castelo"
+                    className={`homm-slot h-11 flex items-center justify-center ${
+                      garrisonHero ? 'border-[#D4AF37]' : ''
+                    }`}
+                    title={
+                      garrisonHero
+                        ? `Herói na Guarnição: ${garrisonHero.name} (Nv.${garrisonHero.level})`
+                        : 'Guarnição do Castelo'
+                    }
                   >
-                    <CastleIcon className="w-4 h-4 text-[#D4AF37]" />
+                    {garrisonHero ? (
+                      <HeroPortrait
+                        portrait={garrisonHero.portrait}
+                        name={garrisonHero.name}
+                        sizeClass="w-9 h-11"
+                      />
+                    ) : (
+                      <CastleIcon className="w-4 h-4 text-[#D4AF37]" />
+                    )}
                   </div>
                   <div className="grid grid-cols-7 gap-1">
                     {castle.garrison.map((stack, i) => {

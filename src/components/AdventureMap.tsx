@@ -41,6 +41,7 @@ interface AdventureMapProps {
   onSelectHero: (heroId: string) => void;
   onOpenCastle: (castleId: string) => void;
   onOpenHero: (heroId: string) => void;
+  onMeetFriendlyHero?: (heroAId: string, heroBId: string) => void;
 }
 
 const HEX_SIZE = 39;
@@ -406,6 +407,7 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
   onSelectHero,
   onOpenCastle,
   onOpenHero,
+  onMeetFriendlyHero,
 }) => {
   const [hoveredHex, setHoveredHex] = useState<{ q: number; r: number } | null>(null);
   const [zoom, setZoom] = useState(2);
@@ -496,7 +498,7 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
   );
 
   const ownedHeroes = useMemo(
-    () => state.heroes.filter((h) => h.ownerId === viewingPlayerId),
+    () => state.heroes.filter((h) => h.ownerId === viewingPlayerId && !h.garrisonedInCastleId),
     [state.heroes, viewingPlayerId]
   );
 
@@ -526,7 +528,9 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
 
   const heroByHex = useMemo(() => {
     const m = new Map<string, Hero>();
-    for (const h of state.heroes) m.set(hexKey(h.q, h.r), h);
+    for (const h of state.heroes) {
+      if (!h.garrisonedInCastleId) m.set(hexKey(h.q, h.r), h);
+    }
     return m;
   }, [state.heroes]);
 
@@ -1030,6 +1034,7 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
     () =>
       state.heroes.filter(
         (h) =>
+          !h.garrisonedInCastleId &&
           h.q >= visibleBounds.qMin &&
           h.q <= visibleBounds.qMax &&
           h.r >= visibleBounds.rMin &&
@@ -1055,6 +1060,10 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
         } else {
           onOpenHero(heroHere.id);
         }
+        return;
+      }
+      if (selectedHero && selectedHero.ownerId === viewingPlayerId && !selectedHero.garrisonedInCastleId && onMeetFriendlyHero) {
+        onMeetFriendlyHero(selectedHero.id, heroHere.id);
         return;
       }
       onSelectHero(heroHere.id);

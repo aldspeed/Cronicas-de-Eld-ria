@@ -211,6 +211,7 @@ export interface Hero {
   warMachines: WarMachineId[];
   visitedObjects: string[];
   sleeping?: boolean;
+  garrisonedInCastleId?: string | null;
 }
 
 export type BuildingId =
@@ -258,6 +259,7 @@ export interface Castle {
   builtToday: boolean;
   availableRecruits: Record<string, number>;
   garrison: (ArmyStack | null)[];
+  garrisonHeroId?: string | null;
   guildSpells: SpellId[];
   tavernHeroPool: {
     name: string;

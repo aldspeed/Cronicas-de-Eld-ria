@@ -13,9 +13,13 @@ import {
   dismissWeekAnnouncement,
   endPlayerTurn,
   equipArtifactFromBackpack,
+  exchangeHeroArmySlot,
+  exchangeHeroArtifact,
   isCombatTurnAiControlled,
   moveHeroArmySlot,
+  moveHeroIntoCastleGarrison,
   moveHeroOnMap,
+  moveHeroOutOfCastleGarrison,
   performCombatAction,
   recruitCastleCreature,
   recruitHeroFromTavern,
@@ -23,6 +27,7 @@ import {
   resolveChestChoice,
   resolveDiplomacyChoice,
   resolveLevelUpChoice,
+  teachSpellBetweenHeroes,
   splitHeroArmySlot,
   stepCombatAi,
   toggleHeroSleep,
@@ -562,6 +567,40 @@ async function startServer() {
             );
           } else if (act.kind === 'splitArmy') {
             next = splitHeroArmySlot(next, playerId, String(act.heroId), Number(act.slot));
+          } else if (act.kind === 'enterGarrison') {
+            next = moveHeroIntoCastleGarrison(next, playerId, String(act.castleId));
+          } else if (act.kind === 'exitGarrison') {
+            next = moveHeroOutOfCastleGarrison(next, playerId, String(act.castleId));
+          } else if (act.kind === 'exchangeArmy') {
+            next = exchangeHeroArmySlot(
+              next,
+              playerId,
+              String(act.heroAId),
+              String(act.heroBId),
+              act.fromSide === 'b' ? 'b' : 'a',
+              Number(act.fromSlot),
+              act.toSide === 'b' ? 'b' : 'a',
+              Number(act.toSlot)
+            );
+          } else if (act.kind === 'exchangeArtifact') {
+            next = exchangeHeroArtifact(
+              next,
+              playerId,
+              String(act.heroAId),
+              String(act.heroBId),
+              act.fromSide === 'b' ? 'b' : 'a',
+              act.source === 'equipped' ? 'equipped' : 'backpack',
+              Number(act.index),
+              act.toSide === 'b' ? 'b' : 'a'
+            );
+          } else if (act.kind === 'teachSpell') {
+            next = teachSpellBetweenHeroes(
+              next,
+              playerId,
+              String(act.teacherHeroId),
+              String(act.learnerHeroId),
+              act.spellId as SpellId
+            );
           } else if (act.kind === 'toggleSleep') {
             next = toggleHeroSleep(next, playerId, String(act.heroId));
           } else if (act.kind === 'dismissWeek') {

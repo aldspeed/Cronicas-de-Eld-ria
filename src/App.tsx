@@ -22,6 +22,7 @@ import { AdventureMap, type MapViewportRect } from './components/AdventureMap.ts
 import { CastleScreen } from './components/CastleScreen.tsx';
 import { CombatArena } from './components/CombatArena.tsx';
 import { CreatureArt, HeroPortrait } from './components/CreatureArt.tsx';
+import { HeroExchangeModal } from './components/HeroExchangeModal.tsx';
 import { HeroScreen } from './components/HeroScreen.tsx';
 import { MapEditor } from './components/MapEditor.tsx';
 import { Minimap } from './components/Minimap.tsx';
@@ -58,12 +59,17 @@ import {
   dismissWeekAnnouncement,
   endPlayerTurn,
   equipArtifactFromBackpack,
+  exchangeHeroArmySlot,
+  exchangeHeroArtifact,
   getBlockedAdventureHexKeys,
   getCastleDailyIncome,
   isCombatTurnAiControlled,
   isUnitAdjacentToEnemy,
+  MAX_FIELD_HEROES,
   moveHeroArmySlot,
+  moveHeroIntoCastleGarrison,
   moveHeroOnMap,
+  moveHeroOutOfCastleGarrison,
   performCombatAction,
   recruitCastleCreature,
   recruitHeroFromTavern,
@@ -73,6 +79,7 @@ import {
   resolveLevelUpChoice,
   splitHeroArmySlot,
   stepCombatAi,
+  teachSpellBetweenHeroes,
   tradeResourceAtMarket,
   transferArmySlot,
   unequipArtifact,
@@ -92,7 +99,7 @@ import type {
   SkillLevel,
   WarMachineId,
 } from './shared/gameTypes.ts';
-import { findAdventurePath } from './shared/hexMath.ts';
+import { findAdventurePath, getHexNeighbors, hexDistance } from './shared/hexMath.ts';
 import {
   BATTLE_AI_STEP_MS,
   deleteSavedGameSlot,
@@ -195,6 +202,7 @@ export default function App() {
   const [gameState, setGameState] = useState<GameState | null>(null);
   const [openCastleId, setOpenCastleId] = useState<string | null>(null);
   const [openHeroId, setOpenHeroId] = useState<string | null>(null);
+  const [exchangeHeroPair, setExchangeHeroPair] = useState<{ a: string; b: string } | null>(null);
   const [cityPickerOpen, setCityPickerOpen] = useState(false);
   const [heroPickerOpen, setHeroPickerOpen] = useState(false);
   const [showGrid] = useState(false);
@@ -208,6 +216,7 @@ export default function App() {
     heroId: string;
     route: { q: number; r: number }[];
   } | null>(null);
+  const pendingMeetHeroRef = useRef<{ heroId: string; targetHeroId: string } | null>(null);
   const prevInCombatRef = useRef(false);
   const prevCombatFxIdRef = useRef<string | null>(null);
   const prevEventIdRef = useRef<string | null>(null);
@@ -471,10 +480,32 @@ export default function App() {
     if (!gameState || !openCastle) return null;
     return (
       gameState.heroes.find(
-        (h) => h.q === openCastle.q && h.r === openCastle.r && h.ownerId === openCastle.ownerId
+        (h) =>
+          !h.garrisonedInCastleId &&
+          h.q === openCastle.q &&
+          h.r === openCastle.r &&
+          h.ownerId === openCastle.ownerId
       ) || null
     );
   }, [gameState, openCastle]);
+
+  const garrisonHeroAtOpenCastle = useMemo(() => {
+    if (!gameState || !openCastle || !openCastle.garrisonHeroId) return null;
+    return (
+      gameState.heroes.find(
+        (h) => h.id === openCastle.garrisonHeroId && h.ownerId === openCastle.ownerId
+      ) || null
+    );
+  }, [gameState, openCastle]);
+
+  const exchangeHeroA = useMemo(
+    () => (exchangeHeroPair && gameState ? gameState.heroes.find((h) => h.id === exchangeHeroPair.a) || null : null),
+    [gameState, exchangeHeroPair]
+  );
+  const exchangeHeroB = useMemo(
+    () => (exchangeHeroPair && gameState ? gameState.heroes.find((h) => h.id === exchangeHeroPair.b) || null : null),
+    [gameState, exchangeHeroPair]
+  );
 
   // Trigger battle fanfare & stop marching when entering combat
   useEffect(() => {
@@ -539,6 +570,7 @@ export default function App() {
       gameState.weekAnnouncement ||
       openCastleId ||
       openHeroId ||
+      exchangeHeroPair ||
       settingsOpen ||
       marchState.route.length === 0
     ) {
@@ -550,6 +582,7 @@ export default function App() {
       const [nextStep, ...rest] = marchState.route;
       const beforeHero = gameState.heroes.find((h) => h.id === marchState.heroId);
       if (!beforeHero) {
+        pendingMeetHeroRef.current = null;
         setMarchState(null);
         return;
       }
@@ -577,14 +610,22 @@ export default function App() {
       );
 
       if (!moved || interrupted || rest.length === 0 || (afterHero && afterHero.movement <= 0.05)) {
+        const meet = pendingMeetHeroRef.current;
+        pendingMeetHeroRef.current = null;
         setMarchState(null);
+        if (meet && !interrupted && afterHero && meet.heroId === afterHero.id) {
+          const targetH = updated.heroes.find((h) => h.id === meet.targetHeroId && !h.garrisonedInCastleId);
+          if (targetH && hexDistance(afterHero.q, afterHero.r, targetH.q, targetH.r) <= 1) {
+            setExchangeHeroPair({ a: afterHero.id, b: targetH.id });
+          }
+        }
       } else {
         setMarchState({ heroId: marchState.heroId, route: rest });
       }
     }, MOVE_STEP_MS[gameSettings.moveSpeed]);
 
     return () => clearTimeout(timer);
-  }, [marchState, gameState, viewingPlayerId, openCastleId, openHeroId, settingsOpen, gameSettings.moveSpeed]);
+  }, [marchState, gameState, viewingPlayerId, openCastleId, openHeroId, exchangeHeroPair, settingsOpen, gameSettings.moveSpeed]);
 
   // Keyboard WASD / Arrow walking + E for End Turn
   useEffect(() => {
@@ -655,6 +696,8 @@ export default function App() {
   if (screen === 'playing' && gameState && viewingPlayer) {
     const ownedCastles = gameState.castles.filter((c) => c.ownerId === viewingPlayer.id);
     const ownedHeroes = gameState.heroes.filter((h) => h.ownerId === viewingPlayer.id);
+    const fieldHeroes = ownedHeroes.filter((h) => !h.garrisonedInCastleId);
+    const fieldHeroCount = fieldHeroes.length;
     const dailyIncome = ownedCastles.reduce((sum, c) => sum + getCastleDailyIncome(c), 0);
 
     const cycleNextHero = () => {
@@ -730,12 +773,68 @@ export default function App() {
                 }
               }}
               onOpenCastle={(castleId) => {
+                pendingMeetHeroRef.current = null;
                 setMarchState(null);
                 setOpenCastleId(castleId);
               }}
               onOpenHero={(heroId) => {
+                pendingMeetHeroRef.current = null;
                 setMarchState(null);
                 setOpenHeroId(heroId);
+              }}
+              onMeetFriendlyHero={(heroAId, heroBId) => {
+                const heroA = gameState.heroes.find((h) => h.id === heroAId && h.ownerId === viewingPlayerId);
+                const heroB = gameState.heroes.find((h) => h.id === heroBId && h.ownerId === viewingPlayerId);
+                if (!heroA || !heroB || heroA.id === heroB.id) return;
+                if (hexDistance(heroA.q, heroA.r, heroB.q, heroB.r) <= 1) {
+                  pendingMeetHeroRef.current = null;
+                  setMarchState(null);
+                  setExchangeHeroPair({ a: heroA.id, b: heroB.id });
+                  return;
+                }
+                if (gameState.mode === 'online' || heroA.movement <= 0.05) {
+                  setFocusHex({ q: heroB.q, r: heroB.r, nonce: Date.now() });
+                  dispatchGameAction(
+                    (prev) => ({ ...prev, selectedHeroId: heroB.id }),
+                    { kind: 'selectHero', heroId: heroB.id }
+                  );
+                  return;
+                }
+                const blocked = getBlockedAdventureHexKeys(gameState, heroA.id);
+                const microBlocker = createMicroPropBlocker(gameState);
+                const adjTiles = getHexNeighbors(heroB.q, heroB.r, gameState.width, gameState.height).filter(
+                  (n) => !blocked.has(`${n.q},${n.r}`)
+                );
+                let bestPath: { q: number; r: number }[] | null = null;
+                let bestCost = Infinity;
+                for (const adj of adjTiles) {
+                  const res = findAdventurePath(
+                    heroA.q,
+                    heroA.r,
+                    adj.q,
+                    adj.r,
+                    gameState.width,
+                    gameState.height,
+                    gameState.tiles,
+                    blocked,
+                    true,
+                    microBlocker
+                  );
+                  if (res && res.path.length > 0 && res.totalCost < bestCost) {
+                    bestCost = res.totalCost;
+                    bestPath = res.path.map((s) => ({ q: s.q, r: s.r }));
+                  }
+                }
+                if (bestPath && bestPath.length > 0) {
+                  pendingMeetHeroRef.current = { heroId: heroA.id, targetHeroId: heroB.id };
+                  setMarchState({ heroId: heroA.id, route: bestPath });
+                } else {
+                  setFocusHex({ q: heroB.q, r: heroB.r, nonce: Date.now() });
+                  dispatchGameAction(
+                    (prev) => ({ ...prev, selectedHeroId: heroB.id }),
+                    { kind: 'selectHero', heroId: heroB.id }
+                  );
+                }
               }}
             />
           </div>
@@ -747,6 +846,158 @@ export default function App() {
             month={gameState.month}
             income={dailyIncome}
           />
+        </div>
+
+        {/* VERTICAL HEROES & CITIES BARS right beside the command box */}
+        <div className="shrink-0 flex gap-1">
+          {/* Heroes Bar (max 8 field heroes + garrisoned shown with badge) */}
+          <div
+            className="w-[58px] sm:w-[64px] homm-frame-border homm-panel flex flex-col overflow-hidden"
+            title={`Heróis em campo: ${fieldHeroCount}/${MAX_FIELD_HEROES}`}
+          >
+            <div className="px-1 py-1 bg-[#1B120B] border-b border-[#6E5225] flex flex-col items-center justify-center shrink-0">
+              <div className="flex items-center gap-0.5 text-[9.5px] font-display font-bold text-[#F5D677] leading-none">
+                <User className="w-3 h-3 shrink-0" />
+                <span>Heróis</span>
+              </div>
+              <span
+                className={`text-[9px] font-mono-nums leading-tight mt-0.5 ${
+                  fieldHeroCount >= MAX_FIELD_HEROES ? 'text-amber-300' : 'text-[#CBB58A]'
+                }`}
+              >
+                {fieldHeroCount}/{MAX_FIELD_HEROES}
+              </span>
+            </div>
+            <div className="flex-1 overflow-y-auto p-1 space-y-1 min-h-0">
+              {ownedHeroes.length === 0 ? (
+                <div className="text-[9px] text-[#7D6B4E] text-center py-2">—</div>
+              ) : (
+                ownedHeroes.map((h) => {
+                  const sel = h.id === selectedHero?.id;
+                  const isGarrisoned = Boolean(h.garrisonedInCastleId);
+                  const movePct = Math.max(0, Math.min(100, (h.movement / Math.max(1, h.maxMovement)) * 100));
+                  const manaPct = Math.max(0, Math.min(100, (h.mana / Math.max(1, h.maxMana)) * 100));
+                  return (
+                    <button
+                      key={h.id}
+                      type="button"
+                      onClick={() => {
+                        setCityPickerOpen(false);
+                        setHeroPickerOpen(false);
+                        if (isGarrisoned && h.garrisonedInCastleId) {
+                          setOpenCastleId(h.garrisonedInCastleId);
+                          return;
+                        }
+                        setFocusHex({ q: h.q, r: h.r, nonce: Date.now() });
+                        if (sel) {
+                          setOpenHeroId(h.id);
+                        } else {
+                          dispatchGameAction(
+                            (prev) => ({ ...prev, selectedHeroId: h.id }),
+                            { kind: 'selectHero', heroId: h.id }
+                          );
+                        }
+                      }}
+                      title={`${h.name} (Nv.${h.level})${
+                        isGarrisoned
+                          ? ' · Na Guarnição (clique para abrir cidade)'
+                          : ` · Mov ${h.movement.toFixed(0)}/${h.maxMovement} · MP ${h.mana}`
+                      }`}
+                      className={`w-full p-1 flex flex-col items-center gap-0.5 homm-slot cursor-pointer relative ${
+                        sel && !isGarrisoned ? 'homm-slot-selected' : 'hover:border-[#F0CE68]'
+                      }`}
+                    >
+                      {isGarrisoned && (
+                        <span
+                          className="absolute top-0.5 right-0.5 z-10 w-3.5 h-3.5 bg-[#1B120B] border border-[#D4AF37] flex items-center justify-center"
+                          title="Dentro da cidade"
+                        >
+                          <CastleIcon className="w-2.5 h-2.5 text-[#F5D677]" />
+                        </span>
+                      )}
+                      <div className="flex items-center justify-center gap-0.5 w-full">
+                        <div className="w-1 h-8 bg-[#0E0A07] flex flex-col justify-end overflow-hidden shrink-0">
+                          <div className="w-full bg-emerald-400" style={{ height: `${movePct}%` }} />
+                        </div>
+                        <HeroPortrait portrait={h.portrait} name={h.name} sizeClass="w-8 h-8 shrink-0" />
+                        <div className="w-1 h-8 bg-[#0E0A07] flex flex-col justify-end overflow-hidden shrink-0">
+                          <div className="w-full bg-sky-400" style={{ height: `${manaPct}%` }} />
+                        </div>
+                      </div>
+                      <span className="text-[8.5px] leading-tight text-[#F2E2B2] font-semibold truncate w-full text-center">
+                        {h.name.split(' ')[0]}
+                      </span>
+                    </button>
+                  );
+                })
+              )}
+            </div>
+          </div>
+
+          {/* Cities Bar (unlimited count, scrollable vertically) */}
+          <div
+            className="w-[58px] sm:w-[64px] homm-frame-border homm-panel flex flex-col overflow-hidden"
+            title={`Cidades: ${ownedCastles.length} (ilimitado)`}
+          >
+            <div className="px-1 py-1 bg-[#1B120B] border-b border-[#6E5225] flex flex-col items-center justify-center shrink-0">
+              <div className="flex items-center gap-0.5 text-[9.5px] font-display font-bold text-[#F5D677] leading-none">
+                <CastleIcon className="w-3 h-3 shrink-0" />
+                <span>Cidades</span>
+              </div>
+              <span className="text-[9px] font-mono-nums text-[#CBB58A] leading-tight mt-0.5">
+                {ownedCastles.length}
+              </span>
+            </div>
+            <div className="flex-1 overflow-y-auto p-1 space-y-1 min-h-0">
+              {ownedCastles.length === 0 ? (
+                <div className="text-[9px] text-[#7D6B4E] text-center py-2">—</div>
+              ) : (
+                ownedCastles.map((c) => {
+                  const isOpen = openCastleId === c.id;
+                  const hasGarrisonHero = Boolean(c.garrisonHeroId);
+                  return (
+                    <button
+                      key={c.id}
+                      type="button"
+                      onClick={() => {
+                        setCityPickerOpen(false);
+                        setHeroPickerOpen(false);
+                        setOpenCastleId(c.id);
+                      }}
+                      title={`${c.name} · ${FACTIONS[c.faction].name}${
+                        !c.builtToday ? ' · Pode construir hoje' : ''
+                      }${hasGarrisonHero ? ' · Herói na guarnição' : ''}`}
+                      className={`w-full p-1 flex flex-col items-center gap-0.5 homm-slot cursor-pointer relative ${
+                        isOpen ? 'homm-slot-selected' : 'hover:border-[#F0CE68]'
+                      }`}
+                    >
+                      {!c.builtToday && (
+                        <span
+                          className="absolute top-0.5 right-0.5 w-2 h-2 rounded-full bg-amber-400 border border-[#1B120B]"
+                          title="Pode construir hoje"
+                        />
+                      )}
+                      {hasGarrisonHero && (
+                        <span
+                          className="absolute top-0.5 left-0.5 w-2 h-2 rounded-full bg-sky-400 border border-[#1B120B]"
+                          title="Herói na guarnição"
+                        />
+                      )}
+                      <div className="w-8 h-8 flex items-center justify-center bg-[#21170E] border border-[#6E5225]">
+                        <CastleIcon
+                          className="w-5 h-5"
+                          style={{ color: FACTIONS[c.faction].accentColor || '#F0CE68' }}
+                        />
+                      </div>
+                      <span className="text-[8.5px] leading-tight text-[#F2E2B2] font-semibold truncate w-full text-center">
+                        {c.name.split(' ')[0]}
+                      </span>
+                    </button>
+                  );
+                })
+              )}
+            </div>
+          </div>
         </div>
 
         {/* RIGHT SIDEBAR: Authentic HoMM3 Bronze/Wood Command Column */}
@@ -1116,6 +1367,31 @@ export default function App() {
             onSwitchCastle={(castleId) => setOpenCastleId(castleId)}
             resources={viewingPlayer.resources}
             visitingHero={visitingHeroAtOpenCastle}
+            garrisonHero={garrisonHeroAtOpenCastle}
+            fieldHeroCount={fieldHeroCount}
+            maxFieldHeroes={MAX_FIELD_HEROES}
+            onMoveHeroToGarrison={(castleId) => {
+              soundFx.playStep();
+              dispatchGameAction(
+                (prev) => moveHeroIntoCastleGarrison(prev, viewingPlayerId, castleId),
+                { kind: 'enterGarrison', castleId }
+              );
+            }}
+            onMoveHeroOutOfGarrison={(castleId) => {
+              soundFx.playStep();
+              dispatchGameAction(
+                (prev) => moveHeroOutOfCastleGarrison(prev, viewingPlayerId, castleId),
+                { kind: 'exitGarrison', castleId }
+              );
+            }}
+            onExchangeWithGarrisonHero={() => {
+              if (visitingHeroAtOpenCastle && garrisonHeroAtOpenCastle) {
+                setExchangeHeroPair({
+                  a: visitingHeroAtOpenCastle.id,
+                  b: garrisonHeroAtOpenCastle.id,
+                });
+              }
+            }}
             canControl={canControlActiveTurn && openCastle.ownerId === viewingPlayerId}
             onBuild={(castleId, buildingId: BuildingId) => {
               soundFx.playGold();
@@ -1223,6 +1499,113 @@ export default function App() {
               );
             }}
             onClose={() => setOpenHeroId(null)}
+          />
+        )}
+
+        {/* HERO EXCHANGE MODAL (two friendly heroes meeting or visiting/garrison at a castle) */}
+        {exchangeHeroA && exchangeHeroB && (
+          <HeroExchangeModal
+            heroA={exchangeHeroA}
+            heroB={exchangeHeroB}
+            canControl={
+              canControlActiveTurn &&
+              exchangeHeroA.ownerId === viewingPlayerId &&
+              exchangeHeroB.ownerId === viewingPlayerId
+            }
+            onExchangeArmy={(fromSide, fromSlot, toSide, toSlot) =>
+              dispatchGameAction(
+                (prev) =>
+                  exchangeHeroArmySlot(
+                    prev,
+                    viewingPlayerId,
+                    exchangeHeroA.id,
+                    exchangeHeroB.id,
+                    fromSide,
+                    fromSlot,
+                    toSide,
+                    toSlot
+                  ),
+                {
+                  kind: 'exchangeArmy',
+                  heroAId: exchangeHeroA.id,
+                  heroBId: exchangeHeroB.id,
+                  fromSide,
+                  fromSlot,
+                  toSide,
+                  toSlot,
+                }
+              )
+            }
+            onSplitSlot={(heroId, slot) =>
+              dispatchGameAction(
+                (prev) => splitHeroArmySlot(prev, viewingPlayerId, heroId, slot),
+                { kind: 'splitArmy', heroId, slot }
+              )
+            }
+            onExchangeArtifact={(fromSide, source, index, toSide) => {
+              soundFx.playGold();
+              dispatchGameAction(
+                (prev) =>
+                  exchangeHeroArtifact(
+                    prev,
+                    viewingPlayerId,
+                    exchangeHeroA.id,
+                    exchangeHeroB.id,
+                    fromSide,
+                    source,
+                    index,
+                    toSide
+                  ),
+                {
+                  kind: 'exchangeArtifact',
+                  heroAId: exchangeHeroA.id,
+                  heroBId: exchangeHeroB.id,
+                  fromSide,
+                  source,
+                  index,
+                  toSide,
+                }
+              );
+            }}
+            onEquipArtifact={(heroId, index) => {
+              soundFx.playGold();
+              dispatchGameAction(
+                (prev) => equipArtifactFromBackpack(prev, viewingPlayerId, heroId, index),
+                { kind: 'equipArtifact', heroId, index }
+              );
+            }}
+            onUnequipArtifact={(heroId, index) =>
+              dispatchGameAction(
+                (prev) => unequipArtifact(prev, viewingPlayerId, heroId, index),
+                { kind: 'unequipArtifact', heroId, index }
+              )
+            }
+            onTeachSpell={(teacherHeroId, learnerHeroId, spellId) => {
+              soundFx.playMorale();
+              dispatchGameAction(
+                (prev) =>
+                  teachSpellBetweenHeroes(
+                    prev,
+                    viewingPlayerId,
+                    teacherHeroId,
+                    learnerHeroId,
+                    spellId
+                  ),
+                { kind: 'teachSpell', teacherHeroId, learnerHeroId, spellId }
+              );
+            }}
+            onSelectHero={(heroId) => {
+              const target = gameState.heroes.find((h) => h.id === heroId);
+              if (target && !target.garrisonedInCastleId) {
+                setFocusHex({ q: target.q, r: target.r, nonce: Date.now() });
+                dispatchGameAction(
+                  (prev) => ({ ...prev, selectedHeroId: heroId }),
+                  { kind: 'selectHero', heroId }
+                );
+              }
+              setExchangeHeroPair(null);
+            }}
+            onClose={() => setExchangeHeroPair(null)}
           />
         )}
 

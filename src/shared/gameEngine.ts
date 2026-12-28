@@ -341,13 +341,41 @@ function addEvent(state: GameState, text: string) {
   }
 }
 
+export const MAX_FIELD_HEROES = 8;
+
+export function getHeroMaxLearnableSpellLevel(hero: Hero): number {
+  const wisdom = getHeroSkillLevel(hero, 'wisdom');
+  let maxLv = 1;
+  if (hero.level >= 2 || wisdom >= 1) maxLv = 2;
+  if (hero.level >= 4 || wisdom >= 1) maxLv = 3;
+  if (hero.level >= 6 || wisdom >= 2) maxLv = 4;
+  if (hero.level >= 8 || wisdom >= 3) maxLv = 5;
+  return maxLv;
+}
+
+export function canHeroesExchange(state: GameState, heroA: Hero, heroB: Hero): boolean {
+  if (heroA.id === heroB.id || heroA.ownerId !== heroB.ownerId) return false;
+  if (!heroA.garrisonedInCastleId && !heroB.garrisonedInCastleId) {
+    return hexDistance(heroA.q, heroA.r, heroB.q, heroB.r) <= 1;
+  }
+  if (heroA.garrisonedInCastleId && !heroB.garrisonedInCastleId) {
+    const castle = state.castles.find((c) => c.id === heroA.garrisonedInCastleId);
+    return Boolean(castle && castle.ownerId === heroA.ownerId && heroB.q === castle.q && heroB.r === castle.r);
+  }
+  if (heroB.garrisonedInCastleId && !heroA.garrisonedInCastleId) {
+    const castle = state.castles.find((c) => c.id === heroB.garrisonedInCastleId);
+    return Boolean(castle && castle.ownerId === heroB.ownerId && heroA.q === castle.q && heroA.r === castle.r);
+  }
+  return heroA.garrisonedInCastleId === heroB.garrisonedInCastleId;
+}
+
 export function getBlockedAdventureHexKeys(
   state: GameState,
   movingHeroId: string
 ): Set<string> {
   const blocked = new Set<string>();
   for (const h of state.heroes) {
-    if (h.id !== movingHeroId) blocked.add(hexKey(h.q, h.r));
+    if (h.id !== movingHeroId && !h.garrisonedInCastleId) blocked.add(hexKey(h.q, h.r));
   }
   for (const o of state.objects) {
     if (!o.collected) blocked.add(hexKey(o.q, o.r));
@@ -537,25 +565,41 @@ export function moveHeroOnMap(
     if (hero.movement + 0.01 < step.cost) break;
 
     const isLastStep = i === pathResult.path.length - 1;
-    const enemyHero = state.heroes.find((h) => h.q === step.q && h.r === step.r && h.id !== hero.id);
+    const enemyHero = state.heroes.find(
+      (h) => !h.garrisonedInCastleId && h.q === step.q && h.r === step.r && h.id !== hero.id
+    );
     const castleAt = state.castles.find((c) => c.q === step.q && c.r === step.r);
     const objAt = state.objects.find((o) => !o.collected && o.q === step.q && o.r === step.r);
 
     if (enemyHero) {
       if (enemyHero.ownerId === playerId) break;
       hero.movement = Math.max(0, Number((hero.movement - step.cost).toFixed(2)));
-      state.combat = createCombatState(state, hero, enemyHero, null, null, { q: step.q, r: step.r });
+      state.combat = createCombatState(
+        state,
+        hero,
+        enemyHero,
+        castleAt && castleAt.ownerId !== playerId ? castleAt : null,
+        null,
+        { q: step.q, r: step.r }
+      );
       return state;
     }
 
     if (castleAt && castleAt.ownerId !== playerId) {
+      const garrisonHero = castleAt.garrisonHeroId
+        ? state.heroes.find((h) => h.id === castleAt.garrisonHeroId && h.ownerId === castleAt.ownerId)
+        : null;
       const hasGarrison = castleAt.garrison.some((s) => s !== null && s.count > 0);
       hero.movement = Math.max(0, Number((hero.movement - step.cost).toFixed(2)));
-      if (hasGarrison) {
+      if (garrisonHero) {
+        state.combat = createCombatState(state, hero, garrisonHero, castleAt, null, { q: step.q, r: step.r });
+        return state;
+      } else if (hasGarrison) {
         state.combat = createCombatState(state, hero, null, castleAt, null, { q: step.q, r: step.r });
         return state;
       } else {
         castleAt.ownerId = playerId;
+        castleAt.garrisonHeroId = null;
         hero.q = step.q;
         hero.r = step.r;
         revealFog(activePlayer, hero.q, hero.r, 4, state.width, state.height);
@@ -853,7 +897,7 @@ export function buyWarMachine(
   const castle = state.castles.find((c) => c.id === castleId && c.ownerId === playerId);
   if (!castle || !castle.buildings.includes('blacksmith')) return state;
   const hero = state.heroes.find(
-    (h) => h.q === castle.q && h.r === castle.r && h.ownerId === playerId
+    (h) => !h.garrisonedInCastleId && h.q === castle.q && h.r === castle.r && h.ownerId === playerId
   );
   if (!hero || hero.warMachines.includes(machineId)) return state;
   const wm = WAR_MACHINES[machineId];
@@ -1107,10 +1151,19 @@ export function buildCastleBuilding(
         castle.guildSpells.push(spId);
       }
     }
-    const visitingHero = state.heroes.find((h) => h.q === castle.q && h.r === castle.r && h.ownerId === playerId);
+    const visitingHero = state.heroes.find(
+      (h) => !h.garrisonedInCastleId && h.q === castle.q && h.r === castle.r && h.ownerId === playerId
+    );
     if (visitingHero) {
       teachCastleGuildSpells(visitingHero, castle);
       visitingHero.mana = visitingHero.maxMana;
+    }
+    const garrisonHero = castle.garrisonHeroId
+      ? state.heroes.find((h) => h.id === castle.garrisonHeroId && h.ownerId === playerId)
+      : null;
+    if (garrisonHero) {
+      teachCastleGuildSpells(garrisonHero, castle);
+      garrisonHero.mana = garrisonHero.maxMana;
     }
   }
 
@@ -1132,11 +1185,17 @@ export function recruitHeroFromTavern(
   if (!castle || !castle.buildings.includes('tavern')) return state;
   if (activePlayer.resources.gold < 2500) return state;
 
+  const fieldHeroCount = state.heroes.filter(
+    (h) => h.ownerId === playerId && !h.garrisonedInCastleId
+  ).length;
+  if (fieldHeroCount >= MAX_FIELD_HEROES) return state;
+
   const candidate = castle.tavernHeroPool[poolIndex];
   if (!candidate) return state;
 
-  // Find free hex on or next to castle
-  const occupiedHero = (q: number, r: number) => state.heroes.some((h) => h.q === q && h.r === r);
+  // Find free hex on or next to castle (garrisoned heroes don't block the gate)
+  const occupiedHero = (q: number, r: number) =>
+    state.heroes.some((h) => !h.garrisonedInCastleId && h.q === q && h.r === r);
   let spawnQ = castle.q;
   let spawnR = castle.r;
   if (occupiedHero(spawnQ, spawnR)) {
@@ -1287,7 +1346,7 @@ export function upgradeArmyStack(
   if (!castle) return state;
 
   const visitingHero = state.heroes.find(
-    (h) => h.q === castle.q && h.r === castle.r && h.ownerId === playerId
+    (h) => !h.garrisonedInCastleId && h.q === castle.q && h.r === castle.r && h.ownerId === playerId
   );
   const arr = zone === 'hero' ? visitingHero?.army : castle.garrison;
   if (!arr || slotIndex < 0 || slotIndex >= arr.length) return state;
@@ -1337,7 +1396,7 @@ export function upgradeAllCastleStacks(
   if (!castle) return state;
 
   const visitingHero = state.heroes.find(
-    (h) => h.q === castle.q && h.r === castle.r && h.ownerId === playerId
+    (h) => !h.garrisonedInCastleId && h.q === castle.q && h.r === castle.r && h.ownerId === playerId
   );
 
   // Upgrade highest-tier or hero stacks first
@@ -1424,7 +1483,7 @@ export function recruitCastleCreature(
   if (!canAfford(activePlayer.resources, totalCost)) return state;
 
   const visitingHero = state.heroes.find(
-    (h) => h.q === castle.q && h.r === castle.r && h.ownerId === playerId
+    (h) => !h.garrisonedInCastleId && h.q === castle.q && h.r === castle.r && h.ownerId === playerId
   );
   const targetArmy = visitingHero ? visitingHero.army : castle.garrison;
 
@@ -1447,7 +1506,9 @@ export function transferArmySlot(
 ): GameState {
   const state = cloneState(prevState);
   const castle = state.castles.find((c) => c.id === castleId && c.ownerId === playerId);
-  const hero = state.heroes.find((h) => castle && h.q === castle.q && h.r === castle.r && h.ownerId === playerId);
+  const hero = state.heroes.find(
+    (h) => castle && !h.garrisonedInCastleId && h.q === castle.q && h.r === castle.r && h.ownerId === playerId
+  );
   if (!castle || !hero) return state;
 
   const srcArr = fromZone === 'hero' ? hero.army : castle.garrison;
@@ -1529,6 +1590,216 @@ export function splitHeroArmySlot(
   hero.army[emptyIdx] = stack.upgraded
     ? { creatureId: stack.creatureId, count: splitAmt, upgraded: true }
     : { creatureId: stack.creatureId, count: splitAmt };
+  return state;
+}
+
+export function moveHeroIntoCastleGarrison(
+  prevState: GameState,
+  playerId: string,
+  castleId: string
+): GameState {
+  const state = cloneState(prevState);
+  const activePlayer = state.players[state.activePlayerIndex];
+  if (!activePlayer || activePlayer.id !== playerId) return state;
+
+  const castle = state.castles.find((c) => c.id === castleId && c.ownerId === playerId);
+  if (!castle) return state;
+
+  const visitingHero = state.heroes.find(
+    (h) => !h.garrisonedInCastleId && h.q === castle.q && h.r === castle.r && h.ownerId === playerId
+  );
+  if (!visitingHero) return state;
+
+  const prevGarrisonHero = castle.garrisonHeroId
+    ? state.heroes.find((h) => h.id === castle.garrisonHeroId && h.ownerId === playerId)
+    : null;
+
+  visitingHero.garrisonedInCastleId = castle.id;
+  visitingHero.q = castle.q;
+  visitingHero.r = castle.r;
+  castle.garrisonHeroId = visitingHero.id;
+
+  if (castle.buildings.includes('mage_guild')) {
+    teachCastleGuildSpells(visitingHero, castle);
+    visitingHero.mana = visitingHero.maxMana;
+  }
+
+  if (prevGarrisonHero && prevGarrisonHero.id !== visitingHero.id) {
+    prevGarrisonHero.garrisonedInCastleId = null;
+    prevGarrisonHero.q = castle.q;
+    prevGarrisonHero.r = castle.r;
+    state.selectedHeroId = prevGarrisonHero.id;
+    addEvent(
+      state,
+      `${visitingHero.name} entrou na guarnição de ${castle.name} e ${prevGarrisonHero.name} saiu para o portão.`
+    );
+  } else {
+    const nextField = state.heroes.find((h) => h.ownerId === playerId && !h.garrisonedInCastleId);
+    state.selectedHeroId = nextField ? nextField.id : visitingHero.id;
+    addEvent(
+      state,
+      `${visitingHero.name} entrou para a guarnição de ${castle.name}. O portão está livre!`
+    );
+  }
+  return state;
+}
+
+export function moveHeroOutOfCastleGarrison(
+  prevState: GameState,
+  playerId: string,
+  castleId: string
+): GameState {
+  const state = cloneState(prevState);
+  const activePlayer = state.players[state.activePlayerIndex];
+  if (!activePlayer || activePlayer.id !== playerId) return state;
+
+  const castle = state.castles.find((c) => c.id === castleId && c.ownerId === playerId);
+  if (!castle || !castle.garrisonHeroId) return state;
+
+  const garrisonHero = state.heroes.find(
+    (h) => h.id === castle.garrisonHeroId && h.ownerId === playerId
+  );
+  if (!garrisonHero) {
+    castle.garrisonHeroId = null;
+    return state;
+  }
+
+  const visitingHero = state.heroes.find(
+    (h) => !h.garrisonedInCastleId && h.q === castle.q && h.r === castle.r && h.ownerId === playerId
+  );
+
+  if (visitingHero) {
+    visitingHero.garrisonedInCastleId = castle.id;
+    visitingHero.q = castle.q;
+    visitingHero.r = castle.r;
+    castle.garrisonHeroId = visitingHero.id;
+    garrisonHero.garrisonedInCastleId = null;
+    garrisonHero.q = castle.q;
+    garrisonHero.r = castle.r;
+    state.selectedHeroId = garrisonHero.id;
+    addEvent(
+      state,
+      `${garrisonHero.name} saiu para o portão e ${visitingHero.name} entrou na guarnição de ${castle.name}.`
+    );
+    return state;
+  }
+
+  const fieldCount = state.heroes.filter(
+    (h) => h.ownerId === playerId && !h.garrisonedInCastleId
+  ).length;
+  if (fieldCount >= MAX_FIELD_HEROES) {
+    addEvent(state, `Limite máximo de ${MAX_FIELD_HEROES} heróis em campo atingido.`);
+    return state;
+  }
+
+  garrisonHero.garrisonedInCastleId = null;
+  garrisonHero.q = castle.q;
+  garrisonHero.r = castle.r;
+  castle.garrisonHeroId = null;
+  state.selectedHeroId = garrisonHero.id;
+  addEvent(state, `${garrisonHero.name} saiu da guarnição de ${castle.name}.`);
+  return state;
+}
+
+export function exchangeHeroArmySlot(
+  prevState: GameState,
+  playerId: string,
+  heroAId: string,
+  heroBId: string,
+  fromSide: 'a' | 'b',
+  fromSlot: number,
+  toSide: 'a' | 'b',
+  toSlot: number
+): GameState {
+  const state = cloneState(prevState);
+  const heroA = state.heroes.find((h) => h.id === heroAId && h.ownerId === playerId);
+  const heroB = state.heroes.find((h) => h.id === heroBId && h.ownerId === playerId);
+  if (!heroA || !heroB || !canHeroesExchange(state, heroA, heroB)) return state;
+  if (fromSlot < 0 || fromSlot >= 7 || toSlot < 0 || toSlot >= 7) return state;
+  if (fromSide === toSide && fromSlot === toSlot) return state;
+
+  const srcArr = fromSide === 'a' ? heroA.army : heroB.army;
+  const dstArr = toSide === 'a' ? heroA.army : heroB.army;
+  const srcStack = srcArr[fromSlot];
+  if (!srcStack) return state;
+
+  // Prevent leaving a hero completely without troops
+  if (fromSide !== toSide && !dstArr[toSlot]) {
+    const srcStacksCount = srcArr.filter((s) => s !== null && s.count > 0).length;
+    if (srcStacksCount <= 1) return state;
+  }
+
+  const dstStack = dstArr[toSlot];
+  if (!dstStack) {
+    dstArr[toSlot] = { ...srcStack };
+    srcArr[fromSlot] = null;
+  } else if (
+    dstStack.creatureId === srcStack.creatureId &&
+    Boolean(dstStack.upgraded) === Boolean(srcStack.upgraded)
+  ) {
+    dstStack.count += srcStack.count;
+    srcArr[fromSlot] = null;
+  } else {
+    dstArr[toSlot] = { ...srcStack };
+    srcArr[fromSlot] = { ...dstStack };
+  }
+  return state;
+}
+
+export function exchangeHeroArtifact(
+  prevState: GameState,
+  playerId: string,
+  heroAId: string,
+  heroBId: string,
+  fromSide: 'a' | 'b',
+  source: 'equipped' | 'backpack',
+  index: number,
+  toSide: 'a' | 'b'
+): GameState {
+  const state = cloneState(prevState);
+  if (fromSide === toSide) return state;
+  const heroA = state.heroes.find((h) => h.id === heroAId && h.ownerId === playerId);
+  const heroB = state.heroes.find((h) => h.id === heroBId && h.ownerId === playerId);
+  if (!heroA || !heroB || !canHeroesExchange(state, heroA, heroB)) return state;
+
+  const srcHero = fromSide === 'a' ? heroA : heroB;
+  const dstHero = toSide === 'a' ? heroA : heroB;
+
+  if (source === 'equipped') {
+    const art = srcHero.artifacts[index];
+    if (!art) return state;
+    srcHero.artifacts.splice(index, 1);
+    applyArtifactBonus(srcHero, art.bonus, -1);
+    dstHero.artifactBackpack.push(art);
+    addEvent(state, `${srcHero.name} entregou ${art.name} para ${dstHero.name}.`);
+  } else {
+    const art = srcHero.artifactBackpack[index];
+    if (!art) return state;
+    srcHero.artifactBackpack.splice(index, 1);
+    dstHero.artifactBackpack.push(art);
+    addEvent(state, `${srcHero.name} entregou ${art.name} para ${dstHero.name}.`);
+  }
+  return state;
+}
+
+export function teachSpellBetweenHeroes(
+  prevState: GameState,
+  playerId: string,
+  teacherHeroId: string,
+  learnerHeroId: string,
+  spellId: SpellId
+): GameState {
+  const state = cloneState(prevState);
+  const teacher = state.heroes.find((h) => h.id === teacherHeroId && h.ownerId === playerId);
+  const learner = state.heroes.find((h) => h.id === learnerHeroId && h.ownerId === playerId);
+  if (!teacher || !learner || !canHeroesExchange(state, teacher, learner)) return state;
+  const spell = SPELLS[spellId];
+  if (!spell) return state;
+  if (!teacher.spells.includes(spellId) || learner.spells.includes(spellId)) return state;
+  if (spell.level > getHeroMaxLearnableSpellLevel(learner)) return state;
+
+  learner.spells.push(spellId);
+  addEvent(state, `${learner.name} aprendeu ${spell.name} com ${teacher.name}!`);
   return state;
 }
 
@@ -1618,8 +1889,10 @@ export function endPlayerTurn(prevState: GameState, playerId: string, aiDepth = 
   }
 
   const nextPlayer = state.players[state.activePlayerIndex];
-  const nextHero = state.heroes.find((h) => h.ownerId === nextPlayer.id && !h.sleeping)
-    || state.heroes.find((h) => h.ownerId === nextPlayer.id);
+  const nextHero =
+    state.heroes.find((h) => h.ownerId === nextPlayer.id && !h.garrisonedInCastleId && !h.sleeping) ||
+    state.heroes.find((h) => h.ownerId === nextPlayer.id && !h.garrisonedInCastleId) ||
+    state.heroes.find((h) => h.ownerId === nextPlayer.id);
   state.selectedHeroId = nextHero ? nextHero.id : null;
 
   if (state.mode === 'hotseat' && nextPlayer.control === 'human') {
@@ -2264,10 +2537,12 @@ function finalizeCombatIfOver(state: GameState): boolean {
 
     if (defHero) {
       state.heroes = state.heroes.filter((h) => h.id !== defHero.id);
+      if (castle && castle.garrisonHeroId === defHero.id) castle.garrisonHeroId = null;
       addEvent(state, `${atkHero?.name || 'Atacante'} derrotou ${defHero.name}!`);
     }
     if (castle && atkHero) {
       castle.ownerId = atkHero.ownerId;
+      castle.garrisonHeroId = null;
       castle.garrison = [null, null, null, null, null, null, null];
       addEvent(state, `${atkHero.name} conquistou ${castle.name}!`);
     }
