@@ -156,6 +156,7 @@ function buildStarterHero(
       null,
     ],
     spells: defaultSpells,
+    adventureSpells: [],
     secondarySkills: defaultSkills,
     artifacts: [],
     artifactBackpack: [],
@@ -238,7 +239,8 @@ export function createGameFromMap(
             null,
             null,
           ],
-      guildSpells: ['magic_arrow', 'bless', 'haste', 'shield', 'slow', 'cure', 'curse'],
+      guildSpells: ['magic_arrow', 'bless', 'haste', 'shield', 'slow', 'cure', 'curse', 'stone_skin'],
+      guildAdventureSpells: ['view_air'],
       tavernHeroPool: pool,
     };
   });
@@ -372,12 +374,10 @@ export const MAX_FIELD_HEROES = 8;
 
 export function getHeroMaxLearnableSpellLevel(hero: Hero): number {
   const wisdom = getHeroSkillLevel(hero, 'wisdom');
-  let maxLv = 1;
-  if (hero.level >= 2 || wisdom >= 1) maxLv = 2;
-  if (hero.level >= 4 || wisdom >= 1) maxLv = 3;
-  if (hero.level >= 6 || wisdom >= 2) maxLv = 4;
-  if (hero.level >= 8 || wisdom >= 3) maxLv = 5;
-  return maxLv;
+  if (wisdom >= 3) return 5;
+  if (wisdom >= 2) return 4;
+  if (wisdom >= 1) return 3;
+  return 2;
 }
 
 export function canHeroesExchange(state: GameState, heroA: Hero, heroB: Hero): boolean {
@@ -837,6 +837,12 @@ function teachCastleGuildSpells(hero: Hero, castle: Castle) {
     if (SPELLS[spId].level <= maxSpellLevel && !hero.spells.includes(spId)) {
       if (SPELLS[spId].level > learnable) continue;
       hero.spells.push(spId);
+    }
+  }
+  if (!hero.adventureSpells) hero.adventureSpells = [];
+  for (const advSp of ADVENTURE_SPELLS) {
+    if (advSp.level <= maxSpellLevel && advSp.level <= learnable && !hero.adventureSpells.includes(advSp.id)) {
+      hero.adventureSpells.push(advSp.id);
     }
   }
 }
@@ -1400,6 +1406,12 @@ export function buildCastleBuilding(
         castle.guildSpells.push(spId);
       }
     }
+    if (!castle.guildAdventureSpells) castle.guildAdventureSpells = [];
+    for (const advSp of ADVENTURE_SPELLS) {
+      if (advSp.level <= guildLevel && !castle.guildAdventureSpells.includes(advSp.id)) {
+        castle.guildAdventureSpells.push(advSp.id);
+      }
+    }
     const visitingHero = state.heroes.find(
       (h) => !h.garrisonedInCastleId && h.q === castle.q && h.r === castle.r && h.ownerId === playerId
     );
@@ -1491,6 +1503,7 @@ export function recruitHeroFromTavern(
       null,
     ],
     spells: [...candidate.spells],
+    adventureSpells: [],
     secondarySkills: candidate.skills.map((s) => ({ ...s })),
     artifacts: [],
     artifactBackpack: [],
@@ -2123,6 +2136,13 @@ export function castAdventureSpell(
 
   const sp = ADVENTURE_SPELLS.find((s) => s.id === spellId);
   if (!sp || hero.mana < sp.manaCost) return state;
+  if (!hero.adventureSpells?.includes(spellId)) {
+    addEvent(
+      state,
+      `${hero.name} ainda não aprendeu ${sp.name}. Visite uma cidade com Guilda dos Magos Nv.${sp.level}.`
+    );
+    return state;
+  }
 
   if (spellId === 'view_air') {
     hero.mana -= sp.manaCost;

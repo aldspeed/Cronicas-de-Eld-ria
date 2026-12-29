@@ -227,6 +227,7 @@ export interface Hero {
   maxMovement: number;
   army: (ArmyStack | null)[]; // 7 slots
   spells: SpellId[];
+  adventureSpells?: AdventureSpellId[];
   secondarySkills: HeroSecondarySkill[];
   artifacts: ArtifactDef[]; // equipped (one per slot)
   artifactBackpack: ArtifactDef[]; // stored unequipped artifacts
@@ -286,6 +287,7 @@ export interface Castle {
   garrison: (ArmyStack | null)[];
   garrisonHeroId?: string | null;
   guildSpells: SpellId[];
+  guildAdventureSpells?: AdventureSpellId[];
   tavernHeroPool: {
     name: string;
     heroClass: string;

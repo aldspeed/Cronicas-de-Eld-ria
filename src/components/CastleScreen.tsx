@@ -26,6 +26,7 @@ import {
   LogOut,
 } from 'lucide-react';
 import {
+  ADVENTURE_SPELLS,
   CREATURES,
   FACTION_CREATURES,
   FACTIONS,
@@ -1236,6 +1237,16 @@ export const CastleScreen: React.FC<CastleScreenProps> = ({
                   {([1, 2, 3, 4, 5] as const).map((lvl) => {
                     const builtLvl = guildLevel >= lvl;
                     const spellsAtLvl = castle.guildSpells.filter((id) => SPELLS[id]?.level === lvl);
+                    const advSpellsAtLvl = ADVENTURE_SPELLS.filter((sp) => sp.level === lvl);
+                    const wisdomReq = lvl === 3 ? 1 : lvl === 4 ? 2 : lvl === 5 ? 3 : 0;
+                    const wisdomLabel =
+                      lvl === 3
+                        ? 'Requer Sabedoria Básica'
+                        : lvl === 4
+                        ? 'Requer Sabedoria Avançada'
+                        : lvl === 5
+                        ? 'Requer Sabedoria Mestre'
+                        : 'Disponível (sem Sabedoria)';
                     return (
                       <div key={lvl} className={`homm-inset p-4 space-y-3 ${builtLvl ? '' : 'opacity-55'}`}>
                         <div className="flex items-center justify-between border-b border-[#4B391C] pb-1.5">
@@ -1243,11 +1254,7 @@ export const CastleScreen: React.FC<CastleScreenProps> = ({
                             Prateleira de Feitiços — Nível {lvl}
                           </h4>
                           <span className="text-[11px] text-[#BFA982]">
-                            {builtLvl
-                              ? lvl >= 3
-                                ? 'Requer Sabedoria/Nível para aprender'
-                                : 'Disponível'
-                              : `Construa Guilda Nv.${lvl}`}
+                            {builtLvl ? wisdomLabel : `Construa Guilda Nv.${lvl}`}
                           </span>
                         </div>
 
@@ -1296,8 +1303,8 @@ export const CastleScreen: React.FC<CastleScreenProps> = ({
                                     <div className="text-[10px] font-semibold pt-1 text-[#2E5D1A]">
                                       {heroKnows
                                         ? 'Aprendido pelo herói visitante'
-                                        : lvl >= 3 && heroWisdomLevel < Math.max(1, lvl - 2)
-                                        ? 'Requer maior Sabedoria ou Nível'
+                                        : heroWisdomLevel < wisdomReq
+                                        ? wisdomLabel
                                         : 'Será copiado na próxima visita'}
                                     </div>
                                   )}
@@ -1309,6 +1316,46 @@ export const CastleScreen: React.FC<CastleScreenProps> = ({
                           <p className="text-xs text-[#9E8A68]">Nenhum pergaminho registrado neste nível.</p>
                         ) : (
                           <p className="text-xs text-[#8C7A5B]">Desbloqueie esta prateleira evoluindo a Guilda dos Magos.</p>
+                        )}
+
+                        {builtLvl && advSpellsAtLvl.length > 0 && (
+                          <div className="pt-2.5 border-t border-[#4B391C] space-y-2">
+                            <div className="text-[10.5px] font-display font-bold text-[#7BC4FF] uppercase tracking-wider">
+                              Magias de Aventura (Mapa) — Nível {lvl}
+                            </div>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                              {advSpellsAtLvl.map((adv) => {
+                                const knowsAdv = Boolean(visitingHero?.adventureSpells?.includes(adv.id));
+                                return (
+                                  <div
+                                    key={adv.id}
+                                    className="p-2.5 bg-[#111C2D] border border-[#3E6498] flex items-start justify-between gap-2"
+                                  >
+                                    <div className="min-w-0">
+                                      <div className="font-display font-bold text-xs text-[#E8F4FF] flex items-center gap-1.5">
+                                        {adv.name}
+                                        <span className="text-[9.5px] font-mono-nums text-[#7BC4FF]">
+                                          {adv.manaCost} MP
+                                        </span>
+                                      </div>
+                                      <p className="text-[10px] text-[#B8CDE8] leading-snug mt-0.5">
+                                        {adv.description}
+                                      </p>
+                                      {visitingHero && (
+                                        <div className="text-[9.5px] font-semibold mt-1 text-[#86EFAC]">
+                                          {knowsAdv
+                                            ? 'Aprendida pelo herói visitante'
+                                            : heroWisdomLevel < wisdomReq
+                                            ? wisdomLabel
+                                            : 'Será aprendida na próxima visita'}
+                                        </div>
+                                      )}
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          </div>
                         )}
                       </div>
                     );

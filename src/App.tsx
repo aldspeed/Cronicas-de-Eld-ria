@@ -2443,19 +2443,7 @@ export default function App() {
               className={`${gameState ? 'homm-btn' : 'homm-btn-gold'} w-full py-3 px-4 text-sm font-display flex items-center justify-center gap-2 cursor-pointer`}
             >
               <Swords className="w-4 h-4" />
-              Novo Jogo (vs IA)
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                applyModePreset('hotseat');
-                setScreen('setup');
-              }}
-              className="homm-btn w-full py-3 px-4 text-sm font-display flex items-center justify-center gap-2 cursor-pointer"
-            >
-              <Users className="w-4 h-4" />
-              Multiplayer Local (Hotseat)
+              Novo Jogo
             </button>
 
             <button
@@ -2610,7 +2598,7 @@ export default function App() {
           <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[#6E5225]">
             <div>
               <h2 className="text-2xl font-display font-bold text-[#F5D677]">
-                {setupMode === 'solo' ? 'Novo Cenário vs IA' : 'Multiplayer Local (Hotseat / IA)'}
+                {setupMode === 'solo' ? 'Novo Cenário' : 'Multiplayer Local (Hotseat)'}
               </h2>
               <p className="text-xs text-[#C8B288] mt-1">
                 Escolha até 8 jogadores (Pessoas ou IA), tamanho (P/M/G/GG), {SCENARIO_CATALOG.length} mapas, {Object.keys(FACTIONS).length} cidades e {Object.values(TAVERN_HERO_ROSTER).reduce((acc, list) => acc + list.length, 0)} heróis.

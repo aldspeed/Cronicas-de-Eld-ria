@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { BookOpen, Sparkles, Compass, Navigation, Eye, Footprints, Castle, X } from 'lucide-react';
+import { BookOpen, Sparkles, Compass, Navigation, Eye, Footprints, Castle, Lock, X } from 'lucide-react';
 import type { AdventureSpellId, Castle as CastleType, Hero } from '../shared/gameTypes';
 import { ADVENTURE_SPELLS } from '../shared/gameData';
 
@@ -81,14 +81,19 @@ export function AdventureSpellbookModal({
           )}
 
           {ADVENTURE_SPELLS.map((sp) => {
-            const hasMana = hero.mana >= sp.manaCost && !hero.garrisonedInCastleId;
+            const learned = Boolean(hero.adventureSpells?.includes(sp.id));
+            const hasMana = learned && hero.mana >= sp.manaCost && !hero.garrisonedInCastleId;
             const isPortal = sp.id === 'town_portal';
             const canPortal = hasMana && ownedCastles.length > 0;
             return (
               <div
                 key={sp.id}
                 className={`homm-inset p-3 flex flex-col gap-2 ${
-                  hasMana ? 'hover:border-[#7BC4FF]/70' : 'opacity-60'
+                  !learned
+                    ? 'opacity-50 border-[#4A3820]'
+                    : hasMana
+                    ? 'hover:border-[#7BC4FF]/70'
+                    : 'opacity-70'
                 }`}
               >
                 <div className="flex items-start justify-between gap-3">
@@ -105,6 +110,12 @@ export function AdventureSpellbookModal({
                         <span className="text-[9.5px] font-mono-nums px-1.5 py-0.5 bg-[#112038] border border-[#4A78B5] text-[#7BC4FF] font-bold">
                           {sp.manaCost} MP
                         </span>
+                        {!learned && (
+                          <span className="inline-flex items-center gap-1 text-[9.5px] px-1.5 py-0.5 bg-[#2A1B10] border border-[#8A5A2B] text-amber-300 font-semibold">
+                            <Lock className="w-2.5 h-2.5" />
+                            Aprenda na Guilda Nv.{sp.level}
+                          </span>
+                        )}
                       </div>
                       <p className="text-[11px] text-[#C8B288] mt-1 leading-snug">
                         {sp.description}
@@ -113,7 +124,12 @@ export function AdventureSpellbookModal({
                   </div>
 
                   <div className="shrink-0">
-                    {sp.requiresTarget === 'none' && (
+                    {!learned ? (
+                      <div className="homm-btn px-3 py-1.5 text-[10.5px] text-amber-200/80 flex items-center gap-1 whitespace-nowrap opacity-75">
+                        <Lock className="w-3 h-3" />
+                        Bloqueada
+                      </div>
+                    ) : sp.requiresTarget === 'none' && (
                       <button
                         type="button"
                         disabled={!hasMana}
@@ -127,7 +143,7 @@ export function AdventureSpellbookModal({
                         Conjurar
                       </button>
                     )}
-                    {sp.requiresTarget === 'hex' && (
+                    {learned && sp.requiresTarget === 'hex' && (
                       <button
                         type="button"
                         disabled={!hasMana}
@@ -141,7 +157,7 @@ export function AdventureSpellbookModal({
                         Escolher Alvo
                       </button>
                     )}
-                    {isPortal && (
+                    {learned && isPortal && (
                       <button
                         type="button"
                         disabled={!canPortal}
@@ -183,7 +199,7 @@ export function AdventureSpellbookModal({
         </div>
 
         <div className="px-4 py-2.5 border-t border-[#4E391B] bg-[#150E08] flex items-center justify-between text-[10.5px] text-[#B8A078]">
-          <span>Dica: visite um Poço de Água no mapa para restaurar toda a Mana.</span>
+          <span>Visite cidades com Guilda dos Magos para aprender magias de mapa (Nv.3+ exige Sabedoria).</span>
           <button
             type="button"
             onClick={onClose}
