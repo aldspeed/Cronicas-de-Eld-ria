@@ -2588,6 +2588,14 @@ function cost(
   return { gold, wood, ore, mercury, sulfur, crystal, gems };
 }
 
+export const GUILD_SPELL_QUOTA: Record<1 | 2 | 3 | 4 | 5, number> = {
+  1: 5,
+  2: 4,
+  3: 3,
+  4: 2,
+  5: 1,
+};
+
 export function getFactionBuildings(faction: FactionId): Record<BuildingId, BuildingDef> {
   const tierCreatures = FACTION_CREATURES[faction];
   const dNames = DWELLING_NAMES[faction];
@@ -2679,14 +2687,14 @@ export function getFactionBuildings(faction: FactionId): Record<BuildingId, Buil
       id: 'mage_guild',
       name: 'Guilda dos Magos Nv.1',
       category: 'utility',
-      description: 'Ensina feitiços de Nível 1 (incl. Pele de Pedra e Visão Arcana) e restaura toda a Mana.',
+      description: 'Sorteia 5 feitiços de Nível 1 para esta cidade e restaura toda a Mana.',
       cost: cost(2000, 5, 5, 2, 2, 2, 2),
     },
     mage_guild_2: {
       id: 'mage_guild_2',
       name: 'Guilda dos Magos Nv.2',
       category: 'utility',
-      description: 'Ensina feitiços de Nível 2 (Relâmpago e Marcha Forçada) aos heróis visitantes.',
+      description: 'Sorteia até 4 feitiços de Nível 2 para esta cidade.',
       cost: cost(1000, 5, 5, 4, 4, 4, 4),
       requires: ['mage_guild'],
     },
@@ -2694,7 +2702,7 @@ export function getFactionBuildings(faction: FactionId): Record<BuildingId, Buil
       id: 'mage_guild_3',
       name: 'Guilda dos Magos Nv.3',
       category: 'utility',
-      description: 'Ensina feitiços de Nível 3 (Bola de Fogo). Requer Sabedoria Básica.',
+      description: 'Sorteia até 3 feitiços de Nível 3 para esta cidade. Requer Sabedoria Básica.',
       cost: cost(1500, 5, 5, 6, 6, 6, 6),
       requires: ['mage_guild_2'],
     },
@@ -2702,7 +2710,7 @@ export function getFactionBuildings(faction: FactionId): Record<BuildingId, Buil
       id: 'mage_guild_4',
       name: 'Guilda dos Magos Nv.4',
       category: 'utility',
-      description: 'Ensina feitiços de Nível 4 (Relâmpago em Cadeia, Ressurreição, Chuva de Meteoros, Armagedom, Portal da Cidade).',
+      description: 'Sorteia 2 feitiços de Nível 4 para esta cidade. Requer Sabedoria Avançada.',
       cost: cost(2500, 5, 5, 8, 8, 8, 8),
       requires: ['mage_guild_3'],
     },
@@ -2710,9 +2718,17 @@ export function getFactionBuildings(faction: FactionId): Record<BuildingId, Buil
       id: 'mage_guild_5',
       name: 'Guilda dos Magos Nv.5',
       category: 'utility',
-      description: 'Ensina feitiços supremos de Nível 5 (Implosão, Voo e Teleporte Dimensional). Requer Sabedoria Mestre.',
+      description: 'Sorteia 1 feitiço supremo de Nível 5 para esta cidade. Requer Sabedoria Mestre.',
       cost: cost(4000, 10, 10, 12, 12, 12, 12),
       requires: ['mage_guild_4'],
+    },
+    library: {
+      id: 'library',
+      name: 'Biblioteca',
+      category: 'utility',
+      description: 'Exclusiva de Tower: adiciona +1 magia extra em cada nível construído da Guilda dos Magos.',
+      cost: cost(1500, 5, 5, 2, 2, 2, 2),
+      requires: ['mage_guild'],
     },
     dwelling_1: {
       id: 'dwelling_1',
@@ -4135,6 +4151,20 @@ export function generateStrategicMap(
               (canForestB || tB === 'mountain' || tB === 'forest' || tB === 'water')) {
             if (canForestA) tiles[rA * width + qA].terrain = 'forest';
             if (canForestB) tiles[rB * width + qB].terrain = 'forest';
+            // Extend each gate wing 1 extra hex outward into open terrain so players can't sidestep the gate
+            const extendWing = (wq: number, wr: number, dirIdx: number) => {
+              const wDirs = (wr & 1) === 0 ? evenDirs : oddDirs;
+              const nq = wq + wDirs[dirIdx][0];
+              const nr = wr + wDirs[dirIdx][1];
+              if (nq < 2 || nq >= width - 2 || nr < 2 || nr >= height - 2) return;
+              if (isNearCastleCenter(nq, nr, 7)) return;
+              const wt = tiles[nr * width + nq].terrain;
+              if (wt === 'grass' || wt === 'swamp' || (theme === 'desert_oasis' && wt === 'sand')) {
+                tiles[nr * width + nq].terrain = 'forest';
+              }
+            };
+            extendWing(qA, rA, dA);
+            extendWing(qB, rB, dB);
             gatePositions.push({ q, r });
             break;
           }
@@ -4846,13 +4876,15 @@ export function generateStrategicMap(
 
       const pinchPairs = (b0 && b3 ? 1 : 0) + (b1 && b4 ? 1 : 0) + (b2 && b5 ? 1 : 0);
       const onRoad = t === 'road';
-      if (!onRoad && pinchPairs === 0 && blockedCount < 3) continue;
+      // Require an actual physical bottleneck — never pick an open road with wide-open sides!
+      if (pinchPairs === 0 && blockedCount < 3) continue;
 
-      let score = pinchPairs * 24;
-      if (blockedCount === 4 && pinchPairs >= 1) score += 28;
-      else if (blockedCount === 3 && pinchPairs >= 1) score += 18;
-      else if (blockedCount === 3) score += 6;
-      if (onRoad) score += 32;
+      let score = pinchPairs * 26;
+      if (blockedCount === 4 && pinchPairs >= 1) score += 32;
+      else if (blockedCount === 3 && pinchPairs >= 1) score += 20;
+      else if (blockedCount === 3) score += 8;
+      if (onRoad && pinchPairs >= 1) score += 38;
+      else if (onRoad) score += 16;
       else if (nearRoad && pinchPairs >= 1) score += 14;
       score += hash2D(q, r, seed + 887) * 6;
 
@@ -4938,7 +4970,7 @@ export function generateStrategicMap(
     );
     const rType = resourceTypes[(i * 3) % resourceTypes.length];
     const baseAmt = rType === 'gold' ? 1200 + (i % 4) * 300 : 8 + (i % 6);
-    addObj({
+    const addedGuard = addObj({
       type: 'resource_pile',
       q: pos.q,
       r: pos.r,
@@ -4947,6 +4979,65 @@ export function generateStrategicMap(
       guardedBy: [{ creatureId: g.creatureId, count: g.count }],
       label: resourceLabels[rType],
     });
+
+    // Physically seal the flanking sides of every chokepoint guard so players cannot sneak around it
+    if (addedGuard && chokeEntry) {
+      const gDirs = (pos.r & 1) === 0 ? evenDirs : oddDirs;
+      const roadNeighbors: number[] = [];
+      const openNeighbors: number[] = [];
+      for (let d = 0; d < 6; d++) {
+        const nq = pos.q + gDirs[d][0];
+        const nr = pos.r + gDirs[d][1];
+        if (nq < 1 || nq >= width - 1 || nr < 1 || nr >= height - 1) continue;
+        const nt = tiles[nr * width + nq].terrain;
+        if (nt === 'road') roadNeighbors.push(d);
+        else if (nt !== 'mountain' && nt !== 'water' && nt !== 'forest') openNeighbors.push(d);
+      }
+
+      // Preserve up to 2 corridor entrance/exit directions (preferring roads or an opposite pair)
+      const keepOpen = new Set<number>();
+      for (let k = 0; k < Math.min(2, roadNeighbors.length); k++) keepOpen.add(roadNeighbors[k]);
+      if (keepOpen.size === 1) {
+        const d0 = roadNeighbors[0];
+        const opp = (d0 + 3) % 6;
+        if (openNeighbors.includes(opp)) keepOpen.add(opp);
+        else if (openNeighbors.length > 0) keepOpen.add(openNeighbors[0]);
+      } else if (keepOpen.size === 0) {
+        let pickedPair = false;
+        for (let p = 0; p < 3; p++) {
+          if (openNeighbors.includes(p) && openNeighbors.includes(p + 3)) {
+            keepOpen.add(p);
+            keepOpen.add(p + 3);
+            pickedPair = true;
+            break;
+          }
+        }
+        if (!pickedPair) {
+          for (let k = 0; k < Math.min(2, openNeighbors.length); k++) keepOpen.add(openNeighbors[k]);
+        }
+      }
+
+      // Seal the other flanking sides and extend each forest wing up to 2 hexes toward nearby barriers
+      for (let d = 0; d < 6; d++) {
+        if (keepOpen.has(d)) continue;
+        let cq = pos.q;
+        let cr = pos.r;
+        for (let step = 0; step < 3; step++) {
+          const stepDirs = (cr & 1) === 0 ? evenDirs : oddDirs;
+          const nq = cq + stepDirs[d][0];
+          const nr = cr + stepDirs[d][1];
+          if (nq < 2 || nq >= width - 2 || nr < 2 || nr >= height - 2) break;
+          if (isNearCastleCenter(nq, nr, 7)) break;
+          const nIdx = nr * width + nq;
+          if (used.has(nIdx)) break;
+          const nt = tiles[nIdx].terrain;
+          if (nt === 'road' || nt === 'water' || nt === 'mountain' || nt === 'forest') break;
+          tiles[nIdx].terrain = 'forest';
+          cq = nq;
+          cr = nr;
+        }
+      }
+    }
   }
 
   return {

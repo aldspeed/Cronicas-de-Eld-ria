@@ -255,6 +255,7 @@ export type BuildingId =
   | 'mage_guild_3'
   | 'mage_guild_4'
   | 'mage_guild_5'
+  | 'library'
   | 'dwelling_1'
   | 'dwelling_2'
   | 'dwelling_3'

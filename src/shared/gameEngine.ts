@@ -9,6 +9,7 @@ import {
   getCreatureUpgradeCost,
   getDwellingUpgradeCost,
   getFactionBuildings,
+  GUILD_SPELL_QUOTA,
   INITIAL_RESOURCES,
   isDwellingTierUpgraded,
   PLAYER_COLORS,
@@ -239,8 +240,8 @@ export function createGameFromMap(
             null,
             null,
           ],
-      guildSpells: ['magic_arrow', 'bless', 'haste', 'shield', 'slow', 'cure', 'curse', 'stone_skin'],
-      guildAdventureSpells: ['view_air'],
+      guildSpells: [],
+      guildAdventureSpells: [],
       tavernHeroPool: pool,
     };
   });
@@ -452,6 +453,26 @@ export function getActiveGuardForObject(
         o.guardsObjectId === objectId &&
         o.guardedBy &&
         o.guardedBy.length > 0
+    ) || null
+  );
+}
+
+/**
+ * HoMM3-style Zone of Control: returns an active neutral guard adjacent to (q, r).
+ * Prevents heroes from slipping past mobs on an adjacent side hex without engaging.
+ */
+function findAdjacentInterceptingGuard(
+  state: GameState,
+  q: number,
+  r: number
+): MapObject | null {
+  return (
+    state.objects.find(
+      (o) =>
+        !o.collected &&
+        o.guardedBy &&
+        o.guardedBy.length > 0 &&
+        hexDistance(q, r, o.q, o.r) === 1
     ) || null
   );
 }
@@ -799,6 +820,29 @@ export function moveHeroOnMap(
       break;
     }
 
+    // Zone of Control: intercept heroes attempting to walk into or sideways across a tile adjacent to a neutral guard
+    if (!(castleAt && castleAt.ownerId === playerId)) {
+      const interceptGuard = findAdjacentInterceptingGuard(state, step.q, step.r);
+      if (interceptGuard) {
+        hero.q = step.q;
+        hero.r = step.r;
+        hero.movement = Math.max(0, Number((hero.movement - step.cost).toFixed(2)));
+        revealFog(activePlayer, hero.q, hero.r, 4, state.width, state.height);
+        if (activePlayer.control !== 'ai') {
+          const offer = evaluateNeutralDiplomacy(activePlayer.id, hero, interceptGuard);
+          if (offer) {
+            state.pendingDiplomacy = offer;
+            return state;
+          }
+        }
+        state.combat = createCombatState(state, hero, null, null, interceptGuard, {
+          q: interceptGuard.q,
+          r: interceptGuard.r,
+        });
+        return state;
+      }
+    }
+
     hero.q = step.q;
     hero.r = step.r;
     hero.movement = Math.max(0, Number((hero.movement - step.cost).toFixed(2)));
@@ -818,31 +862,93 @@ export function moveHeroOnMap(
   return state;
 }
 
+function getCastleGuildLevel(castle: Castle): 0 | 1 | 2 | 3 | 4 | 5 {
+  if (castle.buildings.includes('mage_guild_5')) return 5;
+  if (castle.buildings.includes('mage_guild_4')) return 4;
+  if (castle.buildings.includes('mage_guild_3')) return 3;
+  if (castle.buildings.includes('mage_guild_2')) return 2;
+  if (castle.buildings.includes('mage_guild')) return 1;
+  return 0;
+}
+
+function hashSeedString(input: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < input.length; i++) {
+    h ^= input.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
+function rollSpellsForGuildLevel(
+  seedKey: string,
+  castle: Castle,
+  level: 1 | 2 | 3 | 4 | 5,
+  targetCount: number
+) {
+  if (!castle.guildAdventureSpells) castle.guildAdventureSpells = [];
+  const existingCombatAtLvl = castle.guildSpells.filter((id) => SPELLS[id]?.level === level);
+  const existingAdvAtLvl = castle.guildAdventureSpells.filter(
+    (id) => ADVENTURE_SPELLS.find((s) => s.id === id)?.level === level
+  );
+  let needed = targetCount - (existingCombatAtLvl.length + existingAdvAtLvl.length);
+  if (needed <= 0) return;
+
+  type Candidate =
+    | { kind: 'combat'; id: SpellId }
+    | { kind: 'adv'; id: AdventureSpellId };
+
+  const candidates: Candidate[] = [];
+  for (const spId of Object.keys(SPELLS) as SpellId[]) {
+    if (SPELLS[spId].level === level && !castle.guildSpells.includes(spId)) {
+      candidates.push({ kind: 'combat', id: spId });
+    }
+  }
+  for (const advSp of ADVENTURE_SPELLS) {
+    if (advSp.level === level && !castle.guildAdventureSpells.includes(advSp.id)) {
+      candidates.push({ kind: 'adv', id: advSp.id });
+    }
+  }
+
+  // Deterministic per-game, per-castle Fisher-Yates shuffle
+  let rng = hashSeedString(`${seedKey}:${castle.id}:lvl${level}`);
+  const nextRand = () => {
+    rng = (Math.imul(rng, 1664525) + 1013904223) >>> 0;
+    return rng / 4294967296;
+  };
+  for (let i = candidates.length - 1; i > 0; i--) {
+    const j = Math.floor(nextRand() * (i + 1));
+    const tmp = candidates[i];
+    candidates[i] = candidates[j];
+    candidates[j] = tmp;
+  }
+
+  for (let i = 0; i < candidates.length && needed > 0; i++) {
+    const c = candidates[i];
+    if (c.kind === 'combat') castle.guildSpells.push(c.id);
+    else castle.guildAdventureSpells.push(c.id);
+    needed--;
+  }
+}
+
 function teachCastleGuildSpells(hero: Hero, castle: Castle) {
-  const maxSpellLevel = castle.buildings.includes('mage_guild_5')
-    ? 5
-    : castle.buildings.includes('mage_guild_4')
-    ? 4
-    : castle.buildings.includes('mage_guild_3')
-    ? 3
-    : castle.buildings.includes('mage_guild_2')
-    ? 2
-    : castle.buildings.includes('mage_guild')
-    ? 1
-    : 0;
+  const maxSpellLevel = getCastleGuildLevel(castle);
   if (maxSpellLevel <= 0) return;
 
   const learnable = getHeroMaxLearnableSpellLevel(hero);
-  for (const spId of Object.keys(SPELLS) as SpellId[]) {
-    if (SPELLS[spId].level <= maxSpellLevel && !hero.spells.includes(spId)) {
-      if (SPELLS[spId].level > learnable) continue;
+  for (const spId of castle.guildSpells) {
+    const sp = SPELLS[spId];
+    if (!sp) continue;
+    if (sp.level <= maxSpellLevel && sp.level <= learnable && !hero.spells.includes(spId)) {
       hero.spells.push(spId);
     }
   }
   if (!hero.adventureSpells) hero.adventureSpells = [];
-  for (const advSp of ADVENTURE_SPELLS) {
-    if (advSp.level <= maxSpellLevel && advSp.level <= learnable && !hero.adventureSpells.includes(advSp.id)) {
-      hero.adventureSpells.push(advSp.id);
+  for (const advId of castle.guildAdventureSpells || []) {
+    const advSp = ADVENTURE_SPELLS.find((s) => s.id === advId);
+    if (!advSp) continue;
+    if (advSp.level <= maxSpellLevel && advSp.level <= learnable && !hero.adventureSpells.includes(advId)) {
+      hero.adventureSpells.push(advId);
     }
   }
 }
@@ -1368,6 +1474,7 @@ export function buildCastleBuilding(
   const def = defs[buildingId];
   if (!def) return state;
 
+  if (buildingId === 'library' && castle.faction !== 'arcane') return state;
   if (def.requires && !def.requires.every((req) => castle.buildings.includes(req))) {
     return state;
   }
@@ -1384,34 +1491,7 @@ export function buildCastleBuilding(
       (castle.availableRecruits[def.creatureId] || 0) + total;
   }
 
-  if (
-    buildingId === 'mage_guild' ||
-    buildingId === 'mage_guild_2' ||
-    buildingId === 'mage_guild_3' ||
-    buildingId === 'mage_guild_4' ||
-    buildingId === 'mage_guild_5'
-  ) {
-    const guildLevel =
-      buildingId === 'mage_guild_5'
-        ? 5
-        : buildingId === 'mage_guild_4'
-        ? 4
-        : buildingId === 'mage_guild_3'
-        ? 3
-        : buildingId === 'mage_guild_2'
-        ? 2
-        : 1;
-    for (const spId of Object.keys(SPELLS) as SpellId[]) {
-      if (SPELLS[spId].level <= guildLevel && !castle.guildSpells.includes(spId)) {
-        castle.guildSpells.push(spId);
-      }
-    }
-    if (!castle.guildAdventureSpells) castle.guildAdventureSpells = [];
-    for (const advSp of ADVENTURE_SPELLS) {
-      if (advSp.level <= guildLevel && !castle.guildAdventureSpells.includes(advSp.id)) {
-        castle.guildAdventureSpells.push(advSp.id);
-      }
-    }
+  const teachHeroesInCastle = () => {
     const visitingHero = state.heroes.find(
       (h) => !h.garrisonedInCastleId && h.q === castle.q && h.r === castle.r && h.ownerId === playerId
     );
@@ -1426,6 +1506,35 @@ export function buildCastleBuilding(
       teachCastleGuildSpells(garrisonHero, castle);
       garrisonHero.mana = garrisonHero.maxMana;
     }
+  };
+
+  if (
+    buildingId === 'mage_guild' ||
+    buildingId === 'mage_guild_2' ||
+    buildingId === 'mage_guild_3' ||
+    buildingId === 'mage_guild_4' ||
+    buildingId === 'mage_guild_5'
+  ) {
+    const guildLevel: 1 | 2 | 3 | 4 | 5 =
+      buildingId === 'mage_guild_5'
+        ? 5
+        : buildingId === 'mage_guild_4'
+        ? 4
+        : buildingId === 'mage_guild_3'
+        ? 3
+        : buildingId === 'mage_guild_2'
+        ? 2
+        : 1;
+    const libBonus = castle.faction === 'arcane' && castle.buildings.includes('library') ? 1 : 0;
+    rollSpellsForGuildLevel(state.id, castle, guildLevel, GUILD_SPELL_QUOTA[guildLevel] + libBonus);
+    teachHeroesInCastle();
+  } else if (buildingId === 'library') {
+    const builtLevel = getCastleGuildLevel(castle);
+    for (let lv = 1; lv <= builtLevel; lv++) {
+      const level = lv as 1 | 2 | 3 | 4 | 5;
+      rollSpellsForGuildLevel(state.id, castle, level, GUILD_SPELL_QUOTA[level] + 1);
+    }
+    teachHeroesInCastle();
   }
 
   addEvent(state, `${castle.name} construiu ${def.name}.`);
@@ -2433,6 +2542,7 @@ function runAiAdventureTurn(
       'dwelling_2',
       'dwelling_3',
       'mage_guild',
+      ...(castle.faction === 'arcane' ? (['library'] as BuildingId[]) : []),
       'citadel',
       'blacksmith',
       'dwelling_4',
@@ -2452,6 +2562,7 @@ function runAiAdventureTurn(
     if (!castle.builtToday) {
       let didBuild = false;
       for (const bId of buildOrder) {
+        if (bId === 'library' && castle.faction !== 'arcane') continue;
         const def = defs[bId];
         if (
           def &&
