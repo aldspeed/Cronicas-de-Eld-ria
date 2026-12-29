@@ -141,6 +141,8 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
   const [selectedSpell, setSelectedSpell] = useState<SpellId | null>(null);
   const [spellDrawerOpen, setSpellDrawerOpen] = useState(false);
   const [hoveredHex, setHoveredHex] = useState<{ q: number; r: number } | null>(null);
+  const [preferredApproach, setPreferredApproach] = useState<{ targetUid: string; q: number; r: number } | null>(null);
+  const combatSvgRef = React.useRef<SVGSVGElement | null>(null);
   const [inspectedUnitUid, setInspectedUnitUid] = useState<string | null>(null);
   const [battleLogOpen, setBattleLogOpen] = useState(false);
   const [highlightedUnitUid, setHighlightedUnitUid] = useState<string | null>(null);
@@ -296,8 +298,8 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
       !isUnitAdjacentToEnemy(combat, activeUnit)
   );
 
-  // Best reachable adjacent hex for directional melee attack + charge path preview
-  const plannedAttackFromHex = useMemo(() => {
+  // All reachable adjacent cells around a hovered melee-attackable enemy (player chooses exact flanking cell)
+  const attackApproachCandidates = useMemo(() => {
     if (
       !combat ||
       !activeUnit ||
@@ -306,16 +308,29 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
       !attackableUnitIds.has(hoveredUnit.uid) ||
       isActiveRangedShot
     ) {
-      return null;
+      return [] as { q: number; r: number; dist: number; isMoat: boolean; isCurrent: boolean }[];
     }
 
-    if (hexDistance(activeUnit.q, activeUnit.r, hoveredUnit.q, hoveredUnit.r) <= 1) {
-      return { q: activeUnit.q, r: activeUnit.r };
+    const candidates: { q: number; r: number; dist: number; isMoat: boolean; isCurrent: boolean }[] = [];
+    const seen = new Set<string>();
+
+    if (hexDistance(activeUnit.q, activeUnit.r, hoveredUnit.q, hoveredUnit.r) === 1) {
+      const k = hexKey(activeUnit.q, activeUnit.r);
+      seen.add(k);
+      candidates.push({
+        q: activeUnit.q,
+        r: activeUnit.r,
+        dist: 0,
+        isMoat: false,
+        isCurrent: true,
+      });
     }
 
-    const candidates: { q: number; r: number; dist: number; isMoat: boolean }[] = [];
     for (const [, hex] of reachableHexes) {
       if (hexDistance(hex.q, hex.r, hoveredUnit.q, hoveredUnit.r) === 1) {
+        const k = hexKey(hex.q, hex.r);
+        if (seen.has(k)) continue;
+        seen.add(k);
         const isMoat = combat.obstacles.some(
           (o) => o.kind === 'moat' && o.q === hex.q && o.r === hex.r
         );
@@ -324,16 +339,71 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
           r: hex.r,
           dist: hexDistance(activeUnit.q, activeUnit.r, hex.q, hex.r),
           isMoat,
+          isCurrent: false,
         });
       }
     }
-    if (candidates.length === 0) return null;
+
     candidates.sort((a, b) => {
+      if (a.isCurrent !== b.isCurrent) return a.isCurrent ? -1 : 1;
       if (a.isMoat !== b.isMoat) return a.isMoat ? 1 : -1;
       return a.dist - b.dist;
     });
-    return { q: candidates[0].q, r: candidates[0].r };
+    return candidates;
   }, [combat, activeUnit, hoveredUnit, attackableUnitIds, isActiveRangedShot, reachableHexes]);
+
+  // Selected reachable adjacent hex for directional melee attack + charge path preview
+  const plannedAttackFromHex = useMemo(() => {
+    if (!hoveredUnit || attackApproachCandidates.length === 0) return null;
+    if (
+      preferredApproach &&
+      preferredApproach.targetUid === hoveredUnit.uid &&
+      attackApproachCandidates.some((c) => c.q === preferredApproach.q && c.r === preferredApproach.r)
+    ) {
+      return { q: preferredApproach.q, r: preferredApproach.r };
+    }
+    return { q: attackApproachCandidates[0].q, r: attackApproachCandidates[0].r };
+  }, [hoveredUnit, attackApproachCandidates, preferredApproach]);
+
+  const handleCombatSvgMouseMove = (e: React.MouseEvent<SVGSVGElement>) => {
+    if (!hoveredUnit || attackApproachCandidates.length <= 1 || !combatSvgRef.current) return;
+    const svg = combatSvgRef.current;
+    const ctm = svg.getScreenCTM();
+    if (!ctm) return;
+    const pt = svg.createSVGPoint();
+    pt.x = e.clientX;
+    pt.y = e.clientY;
+    const svgPt = pt.matrixTransform(ctm.inverse());
+
+    const enemyCenter = combatHexPos(hoveredUnit.q, hoveredUnit.r);
+    const dx = svgPt.x - enemyCenter.x;
+    const dy = svgPt.y - enemyCenter.y;
+    const cursorDist = Math.hypot(dx, dy);
+
+    if (cursorDist < 6) {
+      return;
+    }
+
+    const cursorAngle = Math.atan2(dy, dx);
+    let best = attackApproachCandidates[0];
+    let bestDiff = Infinity;
+    for (const cand of attackApproachCandidates) {
+      const cPos = combatHexPos(cand.q, cand.r);
+      const cAngle = Math.atan2(cPos.y - enemyCenter.y, cPos.x - enemyCenter.x);
+      let diff = Math.abs(cAngle - cursorAngle);
+      if (diff > Math.PI) diff = Math.PI * 2 - diff;
+      if (diff < bestDiff) {
+        bestDiff = diff;
+        best = cand;
+      }
+    }
+
+    setPreferredApproach((prev) =>
+      prev && prev.targetUid === hoveredUnit.uid && prev.q === best.q && prev.r === best.r
+        ? prev
+        : { targetUid: hoveredUnit.uid, q: best.q, r: best.r }
+    );
+  };
 
   const previewPath = useMemo(() => {
     if (!combat || !activeUnit || !isPlayerTurn || selectedSpell) return [];
@@ -1386,6 +1456,8 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
               </div>
 
           <svg
+            ref={combatSvgRef}
+            onMouseMove={handleCombatSvgMouseMove}
             width="100%"
             height="80%"
             viewBox={`${viewBoxMinX} ${viewBoxMinY} ${svgWidth} ${svgHeight}`}
@@ -1654,6 +1726,9 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
                 let stroke = 'rgba(240, 215, 145, 0.14)';
                 let strokeWidth = 0.75;
 
+                const isApproachOption =
+                  !isPlannedFrom &&
+                  attackApproachCandidates.some((c) => c.q === q && c.r === r);
                 if (obs?.kind === 'moat') {
                   fill = 'rgba(14, 116, 144, 0.56)';
                   stroke = 'rgba(103, 232, 249, 0.55)';
@@ -1673,9 +1748,13 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
                   stroke = '#F87171';
                   strokeWidth = 2;
                 } else if (isPlannedFrom) {
-                  fill = 'rgba(234, 179, 8, 0.3)';
+                  fill = 'rgba(234, 179, 8, 0.38)';
                   stroke = '#FDE047';
-                  strokeWidth = 2.2;
+                  strokeWidth = 2.6;
+                } else if (isApproachOption) {
+                  fill = 'rgba(251, 191, 36, 0.2)';
+                  stroke = 'rgba(253, 224, 71, 0.85)';
+                  strokeWidth = 1.7;
                 } else if (isHighlighted) {
                   fill = 'rgba(250, 204, 21, 0.32)';
                   stroke = '#FEF08A';
@@ -1921,6 +2000,28 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
               );
             })()}
 
+            {/* Layer 2A: Ground tactical dots marking every reachable flanking cell around the opponent */}
+            {plannedAttackFromHex && hoveredUnit && activeUnit && !isActiveRangedShot && (
+              <g pointerEvents="none">
+                {attackApproachCandidates.map((cand) => {
+                  const cp = combatHexPos(cand.q, cand.r);
+                  const isChosen =
+                    cand.q === plannedAttackFromHex.q && cand.r === plannedAttackFromHex.r;
+                  return (
+                    <circle
+                      key={`cand_${cand.q}_${cand.r}`}
+                      cx={cp.x}
+                      cy={cp.y}
+                      r={isChosen ? 9 : 4.5}
+                      fill={isChosen ? 'rgba(253, 224, 71, 0.92)' : 'rgba(253, 224, 71, 0.5)'}
+                      stroke={isChosen ? '#7F1D1D' : '#1E1B18'}
+                      strokeWidth={isChosen ? 2.2 : 1.2}
+                    />
+                  );
+                })}
+              </g>
+            )}
+
             {/* Layer 2B: Movement Dust Puffs */}
             <g pointerEvents="none">
               {battleDust.map((p) => (
@@ -2149,6 +2250,80 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
                 </g>
               );
             })}
+
+            {/* Layer 3B: Directional Melee Attack Arrow (above units so direction is always clear) */}
+            {plannedAttackFromHex && hoveredUnit && activeUnit && !isActiveRangedShot && (() => {
+              const fromPt = combatHexPos(plannedAttackFromHex.q, plannedAttackFromHex.r);
+              const toPt = combatHexPos(hoveredUnit.q, hoveredUnit.r);
+              const dx = toPt.x - fromPt.x;
+              const dy = toPt.y - fromPt.y;
+              const len = Math.hypot(dx, dy);
+              if (len < 1) return null;
+              const ux = dx / len;
+              const uy = dy / len;
+              const startX = fromPt.x + ux * 8;
+              const startY = fromPt.y + uy * 8;
+              const tipX = toPt.x - ux * 10;
+              const tipY = toPt.y - uy * 10;
+              const shaftEndX = tipX - ux * 12;
+              const shaftEndY = tipY - uy * 12;
+              const px = -uy;
+              const py = ux;
+              const headLeftX = shaftEndX + px * 9.5;
+              const headLeftY = shaftEndY + py * 9.5;
+              const headRightX = shaftEndX - px * 9.5;
+              const headRightY = shaftEndY - py * 9.5;
+              return (
+                <g pointerEvents="none">
+                  {/* Compass hint ring when multiple flanking sides are available */}
+                  {attackApproachCandidates.length > 1 && (
+                    <circle
+                      cx={toPt.x}
+                      cy={toPt.y}
+                      r={COMBAT_HEX_SIZE * 0.74}
+                      fill="none"
+                      stroke="rgba(253,224,71,0.65)"
+                      strokeWidth="1.6"
+                      strokeDasharray="4 4"
+                    />
+                  )}
+                  <line
+                    x1={startX}
+                    y1={startY}
+                    x2={shaftEndX}
+                    y2={shaftEndY}
+                    stroke="rgba(15,10,8,0.9)"
+                    strokeWidth="10"
+                    strokeLinecap="round"
+                  />
+                  <line
+                    x1={startX}
+                    y1={startY}
+                    x2={shaftEndX}
+                    y2={shaftEndY}
+                    stroke="#FACC15"
+                    strokeWidth="5.6"
+                    strokeLinecap="round"
+                  />
+                  <line
+                    x1={startX}
+                    y1={startY}
+                    x2={shaftEndX}
+                    y2={shaftEndY}
+                    stroke="#EF4444"
+                    strokeWidth="2.4"
+                    strokeLinecap="round"
+                  />
+                  <polygon
+                    points={`${tipX.toFixed(1)},${tipY.toFixed(1)} ${headLeftX.toFixed(1)},${headLeftY.toFixed(1)} ${headRightX.toFixed(1)},${headRightY.toFixed(1)}`}
+                    fill="#FDE047"
+                    stroke="#7F1D1D"
+                    strokeWidth="2"
+                    strokeLinejoin="round"
+                  />
+                </g>
+              );
+            })()}
 
             {/* Layer 4: Dynamic Spell, Siege, Ranged, Morale & Luck FX */}
             {fx && fxPos && (

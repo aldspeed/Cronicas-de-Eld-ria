@@ -447,7 +447,6 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
   const castleCycleRef = useRef<number>(0);
   const heroCycleRef = useRef<number>(0);
   const [movingHeroIds, setMovingHeroIds] = useState<Set<string>>(() => new Set());
-  const [heroAnimPos, setHeroAnimPos] = useState<Record<string, { x: number; y: number }>>({});
   const [dustParticles, setDustParticles] = useState<DustParticle[]>([]);
   const [inspectPopup, setInspectPopup] = useState<{
     q: number;
@@ -500,6 +499,7 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
     Map<string, { fromX: number; fromY: number; toX: number; toY: number; start: number; dur: number }>
   >(new Map());
   const heroCurrPosRef = useRef<Map<string, { x: number; y: number }>>(new Map());
+  const heroGroupRefs = useRef<Map<string, SVGGElement>>(new Map());
   const heroAnimRafRef = useRef<number | null>(null);
   const prevSelectedHeroRef = useRef<{ id: string | null; q: number; r: number }>({
     id: null,
@@ -728,11 +728,13 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
             toX: targetPos.x,
             toY: targetPos.y,
             start: now,
-            dur: 195,
+            dur: 150,
           });
         } else {
           heroAnimsRef.current.delete(h.id);
           heroCurrPosRef.current.set(h.id, targetPos);
+          const gEl = heroGroupRefs.current.get(h.id);
+          if (gEl) gEl.setAttribute('transform', `translate(${targetPos.x.toFixed(1)}, ${targetPos.y.toFixed(1)})`);
         }
 
         const stamp = `${h.id}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
@@ -755,19 +757,19 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
 
     if (heroAnimsRef.current.size > 0 && heroAnimRafRef.current === null) {
       const tick = (ts: number) => {
-        const snapshot: Record<string, { x: number; y: number }> = {};
         heroAnimsRef.current.forEach((anim, id) => {
           const t = Math.min(1, (ts - anim.start) / anim.dur);
           const x = anim.fromX + (anim.toX - anim.fromX) * t;
           const y = anim.fromY + (anim.toY - anim.fromY) * t;
           heroCurrPosRef.current.set(id, { x, y });
-          if (t < 1) {
-            snapshot[id] = { x, y };
-          } else {
+          const gEl = heroGroupRefs.current.get(id);
+          if (gEl) {
+            gEl.setAttribute('transform', `translate(${x.toFixed(1)}, ${y.toFixed(1)})`);
+          }
+          if (t >= 1) {
             heroAnimsRef.current.delete(id);
           }
         });
-        setHeroAnimPos(snapshot);
         if (heroAnimsRef.current.size > 0) {
           heroAnimRafRef.current = requestAnimationFrame(tick);
         } else {
@@ -794,7 +796,7 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
             return next;
           });
           heroMoveTimersRef.current.delete(id);
-        }, 320);
+        }, 420);
         heroMoveTimersRef.current.set(id, timer);
       }
     }
@@ -2765,14 +2767,16 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
                 const k = hexKey(hero.q, hero.r);
                 if (!exploredSet.has(k) && hero.ownerId !== viewingPlayerId) continue;
                 const basePos = hexToPixel(hero.q, hero.r, HEX_SIZE);
-                const animPos = heroAnimPos[hero.id];
-                const x = animPos ? animPos.x : basePos.x;
-                const y = animPos ? animPos.y : basePos.y;
+                const currAnimPos = heroAnimsRef.current.has(hero.id)
+                  ? heroCurrPosRef.current.get(hero.id)
+                  : undefined;
+                const x = currAnimPos ? currAnimPos.x : basePos.x;
+                const y = currAnimPos ? currAnimPos.y : basePos.y;
                 const isSelected = hero.id === state.selectedHeroId;
                 const color = playerColorById.get(hero.ownerId) || '#2F6CD6';
                 const facing = heroFacingRef.current.get(hero.id)?.facing || 1;
                 const isWalking =
-                  Boolean(animPos) ||
+                  heroAnimsRef.current.has(hero.id) ||
                   movingHeroIds.has(hero.id) ||
                   (isMarching && hero.id === state.selectedHeroId);
 
@@ -2783,6 +2787,10 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
                   node: (
                     <g
                       key={`hero_${hero.id}`}
+                      ref={(el) => {
+                        if (el) heroGroupRefs.current.set(hero.id, el);
+                        else heroGroupRefs.current.delete(hero.id);
+                      }}
                       transform={`translate(${x.toFixed(1)}, ${y.toFixed(1)})`}
                       onMouseEnter={() => setHoveredHex({ q: hero.q, r: hero.r })}
                       onClick={(e) => {

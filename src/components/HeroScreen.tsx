@@ -33,13 +33,25 @@ interface HeroScreenProps {
   onClose: () => void;
 }
 
-const PAPERDOLL_SLOTS: { slot: ArtifactSlot; label: string; posClass: string }[] = [
-  { slot: 'helmet', label: 'Elmo', posClass: 'top-[4%] left-1/2 -translate-x-1/2' },
-  { slot: 'cape', label: 'Capa', posClass: 'top-[22%] left-[7%]' },
-  { slot: 'armor', label: 'Armadura', posClass: 'top-[32%] left-1/2 -translate-x-1/2' },
-  { slot: 'weapon', label: 'Arma', posClass: 'top-[49%] left-[7%]' },
-  { slot: 'shield', label: 'Escudo', posClass: 'top-[45%] right-[7%]' },
-  { slot: 'ring', label: 'Anel', posClass: 'top-[70%] right-[13%]' },
+const PAPERDOLL_SLOTS: {
+  key: string;
+  acceptedSlots: ArtifactSlot[];
+  slotOrdinal: number;
+  label: string;
+  posClass: string;
+}[] = [
+  // Left column (Hero's RIGHT arm — raised war stance!): Sword on right hand -> Anel / Luva below sword
+  { key: 'weapon', acceptedSlots: ['weapon'], slotOrdinal: 0, label: 'Espada', posClass: 'top-[12%] left-[10%]' },
+  { key: 'hand_left', acceptedSlots: ['ring', 'gloves'], slotOrdinal: 0, label: 'Anel / Luva', posClass: 'top-[39%] left-[10%]' },
+  // Center column: Helmet on head -> Necklace (kept) -> Armor (raised right below Necklace) -> Boots (kept)
+  { key: 'helmet', acceptedSlots: ['helmet'], slotOrdinal: 0, label: 'Elmo', posClass: 'top-[7%] left-1/2 -translate-x-1/2' },
+  { key: 'necklace', acceptedSlots: ['necklace'], slotOrdinal: 0, label: 'Colar', posClass: 'top-[22%] left-1/2 -translate-x-1/2' },
+  { key: 'armor', acceptedSlots: ['armor'], slotOrdinal: 0, label: 'Armadura', posClass: 'top-[38%] left-1/2 -translate-x-1/2' },
+  { key: 'boots', acceptedSlots: ['boots'], slotOrdinal: 0, label: 'Bota', posClass: 'top-[74%] left-1/2 -translate-x-1/2' },
+  // Right column (Hero's LEFT arm): Anel / Luva above shield -> Shield on left hand -> Cape (kept)
+  { key: 'hand_right', acceptedSlots: ['ring', 'gloves'], slotOrdinal: 1, label: 'Anel / Luva', posClass: 'top-[19%] right-[10%]' },
+  { key: 'shield', acceptedSlots: ['shield'], slotOrdinal: 0, label: 'Escudo', posClass: 'top-[42%] right-[10%]' },
+  { key: 'cape', acceptedSlots: ['cape'], slotOrdinal: 0, label: 'Capa', posClass: 'top-[68%] right-[10%]' },
 ];
 
 const RARITY_LABELS: Record<'common' | 'rare' | 'relic', string> = {
@@ -237,20 +249,25 @@ export const HeroScreen: React.FC<HeroScreenProps> = ({
                 <span className="text-[10px] text-[#A99573]">Clique para guardar na mochila</span>
               </div>
 
-              {/* HoMM3 Wooden Hero Paperdoll */}
-              <div className="relative aspect-[3/4] max-w-[330px] w-full mx-auto rounded-xs overflow-hidden border-2 border-[#8C6D2E] shadow-[inset_0_0_24px_rgba(0,0,0,0.75),0_6px_20px_rgba(0,0,0,0.5)] bg-[#2A1B10]">
+              {/* HoMM3 Wooden Hero Paperdoll (War Stance — 9 slots) */}
+              <div className="relative aspect-[3/4] max-w-[355px] w-full mx-auto rounded-xs overflow-hidden border-2 border-[#8C6D2E] shadow-[inset_0_0_24px_rgba(0,0,0,0.75),0_6px_20px_rgba(0,0,0,0.5)] bg-[#2A1B10]">
                 <img
-                  src="/src/assets/images/hero_paperdoll_wood_1798572775758.jpg"
-                  alt="Silhueta do herói em madeira"
+                  src="/src/assets/images/hero_paperdoll_wood_war_1798574672497.jpg"
+                  alt="Silhueta do herói em posição de guerra em madeira"
                   referrerPolicy="no-referrer"
                   draggable={false}
                   className="absolute inset-0 w-full h-full object-cover select-none pointer-events-none"
                 />
                 <div className="absolute inset-0 bg-gradient-to-b from-black/15 via-transparent to-black/35 pointer-events-none" />
 
-                {PAPERDOLL_SLOTS.map(({ slot, label, posClass }) => {
-                  const artIndex = hero.artifacts.findIndex((a) => a.slot === slot);
-                  const art = artIndex >= 0 ? hero.artifacts[artIndex] : undefined;
+                {PAPERDOLL_SLOTS.map(({ key, acceptedSlots, slotOrdinal, label, posClass }) => {
+                  const matches: { art: ArtifactDef; idx: number }[] = [];
+                  hero.artifacts.forEach((a, idx) => {
+                    if (acceptedSlots.includes(a.slot)) matches.push({ art: a, idx });
+                  });
+                  const entry = matches[slotOrdinal];
+                  const art = entry?.art;
+                  const artIndex = entry?.idx ?? -1;
                   const rarityGlow =
                     art?.rarity === 'relic'
                       ? 'border-[#F5D677] shadow-[0_0_12px_rgba(245,214,119,0.65)]'
@@ -262,13 +279,13 @@ export const HeroScreen: React.FC<HeroScreenProps> = ({
 
                   return (
                     <button
-                      key={slot}
+                      key={key}
                       type="button"
                       disabled={!canControl || !art}
-                      onClick={() => art && onUnequipArtifact(hero.id, artIndex)}
+                      onClick={() => art && artIndex >= 0 && onUnequipArtifact(hero.id, artIndex)}
                       title={art ? formatArtifactTooltip(art, label) : `${label} (Vazio)`}
                       aria-label={art ? art.name : label}
-                      className={`absolute ${posClass} w-[68px] h-[68px] sm:w-[74px] sm:h-[74px] rounded-xs border-2 bg-[#160F09]/80 backdrop-blur-[1px] flex flex-col items-center justify-center p-1 transition-transform ${rarityGlow} ${
+                      className={`absolute ${posClass} w-[56px] h-[56px] sm:w-[62px] sm:h-[62px] rounded-xs border-2 bg-[#160F09]/82 backdrop-blur-[1px] flex flex-col items-center justify-center p-1 transition-transform ${rarityGlow} ${
                         art
                           ? 'hover:scale-105 cursor-pointer'
                           : 'cursor-default opacity-85'
@@ -282,7 +299,7 @@ export const HeroScreen: React.FC<HeroScreenProps> = ({
                             tintFilter={art.tintFilter}
                             rarity={art.rarity}
                             name={art.name}
-                            size={50}
+                            size={44}
                             className="border-0 bg-transparent shadow-none p-0"
                           />
                           {art.setId && (
@@ -293,7 +310,7 @@ export const HeroScreen: React.FC<HeroScreenProps> = ({
                           )}
                         </>
                       ) : (
-                        <span className="text-[9.5px] font-display text-[#C7B083]/85 text-center leading-tight px-0.5">
+                        <span className="text-[9px] font-display text-[#C7B083]/90 text-center leading-tight px-0.5">
                           {label}
                         </span>
                       )}
@@ -360,7 +377,7 @@ export const HeroScreen: React.FC<HeroScreenProps> = ({
                 <div className="flex flex-wrap gap-2">
                   {hero.artifactBackpack.map((art, idx) => {
                     const slotLabel =
-                      PAPERDOLL_SLOTS.find((s) => s.slot === art.slot)?.label || art.slot;
+                      PAPERDOLL_SLOTS.find((s) => s.acceptedSlots.includes(art.slot))?.label || art.slot;
                     return (
                       <button
                         key={`${art.id}_${idx}`}

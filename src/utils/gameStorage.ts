@@ -35,7 +35,7 @@ export const DEFAULT_SETTINGS: GameSettings = {
 };
 
 export const MOVE_STEP_MS: Record<GameSpeed, number> = {
-  normal: 195,
+  normal: 155,
   fast: 95,
   instant: 20,
 };

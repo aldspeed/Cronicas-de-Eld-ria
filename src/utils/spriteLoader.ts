@@ -39,6 +39,7 @@ const SHEET_ARTIFACTS_A = '/src/assets/images/artifacts_sheet_a_1798571126610.jp
 const SHEET_ARTIFACTS_B = '/src/assets/images/artifacts_sheet_b_1798571127264.jpg';
 const SHEET_ARTIFACTS_C = '/src/assets/images/artifacts_sheet_c_1798572778544.jpg';
 const SHEET_ARTIFACTS_D = '/src/assets/images/artifacts_sheet_d_1798572778537.jpg';
+const SHEET_ARTIFACTS_E = '/src/assets/images/artifacts_sheet_e_1798573975697.jpg';
 
 export type SpriteSpec = {
   sheet: string;
@@ -135,6 +136,10 @@ export const SPRITE_REGISTRY: Record<string, SpriteSpec> = {
   artifact_alt_horned_helm: { sheet: SHEET_ARTIFACTS_D, cols: 2, rows: 2, col: 1, row: 0, ground: true },
   artifact_alt_sapphire_ring: { sheet: SHEET_ARTIFACTS_D, cols: 2, rows: 2, col: 0, row: 1, ground: true },
   artifact_alt_emerald_armor: { sheet: SHEET_ARTIFACTS_D, cols: 2, rows: 2, col: 1, row: 1, ground: true },
+  artifact_alt_boots: { sheet: SHEET_ARTIFACTS_E, cols: 2, rows: 2, col: 0, row: 0, ground: true },
+  artifact_alt_gloves: { sheet: SHEET_ARTIFACTS_E, cols: 2, rows: 2, col: 1, row: 0, ground: true },
+  artifact_alt_ruby_necklace: { sheet: SHEET_ARTIFACTS_E, cols: 2, rows: 2, col: 0, row: 1, ground: true },
+  artifact_alt_emerald_amulet: { sheet: SHEET_ARTIFACTS_E, cols: 2, rows: 2, col: 1, row: 1, ground: true },
 
   // Painted Landmarks (Sheet B)
   prop_waterwheel: { sheet: SHEET_LANDMARKS_B, cols: 2, rows: 2, col: 0, row: 0, ground: true },

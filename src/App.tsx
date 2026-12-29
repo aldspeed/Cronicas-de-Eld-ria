@@ -35,6 +35,7 @@ import { MultiplayerLobby } from './components/MultiplayerLobby.tsx';
 import { ResourceBar } from './components/ResourceBar.tsx';
 import { ScrollNoticeFrame } from './components/ScrollNoticeModal.tsx';
 import { SettingsModal } from './components/SettingsModal.tsx';
+import { WeekRouletteModal } from './components/WeekRouletteModal.tsx';
 import {
   CREATURES,
   DIFFICULTY_META,
@@ -254,6 +255,7 @@ export default function App() {
   const [marchState, setMarchState] = useState<{
     heroId: string;
     route: { q: number; r: number }[];
+    goal?: { q: number; r: number };
   } | null>(null);
   const pendingMeetHeroRef = useRef<{ heroId: string; targetHeroId: string } | null>(null);
   const prevInCombatRef = useRef(false);
@@ -683,7 +685,8 @@ export default function App() {
         viewingPlayerId,
         marchState.heroId,
         nextStep.q,
-        nextStep.r
+        nextStep.r,
+        marchState.goal
       );
       setGameState(updated);
 
@@ -717,7 +720,7 @@ export default function App() {
           }
         }
       } else {
-        setMarchState({ heroId: marchState.heroId, route: rest });
+        setMarchState({ heroId: marchState.heroId, route: rest, goal: marchState.goal });
       }
     }, MOVE_STEP_MS[gameSettings.moveSpeed]);
 
@@ -986,6 +989,7 @@ export default function App() {
                   setMarchState({
                     heroId,
                     route: result.path.map((s) => ({ q: s.q, r: s.r })),
+                    goal: { q, r },
                   });
                 }
               }}
@@ -1044,7 +1048,7 @@ export default function App() {
                 }
                 if (bestPath && bestPath.length > 0) {
                   pendingMeetHeroRef.current = { heroId: heroA.id, targetHeroId: heroB.id };
-                  setMarchState({ heroId: heroA.id, route: bestPath });
+                  setMarchState({ heroId: heroA.id, route: bestPath, goal: bestPath[bestPath.length - 1] });
                 } else {
                   setFocusHex({ q: heroB.q, r: heroB.r, nonce: Date.now() });
                   dispatchGameAction(
@@ -1170,6 +1174,7 @@ export default function App() {
             </span>
             <span className="font-mono-nums text-[#E5C25C] shrink-0">
               Mês {gameState.month} · Sem {gameState.week} · Dia {gameState.day}
+              {gameState.activeWeeklyEvent ? ` · ${gameState.activeWeeklyEvent.subtitle}` : ''}
             </span>
           </div>
 
@@ -2295,35 +2300,20 @@ export default function App() {
             );
           })()}
 
-        {/* WEEKLY ASTROLOGERS ANNOUNCEMENT SCROLL */}
+        {/* WEEKLY ASTROLOGERS ROULETTE ANNOUNCEMENT */}
         {gameState.weekAnnouncement && !gameState.turnTransitionPlayerId && (
-          <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-6">
-            <ScrollNoticeFrame
-              maxWidthClass="max-w-md"
-              variant="royal"
-              sealIcon={<Crown className="w-6 h-6" />}
-            >
-              <div className="text-center space-y-4">
-                <h3 className="text-xl font-display font-bold text-[#341E0A]">
-                  Mês {gameState.month}, Semana {gameState.week}
-                </h3>
-                <div className="homm-scroll-divider" />
-                <p className="text-sm text-[#432910] leading-relaxed">{gameState.weekAnnouncement}</p>
-                <button
-                  type="button"
-                  onClick={() =>
-                    dispatchGameAction(
-                      (prev) => dismissWeekAnnouncement(prev),
-                      { kind: 'dismissWeek' }
-                    )
-                  }
-                  className="homm-btn-gold px-8 py-2 text-sm cursor-pointer"
-                >
-                  Confirmar
-                </button>
-              </div>
-            </ScrollNoticeFrame>
-          </div>
+          <WeekRouletteModal
+            month={gameState.month}
+            week={gameState.week}
+            event={gameState.activeWeeklyEvent || null}
+            fallbackText={gameState.weekAnnouncement}
+            onConfirm={() =>
+              dispatchGameAction(
+                (prev) => dismissWeekAnnouncement(prev),
+                { kind: 'dismissWeek' }
+              )
+            }
+          />
         )}
 
         {/* HOTSEAT HANDOFF SCROLL */}

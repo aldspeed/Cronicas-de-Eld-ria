@@ -45,11 +45,14 @@ interface HeroExchangeModalProps {
 
 const SLOT_LABEL: Record<ArtifactSlot, string> = {
   helmet: 'Elmo',
-  weapon: 'Arma',
+  necklace: 'Colar',
+  weapon: 'Espada',
   shield: 'Escudo',
   armor: 'Armadura',
   cape: 'Capa',
-  ring: 'Anel',
+  ring: 'Anel / Luva',
+  gloves: 'Anel / Luva',
+  boots: 'Bota',
 };
 
 function formatArtifactBonus(art: ArtifactDef): string {

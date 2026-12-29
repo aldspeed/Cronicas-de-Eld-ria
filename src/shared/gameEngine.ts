@@ -14,6 +14,7 @@ import {
   INITIAL_RESOURCES,
   isDwellingTierUpgraded,
   PLAYER_COLORS,
+  rollWeeklyEvent,
   SECONDARY_SKILLS,
   SPELLS,
   TAVERN_HERO_ROSTER,
@@ -24,6 +25,7 @@ import type {
   AdventureSpellId,
   AiReplayStep,
   ArmyStack,
+  ArtifactSlot,
   BuildingId,
   Castle,
   CombatLogEntry,
@@ -70,6 +72,37 @@ function cloneState<T>(obj: T): T {
     return copy as T;
   }
   return JSON.parse(JSON.stringify(obj)) as T;
+}
+
+/**
+ * Fast shallow clone for single-step hero movement on large maps (avoids full JSON round-trip per tile).
+ */
+function cloneStateForHeroMove(prev: GameState, playerId: string, heroId: string): GameState {
+  const players = prev.players.map((p) =>
+    p.id === playerId ? { ...p, resources: { ...p.resources }, exploredHexKeys: [...p.exploredHexKeys] } : p
+  );
+  const heroes = prev.heroes.map((h) =>
+    h.id === heroId ? { ...h, visitedObjects: [...h.visitedObjects], spells: [...h.spells] } : h
+  );
+  return {
+    ...prev,
+    players,
+    heroes,
+    objects: [...prev.objects],
+    castles: [...prev.castles],
+    eventLog: [...prev.eventLog],
+  };
+}
+
+function isSameEquipmentGroup(a: ArtifactSlot, b: ArtifactSlot): boolean {
+  const isHandA = a === 'ring' || a === 'gloves';
+  const isHandB = b === 'ring' || b === 'gloves';
+  if (isHandA && isHandB) return true;
+  return a === b;
+}
+
+function getSlotGroupCapacity(slot: ArtifactSlot): number {
+  return slot === 'ring' || slot === 'gloves' ? 2 : 1;
 }
 
 function uid(prefix: string): string {
@@ -690,47 +723,74 @@ export function moveHeroOnMap(
   playerId: string,
   heroId: string,
   targetQ: number,
-  targetR: number
+  targetR: number,
+  intendedFinalTarget?: { q: number; r: number }
 ): GameState {
-  const state = cloneState(prevState);
   if (
-    state.combat ||
-    state.winnerId ||
-    state.pendingChest ||
-    state.pendingArena ||
-    state.pendingLevelUp ||
-    state.pendingDiplomacy
+    prevState.combat ||
+    prevState.winnerId ||
+    prevState.pendingChest ||
+    prevState.pendingArena ||
+    prevState.pendingLevelUp ||
+    prevState.pendingDiplomacy
   ) {
-    return state;
+    return prevState;
   }
 
+  const prevActive = prevState.players[prevState.activePlayerIndex];
+  if (!prevActive || prevActive.id !== playerId) return prevState;
+  const prevHero = prevState.heroes.find((h) => h.id === heroId && h.ownerId === playerId);
+  if (!prevHero) return prevState;
+
+  const isSingleAdjacent = hexDistance(prevHero.q, prevHero.r, targetQ, targetR) === 1;
+  let pathResult: { path: { q: number; r: number; cost: number }[]; totalCost: number } | null = null;
+
+  if (isSingleAdjacent) {
+    const isDense = prevState.tiles.length === prevState.width * prevState.height;
+    const tile = isDense
+      ? prevState.tiles[targetR * prevState.width + targetQ]
+      : prevState.tiles.find((t) => t.q === targetQ && t.r === targetR);
+    if (!tile || !isTerrainPassable(tile.terrain)) return prevState;
+    const cost = tile.terrain === 'road' ? 0.7 : tile.terrain === 'sand' || tile.terrain === 'swamp' ? 1.5 : 1;
+    pathResult = { path: [{ q: targetQ, r: targetR, cost }], totalCost: cost };
+  } else {
+    const blocked = getBlockedAdventureHexKeys(prevState, prevHero.id);
+    const microBlocker = createMicroPropBlocker(prevState);
+    pathResult = findAdventurePath(
+      prevHero.q,
+      prevHero.r,
+      targetQ,
+      targetR,
+      prevState.width,
+      prevState.height,
+      prevState.tiles,
+      blocked,
+      true,
+      microBlocker
+    );
+  }
+
+  if (!pathResult || pathResult.path.length === 0) return prevState;
+
+  const hasInteractionAtTarget =
+    isSingleAdjacent &&
+    (prevState.heroes.some((h) => !h.garrisonedInCastleId && h.id !== heroId && h.q === targetQ && h.r === targetR) ||
+      prevState.castles.some((c) => c.q === targetQ && c.r === targetR) ||
+      prevState.objects.some((o) => !o.collected && o.q === targetQ && o.r === targetR));
+
+  const state =
+    isSingleAdjacent && !hasInteractionAtTarget
+      ? cloneStateForHeroMove(prevState, playerId, heroId)
+      : cloneState(prevState);
   const activePlayer = state.players[state.activePlayerIndex];
-  if (!activePlayer || activePlayer.id !== playerId) return state;
-
-  const hero = state.heroes.find((h) => h.id === heroId && h.ownerId === playerId);
-  if (!hero) return state;
-
-  const blocked = getBlockedAdventureHexKeys(state, hero.id);
-  const microBlocker = createMicroPropBlocker(state);
-  const pathResult = findAdventurePath(
-    hero.q,
-    hero.r,
-    targetQ,
-    targetR,
-    state.width,
-    state.height,
-    state.tiles,
-    blocked,
-    true,
-    microBlocker
-  );
-
-  if (!pathResult || pathResult.path.length === 0) return state;
+  const hero = state.heroes.find((h) => h.id === heroId && h.ownerId === playerId)!;
 
   hero.sleeping = false;
 
+  const goalQ = intendedFinalTarget ? intendedFinalTarget.q : targetQ;
+  const goalR = intendedFinalTarget ? intendedFinalTarget.r : targetR;
   const targetObj = state.objects.find(
-    (o) => !o.collected && o.q === targetQ && o.r === targetR
+    (o) => !o.collected && o.q === goalQ && o.r === goalR
   );
   const intendedGuardId =
     targetObj && targetObj.guardedBy && targetObj.guardedBy.length > 0
@@ -854,13 +914,21 @@ export function moveHeroOnMap(
     // Zone of Control: prevent slipping sideways or walking past neutral guards without auto-attacking.
     // Combat only triggers when clicking directly on the mob (or its guarded object).
     const isFriendlyCastleStep = Boolean(castleAt && castleAt.ownerId === playerId);
-    const blockingGuardsAtPrev = isFriendlyCastleStep
-      ? []
-      : getAdjacentActiveGuards(state, hero.q, hero.r).filter((g) => g.id !== intendedGuardId);
+    const stepIsDirectGoal = Boolean(intendedGuardId && step.q === goalQ && step.r === goalR);
+    const blockingGuardsAtPrev =
+      isFriendlyCastleStep || stepIsDirectGoal
+        ? []
+        : getAdjacentActiveGuards(state, hero.q, hero.r).filter((g) => g.id !== intendedGuardId);
     const tryingToSlideSideways = blockingGuardsAtPrev.some(
       (g) => hexDistance(step.q, step.r, g.q, g.r) === 1
     );
-    if (tryingToSlideSideways) {
+    if (tryingToSlideSideways && !intendedFinalTarget) {
+      if (activePlayer.control !== 'ai') {
+        addEvent(state, 'Você não pode contornar inimigos pelo lado. Clique neles para atacar.');
+      }
+      break;
+    }
+    if (tryingToSlideSideways && intendedFinalTarget && hexDistance(step.q, step.r, goalQ, goalR) >= hexDistance(hero.q, hero.r, goalQ, goalR)) {
       if (activePlayer.control !== 'ai') {
         addEvent(state, 'Você não pode contornar inimigos pelo lado. Clique neles para atacar.');
       }
@@ -1109,8 +1177,9 @@ function applyMapObjectInteraction(
       hero.visitedObjects.push(obj.id);
       if (obj.artifactId && ARTIFACTS[obj.artifactId]) {
         const art = ARTIFACTS[obj.artifactId];
-        const sameSlotEquipped = hero.artifacts.some((a) => a.slot === art.slot);
-        if (sameSlotEquipped) {
+        const maxForSlot = getSlotGroupCapacity(art.slot);
+        const equippedCountInSlot = hero.artifacts.filter((a) => isSameEquipmentGroup(a.slot, art.slot)).length;
+        if (equippedCountInSlot >= maxForSlot) {
           hero.artifactBackpack.push(art);
           addEvent(state, `${hero.name} guardou ${art.name} na mochila.`);
         } else {
@@ -1219,8 +1288,13 @@ export function equipArtifactFromBackpack(
   const art = hero.artifactBackpack[backpackIndex];
   if (!art) return state;
   hero.artifactBackpack.splice(backpackIndex, 1);
-  const prevIdx = hero.artifacts.findIndex((a) => a.slot === art.slot);
-  if (prevIdx !== -1) {
+  const maxForSlot = getSlotGroupCapacity(art.slot);
+  const matchingIndices: number[] = [];
+  hero.artifacts.forEach((a, idx) => {
+    if (isSameEquipmentGroup(a.slot, art.slot)) matchingIndices.push(idx);
+  });
+  if (matchingIndices.length >= maxForSlot) {
+    const prevIdx = matchingIndices[0];
     const oldArt = hero.artifacts.splice(prevIdx, 1)[0];
     applyArtifactBonus(hero, oldArt.bonus, -1);
     hero.artifactBackpack.push(oldArt);
@@ -2462,8 +2536,22 @@ export function endPlayerTurn(
       }
     }
 
+    let weeklyEvent = null;
+    if (isNewWeek) {
+      const rollSeed =
+        Math.floor(Math.random() * 1_000_000) +
+        state.month * 37 +
+        state.week * 131 +
+        state.heroes.length * 17;
+      weeklyEvent = rollWeeklyEvent(state.month, state.week, rollSeed);
+      state.activeWeeklyEvent = weeklyEvent;
+    }
+
     for (const p of state.players) {
       if (p.eliminated) continue;
+      if (isNewWeek && weeklyEvent?.kind === 'prosperity' && weeklyEvent.goldBonus) {
+        p.resources.gold += weeklyEvent.goldBonus;
+      }
       for (const c of state.castles.filter((x) => x.ownerId === p.id)) {
         p.resources.gold += getCastleDailyIncome(c);
         if (c.buildings.includes('resource_silo')) {
@@ -2473,14 +2561,27 @@ export function endPlayerTurn(
         c.builtToday = false;
 
         if (isNewWeek) {
-          const defs = getFactionBuildings(c.faction);
-          const mult = getGrowthMultiplier(c);
-          for (const bId of c.buildings) {
-            const def = defs[bId];
-            if (def?.creatureId) {
-              const baseGrowth = CREATURES[def.creatureId].growth;
-              c.availableRecruits[def.creatureId] =
-                (c.availableRecruits[def.creatureId] || 0) + Math.ceil(baseGrowth * mult);
+          if (weeklyEvent?.kind === 'plague') {
+            for (const cId of Object.keys(c.availableRecruits)) {
+              c.availableRecruits[cId] = 0;
+            }
+          } else {
+            const defs = getFactionBuildings(c.faction);
+            const baseMult = getGrowthMultiplier(c);
+            const weekPopMult = weeklyEvent?.kind === 'double_population' ? 2 : 1;
+            for (const bId of c.buildings) {
+              const def = defs[bId];
+              if (def?.creatureId) {
+                const baseGrowth = CREATURES[def.creatureId].growth;
+                const creatureBonusMult =
+                  weeklyEvent?.kind === 'creature_double' &&
+                  weeklyEvent.creatureId === def.creatureId
+                    ? 2
+                    : 1;
+                c.availableRecruits[def.creatureId] =
+                  (c.availableRecruits[def.creatureId] || 0) +
+                  Math.ceil(baseGrowth * baseMult * weekPopMult * creatureBonusMult);
+              }
             }
           }
         }
@@ -2512,6 +2613,51 @@ export function endPlayerTurn(
       }
     }
 
+    if (isNewWeek) {
+      // Apply plague/event to neutral castles too for consistency
+      for (const c of state.castles.filter((x) => !x.ownerId)) {
+        if (weeklyEvent?.kind === 'plague') {
+          for (const cId of Object.keys(c.availableRecruits)) {
+            c.availableRecruits[cId] = 0;
+          }
+        } else {
+          const defs = getFactionBuildings(c.faction);
+          const baseMult = getGrowthMultiplier(c);
+          const weekPopMult = weeklyEvent?.kind === 'double_population' ? 2 : 1;
+          for (const bId of c.buildings) {
+            const def = defs[bId];
+            if (def?.creatureId) {
+              const baseGrowth = CREATURES[def.creatureId].growth;
+              const creatureBonusMult =
+                weeklyEvent?.kind === 'creature_double' &&
+                weeklyEvent.creatureId === def.creatureId
+                  ? 2
+                  : 1;
+              c.availableRecruits[def.creatureId] =
+                (c.availableRecruits[def.creatureId] || 0) +
+                Math.ceil(baseGrowth * baseMult * weekPopMult * creatureBonusMult);
+            }
+          }
+        }
+      }
+
+      // Weekly neutral map mob growth (e.g. 7 -> 9, compounding every week)
+      for (const obj of state.objects) {
+        if (obj.collected || !obj.guardedBy || obj.guardedBy.length === 0) continue;
+        for (const stack of obj.guardedBy) {
+          const creTier = CREATURES[stack.creatureId]?.tier ?? 2;
+          if (creTier >= 7 && stack.count < 4) {
+            if (state.week % 2 === 1) {
+              stack.count = Math.min(999, stack.count + 1);
+            }
+          } else {
+            const add = Math.max(stack.count >= 4 ? 1 : 0, Math.round(stack.count * 0.25));
+            stack.count = Math.min(999, stack.count + add);
+          }
+        }
+      }
+    }
+
     for (const h of state.heroes) {
       h.maxMovement = getHeroMaxMovement(h);
       h.movement = h.maxMovement;
@@ -2521,9 +2667,14 @@ export function endPlayerTurn(
     }
 
     if (isNewWeek) {
-      const msg = WEEK_ANNOUNCEMENTS[(state.week - 1) % WEEK_ANNOUNCEMENTS.length];
+      const msg = weeklyEvent
+        ? weeklyEvent.description
+        : WEEK_ANNOUNCEMENTS[(state.week - 1) % WEEK_ANNOUNCEMENTS.length];
       state.weekAnnouncement = msg;
-      addEvent(state, `Mês ${state.month}, Semana ${state.week}: ${msg}`);
+      addEvent(
+        state,
+        `Mês ${state.month}, Semana ${state.week}: ${weeklyEvent?.title || 'Nova Semana'} — ${msg}`
+      );
     }
   }
 
@@ -3971,7 +4122,12 @@ function executeUnitAttack(
 
   let chargeDistance = 0;
   const dist = hexDistance(attacker.q, attacker.r, target.q, target.r);
-  if (dist > 1) {
+  const wantsReposition = Boolean(
+    preferredFromHex &&
+      (preferredFromHex.q !== attacker.q || preferredFromHex.r !== attacker.r) &&
+      hexDistance(preferredFromHex.q, preferredFromHex.r, target.q, target.r) === 1
+  );
+  if (dist > 1 || wantsReposition) {
     const occupied = getCombatOccupiedSet(combat, attacker.uid);
     const reachable = getCombatReachableHexes(
       attacker.q,
@@ -3985,15 +4141,15 @@ function executeUnitAttack(
     const adjToTarget = getHexNeighbors(target.q, target.r, combat.width, combat.height).filter((n) =>
       reachable.has(hexKey(n.q, n.r))
     );
-    if (adjToTarget.length === 0) return;
 
-    let chosenHex = adjToTarget[0];
+    let chosenHex: { q: number; r: number } | null = null;
     if (
       preferredFromHex &&
       adjToTarget.some((h) => h.q === preferredFromHex.q && h.r === preferredFromHex.r)
     ) {
       chosenHex = preferredFromHex;
-    } else {
+    } else if (dist > 1) {
+      if (adjToTarget.length === 0) return;
       adjToTarget.sort(
         (a, b) =>
           hexDistance(attacker.q, attacker.r, a.q, a.r) -
@@ -4001,20 +4157,23 @@ function executeUnitAttack(
       );
       chosenHex = adjToTarget[0];
     }
-    chargeDistance = hexDistance(attacker.q, attacker.r, chosenHex.q, chosenHex.r);
-    attacker.q = chosenHex.q;
-    attacker.r = chosenHex.r;
 
-    // Trigger Siege Moat damage if a non-flying unit charged onto the moat!
-    const steppedOnMoat = combat.obstacles.some(
-      (o) => o.kind === 'moat' && o.q === attacker.q && o.r === attacker.r
-    );
-    if (steppedOnMoat && !aDef.abilities.includes('flying')) {
-      applyDamageToStack(attacker, 12);
-      addCombatLog(combat, `${aDef.name} sofreu -12 ao cruzar o fosso para atacar!`, 'damage');
-      if (attacker.count <= 0) {
-        attacker.actedThisRound = true;
-        return;
+    if (chosenHex) {
+      chargeDistance = hexDistance(attacker.q, attacker.r, chosenHex.q, chosenHex.r);
+      attacker.q = chosenHex.q;
+      attacker.r = chosenHex.r;
+
+      // Trigger Siege Moat damage if a non-flying unit charged onto the moat!
+      const steppedOnMoat = combat.obstacles.some(
+        (o) => o.kind === 'moat' && o.q === attacker.q && o.r === attacker.r
+      );
+      if (steppedOnMoat && !aDef.abilities.includes('flying')) {
+        applyDamageToStack(attacker, 12);
+        addCombatLog(combat, `${aDef.name} sofreu -12 ao cruzar o fosso para atacar!`, 'damage');
+        if (attacker.count <= 0) {
+          attacker.actedThisRound = true;
+          return;
+        }
       }
     }
   }

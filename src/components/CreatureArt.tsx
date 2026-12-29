@@ -340,6 +340,7 @@ export const ArticulatedSvgSprite: React.FC<ArticulatedSvgSpriteProps> = ({
 
   const origin = (px: number, py: number): React.CSSProperties => ({
     transformOrigin: `${(x + width * px).toFixed(1)}px ${(y + height * py).toFixed(1)}px`,
+    transformBox: 'view-box',
   });
 
   const clipRect = (id: string, rx: number, ry: number, rw: number, rh: number, round = 3) => (
@@ -376,25 +377,25 @@ export const ArticulatedSvgSprite: React.FC<ArticulatedSvgSpriteProps> = ({
     const idRider = `${rawId}_hrd`;
 
     content = (
-      <g className={className}>
+      <g className={`${mode === 'move' ? 'animate-hero-gallop ' : ''}${className}`}>
         <defs>
-          {clipRect(idTail, 0, 0.52, 0.2, 0.44, 4)}
-          {clipRect(idRL, 0.14, 0.62, 0.19, 0.4, 4)}
-          {clipRect(idRR, 0.28, 0.62, 0.19, 0.4, 4)}
-          {clipRect(idFL, 0.53, 0.62, 0.2, 0.4, 4)}
-          {clipRect(idFR, 0.68, 0.6, 0.32, 0.42, 4)}
-          {clipRect(idBody, 0.16, 0.44, 0.6, 0.27, 6)}
-          {clipRect(idHead, 0.66, 0.32, 0.34, 0.36, 6)}
-          {clipRect(idRider, 0.14, 0, 0.62, 0.56, 6)}
+          {clipRect(idTail, 0, 0.5, 0.22, 0.46, 4)}
+          {clipRect(idRL, 0.1, 0.58, 0.24, 0.44, 4)}
+          {clipRect(idRR, 0.26, 0.58, 0.24, 0.44, 4)}
+          {clipRect(idFL, 0.5, 0.58, 0.24, 0.44, 4)}
+          {clipRect(idFR, 0.66, 0.56, 0.34, 0.46, 4)}
+          {clipRect(idBody, 0.16, 0.42, 0.6, 0.27, 6)}
+          {clipRect(idHead, 0.64, 0.3, 0.36, 0.36, 6)}
+          {clipRect(idRider, 0.12, 0, 0.64, 0.56, 6)}
         </defs>
         {part(idTail, 'limb-tail-swish', 0.18, 0.56)}
-        {part(idRL, isAttack ? 'limb-horse-rb' : 'limb-horse-ra', 0.26, 0.63)}
-        {part(idRR, isAttack ? 'limb-horse-ra' : 'limb-horse-rb', 0.36, 0.63)}
-        {part(idFL, isAttack ? 'limb-horse-fb' : 'limb-horse-fa', 0.62, 0.62)}
+        {part(idRL, isAttack ? 'limb-horse-rb' : 'limb-horse-ra', 0.24, 0.62)}
+        {part(idRR, isAttack ? 'limb-horse-ra' : 'limb-horse-rb', 0.36, 0.62)}
+        {part(idFL, isAttack ? 'limb-horse-fb' : 'limb-horse-fa', 0.6, 0.62)}
         {part(idFR, isAttack ? 'limb-horse-fa' : 'limb-horse-fb', 0.72, 0.62)}
-        {part(idHead, 'limb-head-nod', 0.68, 0.56)}
+        {part(idHead, 'limb-head-nod', 0.68, 0.54)}
         <g clipPath={`url(#${idBody})`}>{img}</g>
-        {part(idRider, isAttack ? 'limb-arm-strike' : 'limb-rider-pump', 0.44, 0.52)}
+        {part(idRider, isAttack ? 'limb-arm-strike' : 'limb-rider-pump', 0.44, 0.5)}
       </g>
     );
   } else if (rig === 'winged') {

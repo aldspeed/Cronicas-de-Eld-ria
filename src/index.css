@@ -457,28 +457,28 @@
 
 /* Articulated limb-level movement keyframes (legs, arms, wings, tail, head) */
 @keyframes limbHorseFrontA {
-  0% { transform: rotate(-22deg) translateY(0px); }
-  30% { transform: rotate(24deg) translateY(-3px); }
-  65% { transform: rotate(8deg) translateY(-1px); }
-  100% { transform: rotate(-22deg) translateY(0px); }
+  0% { transform: rotate(-30deg) translateY(1px); }
+  30% { transform: rotate(32deg) translateY(-4px); }
+  65% { transform: rotate(10deg) translateY(-1px); }
+  100% { transform: rotate(-30deg) translateY(1px); }
 }
 @keyframes limbHorseFrontB {
-  0% { transform: rotate(20deg) translateY(-2px); }
-  35% { transform: rotate(-24deg) translateY(0px); }
-  70% { transform: rotate(-4deg) translateY(-1px); }
-  100% { transform: rotate(20deg) translateY(-2px); }
+  0% { transform: rotate(28deg) translateY(-3px); }
+  35% { transform: rotate(-32deg) translateY(1px); }
+  70% { transform: rotate(-6deg) translateY(-2px); }
+  100% { transform: rotate(28deg) translateY(-3px); }
 }
 @keyframes limbHorseRearA {
-  0% { transform: rotate(24deg) translateY(-1px); }
-  35% { transform: rotate(-22deg) translateY(-2px); }
-  70% { transform: rotate(-6deg) translateY(0px); }
-  100% { transform: rotate(24deg) translateY(-1px); }
+  0% { transform: rotate(32deg) translateY(-2px); }
+  35% { transform: rotate(-30deg) translateY(-3px); }
+  70% { transform: rotate(-8deg) translateY(1px); }
+  100% { transform: rotate(32deg) translateY(-2px); }
 }
 @keyframes limbHorseRearB {
-  0% { transform: rotate(-20deg) translateY(0px); }
-  35% { transform: rotate(24deg) translateY(-3px); }
-  70% { transform: rotate(6deg) translateY(-1px); }
-  100% { transform: rotate(-20deg) translateY(0px); }
+  0% { transform: rotate(-28deg) translateY(1px); }
+  35% { transform: rotate(32deg) translateY(-4px); }
+  70% { transform: rotate(8deg) translateY(-1px); }
+  100% { transform: rotate(-28deg) translateY(1px); }
 }
 @keyframes limbTailSwish {
   0%, 100% { transform: rotate(6deg); }

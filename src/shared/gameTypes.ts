@@ -149,7 +149,10 @@ export type ArtifactSlot =
   | 'helmet'
   | 'armor'
   | 'cape'
-  | 'ring';
+  | 'ring'
+  | 'boots'
+  | 'gloves'
+  | 'necklace';
 
 export interface ArtifactDef {
   id: string;
@@ -241,7 +244,7 @@ export interface Hero {
   spells: SpellId[];
   adventureSpells?: AdventureSpellId[];
   secondarySkills: HeroSecondarySkill[];
-  artifacts: ArtifactDef[]; // equipped (one per slot)
+  artifacts: ArtifactDef[]; // equipped (2 for ring, 1 for all other slots)
   artifactBackpack: ArtifactDef[]; // stored unequipped artifacts
   activeArtifactSetIds?: string[]; // currently active HoMM3 combination sets
   warMachines: WarMachineId[];
@@ -554,6 +557,27 @@ export interface AiReplayStep {
   toR: number;
 }
 
+export type WeeklyEventKind =
+  | 'normal'
+  | 'creature_double'
+  | 'double_population'
+  | 'plague'
+  | 'prosperity';
+
+export interface WeeklyEventState {
+  kind: WeeklyEventKind;
+  title: string;
+  subtitle: string;
+  description: string;
+  creatureId?: string;
+  creatureName?: string;
+  growthMultiplier: number; // 0 = plague, 1 = normal, 2 = double population
+  goldBonus?: number;
+  flavorName: string;
+  week: number;
+  month: number;
+}
+
 export interface GameState {
   id: string;
   mapId: string;
@@ -566,6 +590,7 @@ export interface GameState {
   week: number; // 1..4
   month: number; // 1+
   weekAnnouncement: string | null;
+  activeWeeklyEvent?: WeeklyEventState | null;
   players: PlayerState[];
   activePlayerIndex: number;
   selectedHeroId: string | null;
