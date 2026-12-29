@@ -37,6 +37,8 @@ const SHEET_TREES_EXTRA = '/src/assets/images/trees_extra_clean_1798402546602.jp
 const SHEET_MOUNTAINS_EXTRA = '/src/assets/images/mountains_extra_clean_1798402546459.jpg';
 const SHEET_ARTIFACTS_A = '/src/assets/images/artifacts_sheet_a_1798571126610.jpg';
 const SHEET_ARTIFACTS_B = '/src/assets/images/artifacts_sheet_b_1798571127264.jpg';
+const SHEET_ARTIFACTS_C = '/src/assets/images/artifacts_sheet_c_1798572778544.jpg';
+const SHEET_ARTIFACTS_D = '/src/assets/images/artifacts_sheet_d_1798572778537.jpg';
 
 export type SpriteSpec = {
   sheet: string;
@@ -125,6 +127,14 @@ export const SPRITE_REGISTRY: Record<string, SpriteSpec> = {
   artifact_breastplate_brimstone: { sheet: SHEET_ARTIFACTS_A, cols: 2, rows: 2, col: 1, row: 1, ground: true },
   artifact_boots_speed: { sheet: SHEET_ARTIFACTS_B, cols: 2, rows: 2, col: 0, row: 0, ground: true },
   artifact_ring_vitality: { sheet: SHEET_ARTIFACTS_B, cols: 2, rows: 2, col: 1, row: 0, ground: true },
+  artifact_alt_axe: { sheet: SHEET_ARTIFACTS_C, cols: 2, rows: 2, col: 0, row: 0, ground: true },
+  artifact_alt_crown: { sheet: SHEET_ARTIFACTS_C, cols: 2, rows: 2, col: 1, row: 0, ground: true },
+  artifact_alt_dragon_shield: { sheet: SHEET_ARTIFACTS_C, cols: 2, rows: 2, col: 0, row: 1, ground: true },
+  artifact_alt_wizard_cloak: { sheet: SHEET_ARTIFACTS_C, cols: 2, rows: 2, col: 1, row: 1, ground: true },
+  artifact_alt_staff: { sheet: SHEET_ARTIFACTS_D, cols: 2, rows: 2, col: 0, row: 0, ground: true },
+  artifact_alt_horned_helm: { sheet: SHEET_ARTIFACTS_D, cols: 2, rows: 2, col: 1, row: 0, ground: true },
+  artifact_alt_sapphire_ring: { sheet: SHEET_ARTIFACTS_D, cols: 2, rows: 2, col: 0, row: 1, ground: true },
+  artifact_alt_emerald_armor: { sheet: SHEET_ARTIFACTS_D, cols: 2, rows: 2, col: 1, row: 1, ground: true },
 
   // Painted Landmarks (Sheet B)
   prop_waterwheel: { sheet: SHEET_LANDMARKS_B, cols: 2, rows: 2, col: 0, row: 0, ground: true },

@@ -12,7 +12,7 @@ import {
   Swords,
   X,
 } from 'lucide-react';
-import { getCreatureEffectiveDef, getSpellEffectInfo, SPELLS } from '../shared/gameData.ts';
+import { ARTIFACT_SETS, getCreatureEffectiveDef, getSpellEffectInfo, SPELLS } from '../shared/gameData.ts';
 import { getHeroMaxLearnableSpellLevel } from '../shared/gameEngine.ts';
 import type { ArtifactDef, ArtifactSlot, Hero, SpellId } from '../shared/gameTypes.ts';
 import { ArtifactIcon, CreatureArt, HeroPortrait, SpellIcon } from './CreatureArt.tsx';
@@ -290,9 +290,20 @@ export const HeroExchangeModal: React.FC<HeroExchangeModalProps> = ({
                 >
                   <div
                     className="flex items-center gap-2 min-w-0"
-                    title={`${art.name} (${SLOT_LABEL[art.slot]}) — ${formatArtifactBonus(art)}`}
+                    title={`${art.name} (${SLOT_LABEL[art.slot]}) — ${formatArtifactBonus(art)}${
+                      art.setId && ARTIFACT_SETS[art.setId]
+                        ? ` · Conjunto: ${ARTIFACT_SETS[art.setId].name}`
+                        : ''
+                    }`}
                   >
-                    <ArtifactIcon artifactId={art.id} name={art.name} size={38} />
+                    <ArtifactIcon
+                      artifactId={art.id}
+                      spriteKey={art.spriteKey}
+                      tintFilter={art.tintFilter}
+                      rarity={art.rarity}
+                      name={art.name}
+                      size={38}
+                    />
                     <div className="min-w-0">
                       <div className="text-[9.5px] text-[#A99573] leading-tight">
                         {SLOT_LABEL[art.slot]}
@@ -355,9 +366,20 @@ export const HeroExchangeModal: React.FC<HeroExchangeModalProps> = ({
                 >
                   <div
                     className="flex items-center gap-2 min-w-0"
-                    title={`${art.name} (${SLOT_LABEL[art.slot]}) — ${formatArtifactBonus(art)}`}
+                    title={`${art.name} (${SLOT_LABEL[art.slot]}) — ${formatArtifactBonus(art)}${
+                      art.setId && ARTIFACT_SETS[art.setId]
+                        ? ` · Conjunto: ${ARTIFACT_SETS[art.setId].name}`
+                        : ''
+                    }`}
                   >
-                    <ArtifactIcon artifactId={art.id} name={art.name} size={38} />
+                    <ArtifactIcon
+                      artifactId={art.id}
+                      spriteKey={art.spriteKey}
+                      tintFilter={art.tintFilter}
+                      rarity={art.rarity}
+                      name={art.name}
+                      size={38}
+                    />
                     <div className="min-w-0">
                       <div className="text-[9.5px] text-[#A99573] leading-tight">
                         {SLOT_LABEL[art.slot]}

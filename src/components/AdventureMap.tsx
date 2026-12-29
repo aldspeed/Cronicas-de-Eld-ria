@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Castle as CastleIcon, Lock, Shield, Unlock, X } from 'lucide-react';
-import { ARTIFACTS, CREATURES, FACTIONS } from '../shared/gameData.ts';
+import { ARTIFACT_SETS, ARTIFACTS, CREATURES, FACTIONS } from '../shared/gameData.ts';
 import {
   getActiveGuardForObject,
   getBlockedAdventureHexKeys,
@@ -302,6 +302,7 @@ export interface InspectData {
   subtitle?: string;
   detail: string;
   spriteKey?: string;
+  spriteFilter?: string;
   portrait?: Hero['portrait'];
   heroName?: string;
   stats?: InspectStat[];
@@ -387,7 +388,11 @@ const ABILITY_PT: Record<string, string> = {
   death_stare: 'Olhar Mortal',
 };
 
-const InspectSpriteThumb: React.FC<{ spriteKey: string; alt: string }> = ({ spriteKey, alt }) => {
+const InspectSpriteThumb: React.FC<{ spriteKey: string; alt: string; filter?: string }> = ({
+  spriteKey,
+  alt,
+  filter,
+}) => {
   const url = useSpriteUrl(spriteKey);
   if (!url) {
     return (
@@ -401,7 +406,9 @@ const InspectSpriteThumb: React.FC<{ spriteKey: string; alt: string }> = ({ spri
       <img
         src={url}
         alt={alt}
+        referrerPolicy="no-referrer"
         draggable={false}
+        style={filter ? { filter } : undefined}
         className="w-full h-full object-contain object-bottom"
       />
     </div>
@@ -1514,16 +1521,25 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
             : 'Santuário',
           badgeTone: linkedGuard ? 'danger' : 'gold',
           title: art ? art.name : obj.label || (obj.type === 'artifact_relic' ? 'Artefato Antigo' : 'Santuário do Poder'),
-          subtitle: art ? `Slot: ${art.slot}` : 'Bônus Mágico Permanente',
+          subtitle: art
+            ? `Slot: ${art.slot}${
+                art.setId && ARTIFACT_SETS[art.setId]
+                  ? ` · Conjunto: ${ARTIFACT_SETS[art.setId].name}`
+                  : ''
+              }`
+            : 'Bônus Mágico Permanente',
           detail: art
             ? art.description
             : 'Fortalece o Poder Mágico ou Conhecimento do herói que alcançá-lo.',
           spriteKey:
             obj.type === 'artifact_relic'
-              ? obj.artifactId && SPRITE_REGISTRY[`artifact_${obj.artifactId}`]
+              ? art?.spriteKey && SPRITE_REGISTRY[art.spriteKey]
+                ? art.spriteKey
+                : obj.artifactId && SPRITE_REGISTRY[`artifact_${obj.artifactId}`]
                 ? `artifact_${obj.artifactId}`
                 : 'prop_artifact_relic'
               : 'prop_shrine',
+          spriteFilter: obj.type === 'artifact_relic' ? art?.tintFilter : undefined,
           footnote:
             obj.type === 'artifact_relic'
               ? linkedGuard
@@ -2676,28 +2692,47 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
                         </g>
                       )}
 
-                      {(obj.type === 'shrine_power' || obj.type === 'artifact_relic') && (
-                        <g>
-                          <ellipse cx={x + 2.5} cy={y + 12.5} rx={obj.type === 'artifact_relic' ? 13 : 15} ry="4.4" fill="url(#castShadow)" />
-                          <ellipse cx={x} cy={y + 12.5} rx={obj.type === 'artifact_relic' ? 10.5 : 12.5} ry="3.8" fill="url(#groundAO)" />
-                          {obj.type === 'artifact_relic' && (
-                            <ellipse cx={x} cy={y + 9} rx="14" ry="7" fill="#FDE047" opacity="0.16" />
-                          )}
-                          <SvgSprite
-                            spriteKey={
-                              obj.type === 'artifact_relic'
-                                ? obj.artifactId && SPRITE_REGISTRY[`artifact_${obj.artifactId}`]
-                                  ? `artifact_${obj.artifactId}`
-                                  : 'prop_artifact_relic'
-                                : 'prop_shrine'
-                            }
-                            x={x - 21}
-                            y={y + 14 - 42}
-                            width={42}
-                            height={42}
-                          />
-                        </g>
-                      )}
+                      {(obj.type === 'shrine_power' || obj.type === 'artifact_relic') && (() => {
+                        const artDef = obj.type === 'artifact_relic' && obj.artifactId ? ARTIFACTS[obj.artifactId] : undefined;
+                        const artSpriteKey =
+                          obj.type === 'artifact_relic'
+                            ? artDef?.spriteKey && SPRITE_REGISTRY[artDef.spriteKey]
+                              ? artDef.spriteKey
+                              : obj.artifactId && SPRITE_REGISTRY[`artifact_${obj.artifactId}`]
+                              ? `artifact_${obj.artifactId}`
+                              : 'prop_artifact_relic'
+                            : 'prop_shrine';
+                        return (
+                          <g>
+                            <ellipse cx={x + 2.5} cy={y + 12.5} rx={obj.type === 'artifact_relic' ? 13 : 15} ry="4.4" fill="url(#castShadow)" />
+                            <ellipse cx={x} cy={y + 12.5} rx={obj.type === 'artifact_relic' ? 10.5 : 12.5} ry="3.8" fill="url(#groundAO)" />
+                            {obj.type === 'artifact_relic' && (
+                              <ellipse
+                                cx={x}
+                                cy={y + 9}
+                                rx="14"
+                                ry="7"
+                                fill={
+                                  artDef?.rarity === 'relic'
+                                    ? '#FDE047'
+                                    : artDef?.rarity === 'rare'
+                                    ? '#60A5FA'
+                                    : '#E5C25C'
+                                }
+                                opacity={artDef?.rarity === 'relic' ? 0.24 : 0.16}
+                              />
+                            )}
+                            <SvgSprite
+                              spriteKey={artSpriteKey}
+                              filter={artDef?.tintFilter}
+                              x={x - 21}
+                              y={y + 14 - 42}
+                              width={42}
+                              height={42}
+                            />
+                          </g>
+                        );
+                      })()}
 
                       {hasGuard && obj.guardedBy && (() => {
                         const gTier = CREATURES[obj.guardedBy[0].creatureId]?.tier ?? 2;
@@ -3055,7 +3090,11 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
                 sizeClass="w-14 h-14"
               />
             ) : inspectInfo.spriteKey ? (
-              <InspectSpriteThumb spriteKey={inspectInfo.spriteKey} alt={inspectInfo.title} />
+              <InspectSpriteThumb
+                spriteKey={inspectInfo.spriteKey}
+                alt={inspectInfo.title}
+                filter={inspectInfo.spriteFilter}
+              />
             ) : null}
             <div className="min-w-0">
               <div className="text-sm font-display font-bold text-[#241407] leading-tight">

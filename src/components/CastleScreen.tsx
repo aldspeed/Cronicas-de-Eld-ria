@@ -917,7 +917,11 @@ export const CastleScreen: React.FC<CastleScreenProps> = ({
                                 {stackChain
                                   ? rawBId === 'mage_guild'
                                     ? `${stackChain.label} (${stackChain.builtCount}/${stackChain.ids.length})`
-                                    : `${def.name} (${stackChain.builtCount}/${stackChain.ids.length})`
+                                    : `${
+                                        stackChain.builtCount > 0
+                                          ? buildingsDef[stackChain.ids[stackChain.builtCount - 1]].name
+                                          : buildingsDef[stackChain.ids[0]].name
+                                      } (${stackChain.builtCount}/${stackChain.ids.length})`
                                   : def.name}
                               </h4>
                               <span
@@ -938,7 +942,11 @@ export const CastleScreen: React.FC<CastleScreenProps> = ({
                                       {stackChain.maxLabel}
                                     </>
                                   ) : stackChain.builtCount > 0 ? (
-                                    `Próx: ${rawBId === 'mage_guild' ? `Nv.${stackChain.builtCount + 1}` : def.name}`
+                                    `Próx: ${
+                                      rawBId === 'mage_guild'
+                                        ? `Nv.${stackChain.builtCount + 1}`
+                                        : def.name
+                                    }`
                                   ) : (
                                     rawBId === 'mage_guild' ? 'Nv.1 disp.' : 'Disponível'
                                   )

@@ -165,6 +165,18 @@ export interface ArtifactDef {
     movement?: number;
   };
   description: string;
+  rarity?: 'common' | 'rare' | 'relic';
+  spriteKey?: string;
+  tintFilter?: string;
+  setId?: string;
+}
+
+export interface ArtifactSetDef {
+  id: string;
+  name: string;
+  description: string;
+  pieceIds: string[];
+  bonus: ArtifactDef['bonus'];
 }
 
 export type WarMachineId = 'ballista' | 'ammo_cart' | 'first_aid_tent';
@@ -231,6 +243,7 @@ export interface Hero {
   secondarySkills: HeroSecondarySkill[];
   artifacts: ArtifactDef[]; // equipped (one per slot)
   artifactBackpack: ArtifactDef[]; // stored unequipped artifacts
+  activeArtifactSetIds?: string[]; // currently active HoMM3 combination sets
   warMachines: WarMachineId[];
   visitedObjects: string[];
   sleeping?: boolean;

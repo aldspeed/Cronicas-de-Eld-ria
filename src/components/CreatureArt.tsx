@@ -82,6 +82,9 @@ export const SpellIcon: React.FC<SpellIconProps> = ({
 
 interface ArtifactIconProps {
   artifactId: string;
+  spriteKey?: string;
+  tintFilter?: string;
+  rarity?: 'common' | 'rare' | 'relic';
   name?: string;
   size?: number;
   className?: string;
@@ -89,18 +92,33 @@ interface ArtifactIconProps {
 
 export const ArtifactIcon: React.FC<ArtifactIconProps> = ({
   artifactId,
+  spriteKey: customSpriteKey,
+  tintFilter,
+  rarity = 'common',
   name,
   size = 44,
   className = '',
 }) => {
   const specificKey = `artifact_${artifactId}`;
-  const spriteKey = SPRITE_REGISTRY[specificKey] ? specificKey : 'prop_artifact_relic';
+  const spriteKey =
+    customSpriteKey && SPRITE_REGISTRY[customSpriteKey]
+      ? customSpriteKey
+      : SPRITE_REGISTRY[specificKey]
+      ? specificKey
+      : 'prop_artifact_relic';
   const spriteUrl = useSpriteUrl(spriteKey);
+
+  const rarityBorderClass =
+    rarity === 'relic'
+      ? 'border-[#F5D677] shadow-[0_0_8px_rgba(245,214,119,0.45),inset_0_0_8px_rgba(0,0,0,0.65)]'
+      : rarity === 'rare'
+      ? 'border-[#60A5FA]/90 shadow-[0_0_6px_rgba(96,165,250,0.32),inset_0_0_8px_rgba(0,0,0,0.65)]'
+      : 'border-[#A07D36]/80 shadow-[inset_0_0_8px_rgba(0,0,0,0.65)]';
 
   return (
     <div
       style={{ width: size, height: size }}
-      className={`relative shrink-0 rounded-xs overflow-hidden bg-gradient-to-b from-[#2A1D12] to-[#140D07] border border-[#A07D36]/80 shadow-[inset_0_0_8px_rgba(0,0,0,0.65)] flex items-center justify-center p-1 ${className}`}
+      className={`relative shrink-0 rounded-xs overflow-hidden bg-gradient-to-b from-[#2A1D12] to-[#140D07] border flex items-center justify-center p-1 ${rarityBorderClass} ${className}`}
     >
       {spriteUrl ? (
         <img
@@ -108,6 +126,7 @@ export const ArtifactIcon: React.FC<ArtifactIconProps> = ({
           alt={name || artifactId}
           referrerPolicy="no-referrer"
           draggable={false}
+          style={tintFilter ? { filter: tintFilter } : undefined}
           className="w-full h-full object-contain select-none pointer-events-none drop-shadow-[0_1px_2px_rgba(0,0,0,0.75)]"
         />
       ) : (
@@ -125,6 +144,7 @@ interface SvgSpriteProps {
   height: number;
   flipX?: boolean;
   opacity?: number;
+  filter?: string;
   className?: string;
 }
 
@@ -136,6 +156,7 @@ export const SvgSprite: React.FC<SvgSpriteProps> = ({
   height,
   flipX = false,
   opacity = 1,
+  filter,
   className = '',
 }) => {
   const spriteUrl = useSpriteUrl(spriteKey);
@@ -154,7 +175,7 @@ export const SvgSprite: React.FC<SvgSpriteProps> = ({
         opacity={opacity}
         transform={`translate(${cx * 2}, 0) scale(-1, 1)`}
         className={className}
-        style={{ pointerEvents: 'none' }}
+        style={filter ? { pointerEvents: 'none', filter } : { pointerEvents: 'none' }}
       />
     );
   }
@@ -169,7 +190,7 @@ export const SvgSprite: React.FC<SvgSpriteProps> = ({
       preserveAspectRatio="xMidYMax meet"
       opacity={opacity}
       className={className}
-      style={{ pointerEvents: 'none' }}
+      style={filter ? { pointerEvents: 'none', filter } : { pointerEvents: 'none' }}
     />
   );
 };

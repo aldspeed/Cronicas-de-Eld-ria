@@ -11,8 +11,16 @@ import {
   Backpack,
   Star,
 } from 'lucide-react';
-import { getCreatureEffectiveDef, getSpellEffectInfo, SECONDARY_SKILLS, SPELLS, WAR_MACHINES } from '../shared/gameData.ts';
-import type { ArtifactSlot, Hero, WarMachineId } from '../shared/gameTypes.ts';
+import {
+  ARTIFACT_SETS,
+  getCreatureEffectiveDef,
+  getHeroArtifactSetProgress,
+  getSpellEffectInfo,
+  SECONDARY_SKILLS,
+  SPELLS,
+  WAR_MACHINES,
+} from '../shared/gameData.ts';
+import type { ArtifactDef, ArtifactSlot, Hero, WarMachineId } from '../shared/gameTypes.ts';
 import { ArtifactIcon, CreatureArt, HeroPortrait, SpellIcon } from './CreatureArt.tsx';
 
 interface HeroScreenProps {
@@ -25,14 +33,29 @@ interface HeroScreenProps {
   onClose: () => void;
 }
 
-const SLOT_LABELS: { slot: ArtifactSlot; label: string }[] = [
-  { slot: 'helmet', label: 'Elmo' },
-  { slot: 'weapon', label: 'Arma' },
-  { slot: 'shield', label: 'Escudo' },
-  { slot: 'armor', label: 'Armadura' },
-  { slot: 'cape', label: 'Capa' },
-  { slot: 'ring', label: 'Anel' },
+const PAPERDOLL_SLOTS: { slot: ArtifactSlot; label: string; posClass: string }[] = [
+  { slot: 'helmet', label: 'Elmo', posClass: 'top-[4%] left-1/2 -translate-x-1/2' },
+  { slot: 'cape', label: 'Capa', posClass: 'top-[22%] left-[7%]' },
+  { slot: 'armor', label: 'Armadura', posClass: 'top-[32%] left-1/2 -translate-x-1/2' },
+  { slot: 'weapon', label: 'Arma', posClass: 'top-[49%] left-[7%]' },
+  { slot: 'shield', label: 'Escudo', posClass: 'top-[45%] right-[7%]' },
+  { slot: 'ring', label: 'Anel', posClass: 'top-[70%] right-[13%]' },
 ];
+
+const RARITY_LABELS: Record<'common' | 'rare' | 'relic', string> = {
+  common: 'Comum',
+  rare: 'Raro',
+  relic: 'Relíquia',
+};
+
+function formatArtifactTooltip(art: ArtifactDef, slotLabel: string): string {
+  const rarityLabel = RARITY_LABELS[art.rarity || 'common'];
+  const setLabel =
+    art.setId && ARTIFACT_SETS[art.setId]
+      ? `\nConjunto: ${ARTIFACT_SETS[art.setId].name}`
+      : '';
+  return `${art.name} (${slotLabel} · ${rarityLabel})\n${art.description}${setLabel}`;
+}
 
 const WAR_MACHINE_IDS: WarMachineId[] = ['ballista', 'ammo_cart', 'first_aid_tent'];
 
@@ -205,47 +228,119 @@ export const HeroScreen: React.FC<HeroScreenProps> = ({
 
           {/* Right: Equipped Artifacts + Backpack + Spellbook */}
           <div className="space-y-4">
-            <div className="homm-inset p-4">
-              <div className="flex items-center justify-between mb-3">
+            <div className="homm-inset p-4 space-y-3">
+              <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-display font-semibold text-[#E8C563] flex items-center gap-1.5">
                   <Crown className="w-3.5 h-3.5" />
                   Equipamento & Artefatos
                 </span>
                 <span className="text-[10px] text-[#A99573]">Clique para guardar na mochila</span>
               </div>
-              <div className="grid grid-cols-3 gap-2">
-                {SLOT_LABELS.map(({ slot, label }) => {
+
+              {/* HoMM3 Wooden Hero Paperdoll */}
+              <div className="relative aspect-[3/4] max-w-[330px] w-full mx-auto rounded-xs overflow-hidden border-2 border-[#8C6D2E] shadow-[inset_0_0_24px_rgba(0,0,0,0.75),0_6px_20px_rgba(0,0,0,0.5)] bg-[#2A1B10]">
+                <img
+                  src="/src/assets/images/hero_paperdoll_wood_1798572775758.jpg"
+                  alt="Silhueta do herói em madeira"
+                  referrerPolicy="no-referrer"
+                  draggable={false}
+                  className="absolute inset-0 w-full h-full object-cover select-none pointer-events-none"
+                />
+                <div className="absolute inset-0 bg-gradient-to-b from-black/15 via-transparent to-black/35 pointer-events-none" />
+
+                {PAPERDOLL_SLOTS.map(({ slot, label, posClass }) => {
                   const artIndex = hero.artifacts.findIndex((a) => a.slot === slot);
                   const art = artIndex >= 0 ? hero.artifacts[artIndex] : undefined;
+                  const rarityGlow =
+                    art?.rarity === 'relic'
+                      ? 'border-[#F5D677] shadow-[0_0_12px_rgba(245,214,119,0.65)]'
+                      : art?.rarity === 'rare'
+                      ? 'border-[#60A5FA] shadow-[0_0_10px_rgba(96,165,250,0.5)]'
+                      : art
+                      ? 'border-[#D4AF37] shadow-[0_2px_8px_rgba(0,0,0,0.65)]'
+                      : 'border-[#7E5D30]/80 hover:border-[#C29B48]/90';
+
                   return (
                     <button
                       key={slot}
                       type="button"
                       disabled={!canControl || !art}
                       onClick={() => art && onUnequipArtifact(hero.id, artIndex)}
-                      title={art ? `${art.name} — ${art.description}` : `${label} (Vazio)`}
+                      title={art ? formatArtifactTooltip(art, label) : `${label} (Vazio)`}
                       aria-label={art ? art.name : label}
-                      className={`homm-slot p-2 text-center min-h-[82px] flex flex-col items-center justify-center gap-1 ${
+                      className={`absolute ${posClass} w-[68px] h-[68px] sm:w-[74px] sm:h-[74px] rounded-xs border-2 bg-[#160F09]/80 backdrop-blur-[1px] flex flex-col items-center justify-center p-1 transition-transform ${rarityGlow} ${
                         art
-                          ? 'border-[#D4AF37] hover:bg-[#2F2114] cursor-pointer'
-                          : 'cursor-default'
+                          ? 'hover:scale-105 cursor-pointer'
+                          : 'cursor-default opacity-85'
                       }`}
                     >
-                      <div className="text-[9.5px] text-[#9E8A68] leading-none">{label}</div>
                       {art ? (
-                        <ArtifactIcon
-                          artifactId={art.id}
-                          name={art.name}
-                          size={48}
-                          className="border-[#D4AF37]/90 shadow-md"
-                        />
+                        <>
+                          <ArtifactIcon
+                            artifactId={art.id}
+                            spriteKey={art.spriteKey}
+                            tintFilter={art.tintFilter}
+                            rarity={art.rarity}
+                            name={art.name}
+                            size={50}
+                            className="border-0 bg-transparent shadow-none p-0"
+                          />
+                          {art.setId && (
+                            <span
+                              className="w-2 h-2 rounded-full bg-[#F5D677] border border-[#1A120B] absolute -top-1 -right-1 shadow"
+                              title="Peça de conjunto"
+                            />
+                          )}
+                        </>
                       ) : (
-                        <div className="text-[10px] text-[#5C4B32] mt-2">Vazio</div>
+                        <span className="text-[9.5px] font-display text-[#C7B083]/85 text-center leading-tight px-0.5">
+                          {label}
+                        </span>
                       )}
                     </button>
                   );
                 })}
               </div>
+
+              {/* Active / Partial Artifact Sets */}
+              {(() => {
+                const setProgress = getHeroArtifactSetProgress(hero);
+                if (setProgress.length === 0) return null;
+                return (
+                  <div className="pt-2 border-t border-[#6E5225]/60 space-y-1.5">
+                    <div className="text-[10.5px] font-display font-semibold text-[#F5D677] flex items-center gap-1">
+                      <Star className="w-3 h-3 fill-[#F5D677]" />
+                      Conjuntos de Artefatos
+                    </div>
+                    <div className="space-y-1.5">
+                      {setProgress.map(({ set, equippedCount, totalCount, active }) => (
+                        <div
+                          key={set.id}
+                          className={`px-2.5 py-1.5 border text-[10.5px] ${
+                            active
+                              ? 'bg-[#291F0D] border-[#F5D677] text-[#FFE8A3]'
+                              : 'bg-[#19120B] border-[#6E5225] text-[#CBB58A]'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2 font-display font-semibold">
+                            <span className="truncate">{set.name}</span>
+                            <span
+                              className={`font-mono-nums text-[9.5px] shrink-0 ${
+                                active ? 'text-[#86EFAC]' : 'text-[#A99573]'
+                              }`}
+                            >
+                              {equippedCount}/{totalCount} {active ? 'ATIVO!' : ''}
+                            </span>
+                          </div>
+                          <div className="text-[9.5px] text-[#BBA57E] leading-snug mt-0.5">
+                            {set.description}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })()}
             </div>
 
             {/* Artifact Backpack */}
@@ -263,19 +358,36 @@ export const HeroScreen: React.FC<HeroScreenProps> = ({
                 <p className="text-xs text-[#9C8866]">Nenhum artefato guardado na mochila.</p>
               ) : (
                 <div className="flex flex-wrap gap-2">
-                  {hero.artifactBackpack.map((art, idx) => (
-                    <button
-                      key={`${art.id}_${idx}`}
-                      type="button"
-                      disabled={!canControl}
-                      onClick={() => onEquipArtifact(hero.id, idx)}
-                      title={`${art.name} — ${art.description}`}
-                      aria-label={art.name}
-                      className="homm-slot p-1.5 flex items-center justify-center hover:border-[#F5D677] cursor-pointer transition-transform hover:scale-105"
-                    >
-                      <ArtifactIcon artifactId={art.id} name={art.name} size={46} />
-                    </button>
-                  ))}
+                  {hero.artifactBackpack.map((art, idx) => {
+                    const slotLabel =
+                      PAPERDOLL_SLOTS.find((s) => s.slot === art.slot)?.label || art.slot;
+                    return (
+                      <button
+                        key={`${art.id}_${idx}`}
+                        type="button"
+                        disabled={!canControl}
+                        onClick={() => onEquipArtifact(hero.id, idx)}
+                        title={formatArtifactTooltip(art, slotLabel)}
+                        aria-label={art.name}
+                        className="relative homm-slot p-1 flex items-center justify-center hover:border-[#F5D677] cursor-pointer transition-transform hover:scale-105"
+                      >
+                        <ArtifactIcon
+                          artifactId={art.id}
+                          spriteKey={art.spriteKey}
+                          tintFilter={art.tintFilter}
+                          rarity={art.rarity}
+                          name={art.name}
+                          size={46}
+                        />
+                        {art.setId && (
+                          <span
+                            className="w-2 h-2 rounded-full bg-[#F5D677] border border-[#1A120B] absolute top-0.5 right-0.5 shadow"
+                            title="Peça de conjunto"
+                          />
+                        )}
+                      </button>
+                    );
+                  })}
                 </div>
               )}
             </div>

@@ -1,5 +1,6 @@
 import {
   ADVENTURE_SPELLS,
+  ARTIFACT_SETS,
   ARTIFACTS,
   CREATURES,
   DIFFICULTY_META,
@@ -458,22 +459,20 @@ export function getActiveGuardForObject(
 }
 
 /**
- * HoMM3-style Zone of Control: returns an active neutral guard adjacent to (q, r).
- * Prevents heroes from slipping past mobs on an adjacent side hex without engaging.
+ * HoMM3-style Zone of Control: returns all active neutral guards adjacent to (q, r).
+ * Heroes cannot slip past mobs on an adjacent side hex, yet combat only starts on direct click.
  */
-function findAdjacentInterceptingGuard(
+function getAdjacentActiveGuards(
   state: GameState,
   q: number,
   r: number
-): MapObject | null {
-  return (
-    state.objects.find(
-      (o) =>
-        !o.collected &&
-        o.guardedBy &&
-        o.guardedBy.length > 0 &&
-        hexDistance(q, r, o.q, o.r) === 1
-    ) || null
+): MapObject[] {
+  return state.objects.filter(
+    (o) =>
+      !o.collected &&
+      o.guardedBy &&
+      o.guardedBy.length > 0 &&
+      hexDistance(q, r, o.q, o.r) === 1
   );
 }
 
@@ -652,22 +651,38 @@ export function resolveLevelUpChoice(
   return state;
 }
 
+function getHeroActiveSetBonus(
+  hero: Hero,
+  key: 'movement' | 'morale' | 'luck'
+): number {
+  const activeIds = hero.activeArtifactSetIds;
+  if (!activeIds || activeIds.length === 0) return 0;
+  let sum = 0;
+  for (const id of activeIds) {
+    sum += ARTIFACT_SETS[id]?.bonus[key] || 0;
+  }
+  return sum;
+}
+
 function getHeroMaxMovement(hero: Hero): number {
   const logBonus = getHeroSkillLevel(hero, 'logistics') * 2;
   const artBonus = hero.artifacts.reduce((acc, a) => acc + (a.bonus.movement || 0), 0);
-  return 14 + logBonus + artBonus;
+  const setBonus = getHeroActiveSetBonus(hero, 'movement');
+  return 14 + logBonus + artBonus + setBonus;
 }
 
 function getHeroEffectiveMorale(hero: Hero): number {
   const lead = getHeroSkillLevel(hero, 'leadership');
   const art = hero.artifacts.reduce((acc, a) => acc + (a.bonus.morale || 0), 0);
-  return Math.max(-3, Math.min(3, hero.morale + lead + art));
+  const setBonus = getHeroActiveSetBonus(hero, 'morale');
+  return Math.max(-3, Math.min(3, hero.morale + lead + art + setBonus));
 }
 
 function getHeroEffectiveLuck(hero: Hero): number {
   const luckSkill = getHeroSkillLevel(hero, 'luck');
   const art = hero.artifacts.reduce((acc, a) => acc + (a.bonus.luck || 0), 0);
-  return Math.max(-3, Math.min(3, hero.luck + luckSkill + art));
+  const setBonus = getHeroActiveSetBonus(hero, 'luck');
+  return Math.max(-3, Math.min(3, hero.luck + luckSkill + art + setBonus));
 }
 
 export function moveHeroOnMap(
@@ -713,6 +728,16 @@ export function moveHeroOnMap(
   if (!pathResult || pathResult.path.length === 0) return state;
 
   hero.sleeping = false;
+
+  const targetObj = state.objects.find(
+    (o) => !o.collected && o.q === targetQ && o.r === targetR
+  );
+  const intendedGuardId =
+    targetObj && targetObj.guardedBy && targetObj.guardedBy.length > 0
+      ? targetObj.id
+      : targetObj
+      ? getActiveGuardForObject(state, targetObj.id)?.id ?? null
+      : null;
 
   for (let i = 0; i < pathResult.path.length; i++) {
     const step = pathResult.path[i];
@@ -764,6 +789,12 @@ export function moveHeroOnMap(
     }
 
     if (objAt && objAt.guardedBy && objAt.guardedBy.length > 0) {
+      if (targetQ !== objAt.q || targetR !== objAt.r) {
+        if (activePlayer.control !== 'ai') {
+          addEvent(state, 'O caminho está bloqueado por inimigos. Clique neles para atacar.');
+        }
+        break;
+      }
       hero.movement = Math.max(0, Number((hero.movement - step.cost).toFixed(2)));
       if (activePlayer.control !== 'ai') {
         const offer = evaluateNeutralDiplomacy(activePlayer.id, hero, objAt);
@@ -820,33 +851,38 @@ export function moveHeroOnMap(
       break;
     }
 
-    // Zone of Control: intercept heroes attempting to walk into or sideways across a tile adjacent to a neutral guard
-    if (!(castleAt && castleAt.ownerId === playerId)) {
-      const interceptGuard = findAdjacentInterceptingGuard(state, step.q, step.r);
-      if (interceptGuard) {
-        hero.q = step.q;
-        hero.r = step.r;
-        hero.movement = Math.max(0, Number((hero.movement - step.cost).toFixed(2)));
-        revealFog(activePlayer, hero.q, hero.r, 4, state.width, state.height);
-        if (activePlayer.control !== 'ai') {
-          const offer = evaluateNeutralDiplomacy(activePlayer.id, hero, interceptGuard);
-          if (offer) {
-            state.pendingDiplomacy = offer;
-            return state;
-          }
-        }
-        state.combat = createCombatState(state, hero, null, null, interceptGuard, {
-          q: interceptGuard.q,
-          r: interceptGuard.r,
-        });
-        return state;
+    // Zone of Control: prevent slipping sideways or walking past neutral guards without auto-attacking.
+    // Combat only triggers when clicking directly on the mob (or its guarded object).
+    const isFriendlyCastleStep = Boolean(castleAt && castleAt.ownerId === playerId);
+    const blockingGuardsAtPrev = isFriendlyCastleStep
+      ? []
+      : getAdjacentActiveGuards(state, hero.q, hero.r).filter((g) => g.id !== intendedGuardId);
+    const tryingToSlideSideways = blockingGuardsAtPrev.some(
+      (g) => hexDistance(step.q, step.r, g.q, g.r) === 1
+    );
+    if (tryingToSlideSideways) {
+      if (activePlayer.control !== 'ai') {
+        addEvent(state, 'Você não pode contornar inimigos pelo lado. Clique neles para atacar.');
       }
+      break;
     }
 
     hero.q = step.q;
     hero.r = step.r;
     hero.movement = Math.max(0, Number((hero.movement - step.cost).toFixed(2)));
     revealFog(activePlayer, hero.q, hero.r, 4, state.width, state.height);
+
+    if (!isLastStep && !isFriendlyCastleStep) {
+      const guardsNowAdjacent = getAdjacentActiveGuards(state, hero.q, hero.r).filter(
+        (g) => g.id !== intendedGuardId
+      );
+      if (guardsNowAdjacent.length > 0) {
+        if (activePlayer.control !== 'ai') {
+          addEvent(state, 'Inimigos bloqueiam a passagem. Clique neles para atacar.');
+        }
+        break;
+      }
+    }
 
     if (objAt && isLastStep) {
       applyMapObjectInteraction(state, activePlayer, hero, objAt);
@@ -1081,6 +1117,7 @@ function applyMapObjectInteraction(
           hero.artifacts.push(art);
           applyArtifactBonus(hero, art.bonus, 1);
           addEvent(state, `${hero.name} equipou o artefato ${art.name}!`);
+          reconcileHeroArtifactSets(hero, state);
         }
         obj.collected = true;
       } else if (obj.statBonus) {
@@ -1120,6 +1157,33 @@ function applyArtifactBonus(
     hero.maxMana = Math.max(10, hero.maxMana + bonus.knowledge * 10 * sign);
     hero.mana = Math.min(hero.maxMana, Math.max(0, hero.mana + (sign > 0 ? bonus.knowledge * 10 : 0)));
   }
+  hero.maxMovement = getHeroMaxMovement(hero);
+}
+
+function reconcileHeroArtifactSets(hero: Hero, state?: GameState) {
+  const prevActive = new Set(hero.activeArtifactSetIds || []);
+  const equippedIds = new Set(hero.artifacts.map((a) => a.id));
+  const nextActive: string[] = [];
+
+  for (const setDef of Object.values(ARTIFACT_SETS)) {
+    const isComplete = setDef.pieceIds.every((pid) => equippedIds.has(pid));
+    if (isComplete) {
+      nextActive.push(setDef.id);
+      if (!prevActive.has(setDef.id)) {
+        applyArtifactBonus(hero, setDef.bonus, 1);
+        if (state) {
+          addEvent(
+            state,
+            `${hero.name} ativou o conjunto ${setDef.name}! (${setDef.description})`
+          );
+        }
+      }
+    } else if (prevActive.has(setDef.id)) {
+      applyArtifactBonus(hero, setDef.bonus, -1);
+    }
+  }
+
+  hero.activeArtifactSetIds = nextActive;
   hero.maxMovement = getHeroMaxMovement(hero);
 }
 
@@ -1163,6 +1227,7 @@ export function equipArtifactFromBackpack(
   }
   hero.artifacts.push(art);
   applyArtifactBonus(hero, art.bonus, 1);
+  reconcileHeroArtifactSets(hero, state);
   return state;
 }
 
@@ -1179,6 +1244,7 @@ export function unequipArtifact(
   if (!art) return state;
   hero.artifacts.splice(slotIndex, 1);
   applyArtifactBonus(hero, art.bonus, -1);
+  reconcileHeroArtifactSets(hero, state);
   hero.artifactBackpack.push(art);
   return state;
 }
@@ -2142,6 +2208,7 @@ export function exchangeHeroArtifact(
     if (!art) return state;
     srcHero.artifacts.splice(index, 1);
     applyArtifactBonus(srcHero, art.bonus, -1);
+    reconcileHeroArtifactSets(srcHero, state);
     dstHero.artifactBackpack.push(art);
     addEvent(state, `${srcHero.name} entregou ${art.name} para ${dstHero.name}.`);
   } else {

@@ -19,6 +19,9 @@ import type {
   WarMachineId,
 } from './gameTypes.ts';
 import { hexKey } from './hexMath.ts';
+import { ARTIFACTS, ARTIFACT_SETS, getHeroArtifactSetProgress } from './artifactsData.ts';
+
+export { ARTIFACTS, ARTIFACT_SETS, getHeroArtifactSetProgress };
 
 /**
  * ============================================================================
@@ -129,50 +132,6 @@ export const SECONDARY_SKILLS: Record<
   },
 };
 
-export const ARTIFACTS: Record<string, ArtifactDef> = {
-  blade_of_erathia: {
-    id: 'blade_of_erathia',
-    name: 'Espada do Julgamento',
-    slot: 'weapon',
-    bonus: { attack: 3, defense: 1 },
-    description: '+3 Ataque e +1 Defesa ao portador.',
-  },
-  shield_of_dwarves: {
-    id: 'shield_of_dwarves',
-    name: 'Escudo dos Reis Anões',
-    slot: 'shield',
-    bonus: { defense: 3 },
-    description: '+3 Defesa ao herói em combate.',
-  },
-  helm_of_chaos: {
-    id: 'helm_of_chaos',
-    name: 'Elmo de Alabastro',
-    slot: 'helmet',
-    bonus: { knowledge: 3 },
-    description: '+3 Conhecimento (+30 Mana máxima).',
-  },
-  breastplate_brimstone: {
-    id: 'breastplate_brimstone',
-    name: 'Peitoral de Enxofre',
-    slot: 'armor',
-    bonus: { spellPower: 3 },
-    description: '+3 Poder Mágico em conjurações.',
-  },
-  boots_speed: {
-    id: 'boots_speed',
-    name: 'Capa da Velocidade',
-    slot: 'cape',
-    bonus: { movement: 3, morale: 1 },
-    description: '+3 Movimento no mapa e +1 Moral.',
-  },
-  ring_vitality: {
-    id: 'ring_vitality',
-    name: 'Anel do Destino',
-    slot: 'ring',
-    bonus: { luck: 2, attack: 1 },
-    description: '+2 Sorte e +1 Ataque.',
-  },
-};
 
 export const WAR_MACHINES: Record<WarMachineId, WarMachineDef> = {
   ballista: {
@@ -4623,6 +4582,28 @@ export function generateStrategicMap(
   };
 
   const artifactIds = Object.keys(ARTIFACTS);
+  let artifactDeckRound = 0;
+  const shuffleArtifactDeck = (round: number): string[] => {
+    const deck = [...artifactIds];
+    for (let i = deck.length - 1; i > 0; i--) {
+      const j = Math.floor(hash2D(i, round + 17, seed + 1301) * (i + 1));
+      const tmp = deck[i];
+      deck[i] = deck[j];
+      deck[j] = tmp;
+    }
+    return deck;
+  };
+  let artifactDeck = shuffleArtifactDeck(artifactDeckRound);
+  let artifactCursor = 0;
+  const drawUniqueArtifactId = (): string => {
+    if (artifactCursor >= artifactDeck.length) {
+      artifactDeckRound++;
+      artifactDeck = shuffleArtifactDeck(artifactDeckRound);
+      artifactCursor = 0;
+    }
+    return artifactDeck[artifactCursor++];
+  };
+
   const artifactRankById: Record<string, number> = {};
   const sortedArtifactIds = [...artifactIds].sort(
     (a, b) => scoreArtifactValue(ARTIFACTS[b]) - scoreArtifactValue(ARTIFACTS[a])
@@ -4718,7 +4699,7 @@ export function generateStrategicMap(
         label: 'Santuário Arcano',
       });
     } else {
-      const artId = artifactIds[i % artifactIds.length];
+      const artId = drawUniqueArtifactId();
       const artPlan = getArtifactGuardTier(artId, hash2D(i, 41, seed + 821));
       const g = pickMixedGuard(
         artPlan.tier,
@@ -4747,7 +4728,7 @@ export function generateStrategicMap(
     const cy = Math.round(6 + hash2D(i, 23, seed + 881) * (height - 12));
     const pos = findOpenNear(cx, cy, 0, 9, seed + i * 17 + 901);
     if (!pos) continue;
-    const artId = artifactIds[(i * 3 + 1) % artifactIds.length];
+    const artId = drawUniqueArtifactId();
     const artDef = ARTIFACTS[artId];
     const createdArt = addObj({
       type: 'artifact_relic',
