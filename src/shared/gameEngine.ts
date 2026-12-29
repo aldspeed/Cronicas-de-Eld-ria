@@ -78,6 +78,7 @@ export interface PlayerSetupConfig {
   id?: string;
   slot: number;
   name: string;
+  color?: string;
   faction: FactionId;
   control: PlayerControlType;
   portrait?: HeroPortraitKey;
@@ -176,7 +177,7 @@ export function createGameFromMap(
       id: cfg.id || `p_${cfg.slot + 1}`,
       slot: cfg.slot,
       name: cfg.name,
-      color: PLAYER_COLORS[idx % PLAYER_COLORS.length],
+      color: cfg.color || PLAYER_COLORS[idx % PLAYER_COLORS.length],
       faction: cfg.faction,
       control: cfg.control,
       resources: {
@@ -313,7 +314,11 @@ export function createGameFromMap(
     collected: false,
   }));
 
-  const firstHero = heroes.find((h) => h.ownerId === players[0].id) || null;
+  const firstHumanIdx = players.findIndex((p) => p.control === 'human');
+  const startPlayerIdx = firstHumanIdx >= 0 ? firstHumanIdx : 0;
+  const startPlayer = players[startPlayerIdx];
+  const firstHero =
+    heroes.find((h) => h.ownerId === startPlayer.id) || heroes[0] || null;
 
   return {
     id: uid('game'),
@@ -328,7 +333,7 @@ export function createGameFromMap(
     month: 1,
     weekAnnouncement: null,
     players,
-    activePlayerIndex: 0,
+    activePlayerIndex: startPlayerIdx,
     selectedHeroId: firstHero ? firstHero.id : null,
     tiles: map.tiles,
     castles,

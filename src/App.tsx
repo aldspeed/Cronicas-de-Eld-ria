@@ -173,6 +173,7 @@ export default function App() {
   const [playerSlots, setPlayerSlots] = useState<
     {
       name: string;
+      color: string;
       faction: FactionId;
       portrait: HeroPortraitKey;
       mountSkin: string;
@@ -181,6 +182,7 @@ export default function App() {
   >(() =>
     DEFAULT_SLOT_FACTIONS.map((f, idx) => ({
       name: FACTIONS[f].defaultHeroName,
+      color: PLAYER_COLORS[idx % PLAYER_COLORS.length],
       faction: f,
       portrait: FACTIONS[f].defaultPortrait,
       mountSkin: DEFAULT_SLOT_MOUNTS[idx] || `hero_${f}`,
@@ -191,6 +193,7 @@ export default function App() {
     idx: number,
     patch: Partial<{
       name: string;
+      color: string;
       faction: FactionId;
       portrait: HeroPortraitKey;
       mountSkin: string;
@@ -198,6 +201,17 @@ export default function App() {
     }>
   ) => {
     setPlayerSlots((prev) => prev.map((s, i) => (i === idx ? { ...s, ...patch } : s)));
+  };
+  const setPlayerSlotColor = (idx: number, chosenColor: string) => {
+    setPlayerSlots((prev) => {
+      const currentColor = prev[idx]?.color;
+      if (!currentColor || currentColor === chosenColor) return prev;
+      return prev.map((s, i) => {
+        if (i === idx) return { ...s, color: chosenColor };
+        if (s.color === chosenColor) return { ...s, color: currentColor };
+        return s;
+      });
+    });
   };
   const applyModePreset = (nextMode: 'solo' | 'hotseat') => {
     setSetupMode(nextMode);
@@ -442,6 +456,7 @@ export default function App() {
       return {
         slot,
         name: s.control === 'ai' ? `${baseName} (IA)` : baseName,
+        color: s.color,
         faction: s.faction,
         control: s.control,
         portrait: s.portrait,
@@ -466,7 +481,9 @@ export default function App() {
     setPendingSpellCast(null);
     setReplayQueue([]);
     lastReplayRef.current = state.lastTurnReplay;
-    const firstHero = state.heroes.find((h) => h.ownerId === state.players[0].id);
+    const startPlayer = state.players[state.activePlayerIndex] || state.players[0];
+    const firstHero =
+      state.heroes.find((h) => h.ownerId === startPlayer.id) || state.heroes[0];
     if (firstHero) setFocusHex({ q: firstHero.q, r: firstHero.r, nonce: Date.now(), instant: true });
     setScreen('playing');
     soundFx.playTurnStart();
@@ -506,7 +523,8 @@ export default function App() {
     if (!gameState) return '';
     if (gameState.mode === 'online') return clientIdRef.current;
     if (gameState.mode === 'hotseat') return activePlayer?.id || gameState.players[0].id;
-    return gameState.players[0].id;
+    const firstHuman = gameState.players.find((p) => p.control === 'human');
+    return firstHuman ? firstHuman.id : gameState.players[0].id;
   }, [gameState, activePlayer]);
 
   const viewingPlayer =
@@ -2771,7 +2789,7 @@ export default function App() {
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {playerSlots.slice(0, playerCount).map((slotCfg, idx) => {
               const f = FACTIONS[slotCfg.faction];
-              const slotColor = PLAYER_COLORS[idx % PLAYER_COLORS.length];
+              const slotColor = slotCfg.color || PLAYER_COLORS[idx % PLAYER_COLORS.length];
               const isAi = slotCfg.control === 'ai';
               const humanCount = playerSlots.slice(0, playerCount).filter((s) => s.control === 'human').length;
               const lockHuman = !isAi && humanCount <= 1;
@@ -2782,10 +2800,30 @@ export default function App() {
                   className="homm-panel p-4 space-y-2.5"
                   style={{ borderTop: `3px solid ${slotColor}` }}
                 >
-                  <div className="flex items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2 text-xs font-display font-bold" style={{ color: slotColor }}>
                       <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: slotColor }} />
                       Jogador {idx + 1}
+                    </div>
+                    <div className="flex items-center gap-1" title="Escolher cor do jogador">
+                      {PLAYER_COLORS.map((hex) => {
+                        const selectedColor = slotColor === hex;
+                        return (
+                          <button
+                            key={hex}
+                            type="button"
+                            onClick={() => setPlayerSlotColor(idx, hex)}
+                            aria-label={`Cor ${hex} para Jogador ${idx + 1}`}
+                            title={`Escolher esta cor`}
+                            className={`w-4 h-4 rounded-full cursor-pointer transition-transform ${
+                              selectedColor
+                                ? 'ring-2 ring-[#FFF2CE] scale-115'
+                                : 'opacity-70 hover:opacity-100 border border-black/60'
+                            }`}
+                            style={{ backgroundColor: hex }}
+                          />
+                        );
+                      })}
                     </div>
                     <div className="flex items-center gap-1">
                       <button
