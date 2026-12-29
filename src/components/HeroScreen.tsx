@@ -13,7 +13,7 @@ import {
 } from 'lucide-react';
 import { getCreatureEffectiveDef, getSpellEffectInfo, SECONDARY_SKILLS, SPELLS, WAR_MACHINES } from '../shared/gameData.ts';
 import type { ArtifactSlot, Hero, WarMachineId } from '../shared/gameTypes.ts';
-import { CreatureArt, HeroPortrait, SpellIcon } from './CreatureArt.tsx';
+import { ArtifactIcon, CreatureArt, HeroPortrait, SpellIcon } from './CreatureArt.tsx';
 
 interface HeroScreenProps {
   hero: Hero;
@@ -223,24 +223,24 @@ export const HeroScreen: React.FC<HeroScreenProps> = ({
                       type="button"
                       disabled={!canControl || !art}
                       onClick={() => art && onUnequipArtifact(hero.id, artIndex)}
-                      className={`homm-slot p-2 text-center min-h-[68px] flex flex-col justify-center ${
+                      title={art ? `${art.name} — ${art.description}` : `${label} (Vazio)`}
+                      aria-label={art ? art.name : label}
+                      className={`homm-slot p-2 text-center min-h-[82px] flex flex-col items-center justify-center gap-1 ${
                         art
                           ? 'border-[#D4AF37] hover:bg-[#2F2114] cursor-pointer'
                           : 'cursor-default'
                       }`}
                     >
-                      <div className="text-[10px] text-[#9E8A68]">{label}</div>
+                      <div className="text-[9.5px] text-[#9E8A68] leading-none">{label}</div>
                       {art ? (
-                        <>
-                          <div className="text-[11px] font-semibold text-[#F5D677] leading-tight mt-0.5">
-                            {art.name}
-                          </div>
-                          <div className="text-[10px] text-[#D0BB95] mt-0.5 line-clamp-1">
-                            {art.description}
-                          </div>
-                        </>
+                        <ArtifactIcon
+                          artifactId={art.id}
+                          name={art.name}
+                          size={48}
+                          className="border-[#D4AF37]/90 shadow-md"
+                        />
                       ) : (
-                        <div className="text-[10px] text-[#5C4B32] mt-1">Vazio</div>
+                        <div className="text-[10px] text-[#5C4B32] mt-2">Vazio</div>
                       )}
                     </button>
                   );
@@ -262,21 +262,18 @@ export const HeroScreen: React.FC<HeroScreenProps> = ({
               {hero.artifactBackpack.length === 0 ? (
                 <p className="text-xs text-[#9C8866]">Nenhum artefato guardado na mochila.</p>
               ) : (
-                <div className="grid grid-cols-2 gap-2">
+                <div className="flex flex-wrap gap-2">
                   {hero.artifactBackpack.map((art, idx) => (
                     <button
                       key={`${art.id}_${idx}`}
                       type="button"
                       disabled={!canControl}
                       onClick={() => onEquipArtifact(hero.id, idx)}
-                      className="homm-slot p-2 text-left hover:border-[#F5D677] cursor-pointer"
+                      title={`${art.name} — ${art.description}`}
+                      aria-label={art.name}
+                      className="homm-slot p-1.5 flex items-center justify-center hover:border-[#F5D677] cursor-pointer transition-transform hover:scale-105"
                     >
-                      <div className="text-[11px] font-semibold text-[#F5D677] truncate">
-                        {art.name}
-                      </div>
-                      <div className="text-[10px] text-[#C8B288] line-clamp-1 mt-0.5">
-                        {art.description}
-                      </div>
+                      <ArtifactIcon artifactId={art.id} name={art.name} size={46} />
                     </button>
                   ))}
                 </div>

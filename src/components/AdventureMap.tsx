@@ -26,7 +26,7 @@ import {
   type MicroPropKey,
   propHash,
 } from '../shared/hexMath.ts';
-import { useSpriteUrl } from '../utils/spriteLoader.ts';
+import { SPRITE_REGISTRY, useSpriteUrl } from '../utils/spriteLoader.ts';
 import { ArticulatedSvgSprite, HeroPortrait, SvgSprite } from './CreatureArt.tsx';
 
 export interface MapViewportRect {
@@ -1518,7 +1518,12 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
           detail: art
             ? art.description
             : 'Fortalece o Poder Mágico ou Conhecimento do herói que alcançá-lo.',
-          spriteKey: obj.type === 'artifact_relic' ? 'prop_artifact_relic' : 'prop_shrine',
+          spriteKey:
+            obj.type === 'artifact_relic'
+              ? obj.artifactId && SPRITE_REGISTRY[`artifact_${obj.artifactId}`]
+                ? `artifact_${obj.artifactId}`
+                : 'prop_artifact_relic'
+              : 'prop_shrine',
           footnote:
             obj.type === 'artifact_relic'
               ? linkedGuard
@@ -2673,10 +2678,19 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
 
                       {(obj.type === 'shrine_power' || obj.type === 'artifact_relic') && (
                         <g>
-                          <ellipse cx={x + 2.5} cy={y + 12.5} rx="15" ry="4.4" fill="url(#castShadow)" />
-                          <ellipse cx={x} cy={y + 12.5} rx="12.5" ry="3.8" fill="url(#groundAO)" />
+                          <ellipse cx={x + 2.5} cy={y + 12.5} rx={obj.type === 'artifact_relic' ? 13 : 15} ry="4.4" fill="url(#castShadow)" />
+                          <ellipse cx={x} cy={y + 12.5} rx={obj.type === 'artifact_relic' ? 10.5 : 12.5} ry="3.8" fill="url(#groundAO)" />
+                          {obj.type === 'artifact_relic' && (
+                            <ellipse cx={x} cy={y + 9} rx="14" ry="7" fill="#FDE047" opacity="0.16" />
+                          )}
                           <SvgSprite
-                            spriteKey={obj.type === 'artifact_relic' ? 'prop_artifact_relic' : 'prop_shrine'}
+                            spriteKey={
+                              obj.type === 'artifact_relic'
+                                ? obj.artifactId && SPRITE_REGISTRY[`artifact_${obj.artifactId}`]
+                                  ? `artifact_${obj.artifactId}`
+                                  : 'prop_artifact_relic'
+                                : 'prop_shrine'
+                            }
                             x={x - 21}
                             y={y + 14 - 42}
                             width={42}

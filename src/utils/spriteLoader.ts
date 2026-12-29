@@ -35,6 +35,8 @@ const SHEET_DECOR_NATURE = '/src/assets/images/sheet_decor_nature_1798295586166.
 const SHEET_DECOR_LANDMARKS = '/src/assets/images/sheet_decor_landmarks_1798295586301.jpg';
 const SHEET_TREES_EXTRA = '/src/assets/images/trees_extra_clean_1798402546602.jpg';
 const SHEET_MOUNTAINS_EXTRA = '/src/assets/images/mountains_extra_clean_1798402546459.jpg';
+const SHEET_ARTIFACTS_A = '/src/assets/images/artifacts_sheet_a_1798571126610.jpg';
+const SHEET_ARTIFACTS_B = '/src/assets/images/artifacts_sheet_b_1798571127264.jpg';
 
 export type SpriteSpec = {
   sheet: string;
@@ -115,6 +117,14 @@ export const SPRITE_REGISTRY: Record<string, SpriteSpec> = {
   prop_sulfur_pile: { sheet: SHEET_RESOURCES_C, cols: 2, rows: 2, col: 1, row: 0, ground: true },
   prop_crystal_pile: { sheet: SHEET_RESOURCES_C, cols: 2, rows: 2, col: 0, row: 1, ground: true },
   prop_artifact_relic: { sheet: SHEET_RESOURCES_C, cols: 2, rows: 2, col: 1, row: 1, ground: true },
+
+  // Painted Artifact Icons (2x2 sheets on solid white)
+  artifact_blade_of_erathia: { sheet: SHEET_ARTIFACTS_A, cols: 2, rows: 2, col: 0, row: 0, ground: true },
+  artifact_shield_of_dwarves: { sheet: SHEET_ARTIFACTS_A, cols: 2, rows: 2, col: 1, row: 0, ground: true },
+  artifact_helm_of_chaos: { sheet: SHEET_ARTIFACTS_A, cols: 2, rows: 2, col: 0, row: 1, ground: true },
+  artifact_breastplate_brimstone: { sheet: SHEET_ARTIFACTS_A, cols: 2, rows: 2, col: 1, row: 1, ground: true },
+  artifact_boots_speed: { sheet: SHEET_ARTIFACTS_B, cols: 2, rows: 2, col: 0, row: 0, ground: true },
+  artifact_ring_vitality: { sheet: SHEET_ARTIFACTS_B, cols: 2, rows: 2, col: 1, row: 0, ground: true },
 
   // Painted Landmarks (Sheet B)
   prop_waterwheel: { sheet: SHEET_LANDMARKS_B, cols: 2, rows: 2, col: 0, row: 0, ground: true },

@@ -80,6 +80,43 @@ export const SpellIcon: React.FC<SpellIconProps> = ({
   );
 };
 
+interface ArtifactIconProps {
+  artifactId: string;
+  name?: string;
+  size?: number;
+  className?: string;
+}
+
+export const ArtifactIcon: React.FC<ArtifactIconProps> = ({
+  artifactId,
+  name,
+  size = 44,
+  className = '',
+}) => {
+  const specificKey = `artifact_${artifactId}`;
+  const spriteKey = SPRITE_REGISTRY[specificKey] ? specificKey : 'prop_artifact_relic';
+  const spriteUrl = useSpriteUrl(spriteKey);
+
+  return (
+    <div
+      style={{ width: size, height: size }}
+      className={`relative shrink-0 rounded-xs overflow-hidden bg-gradient-to-b from-[#2A1D12] to-[#140D07] border border-[#A07D36]/80 shadow-[inset_0_0_8px_rgba(0,0,0,0.65)] flex items-center justify-center p-1 ${className}`}
+    >
+      {spriteUrl ? (
+        <img
+          src={spriteUrl}
+          alt={name || artifactId}
+          referrerPolicy="no-referrer"
+          draggable={false}
+          className="w-full h-full object-contain select-none pointer-events-none drop-shadow-[0_1px_2px_rgba(0,0,0,0.75)]"
+        />
+      ) : (
+        <Sparkles className="w-1/2 h-1/2 text-[#F5D677]/70" aria-hidden="true" />
+      )}
+    </div>
+  );
+};
+
 interface SvgSpriteProps {
   spriteKey: string;
   x: number;

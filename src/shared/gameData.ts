@@ -4275,8 +4275,9 @@ export function generateStrategicMap(
   };
 
   /**
-   * Places a pure guardian stack on an adjacent FRONT (south) or SIDE (east/west) hex
-   * relative to `target`, never overlapping on top of the mine/artifact itself.
+   * Places a pure guardian stack on an adjacent entrance hex relative to `target`.
+   * For defended mines and artifacts, surrounds the other 5 flanks with natural forest
+   * barriers so the player must defeat the guardian mob to gain access.
    */
   const placeGuardNearObject = (
     target: MapObject,
@@ -4284,13 +4285,29 @@ export function generateStrategicMap(
     count: number
   ): boolean => {
     const dirs = (target.r & 1) === 0 ? evenDirs : oddDirs;
-    // Order: SW (d=4), SE (d=5) [front/south first], then E (d=0), W (d=3) [sides]
-    const frontSideDirs = [4, 5, 0, 3];
-    for (const d of frontSideDirs) {
+    const shouldEnclose =
+      target.type.startsWith('mine_') || target.type === 'artifact_relic';
+
+    // Prefer a road-adjacent side first so no road sneaks around the back, then front/south (SW/SE), then sides (E/W), then back (NE/NW)
+    const baseOrder = [4, 5, 0, 3, 1, 2];
+    const roadDirs: number[] = [];
+    const nonRoadDirs: number[] = [];
+    for (const d of baseOrder) {
       const nq = target.q + dirs[d][0];
       const nr = target.r + dirs[d][1];
       if (nq < 2 || nq >= width - 2 || nr < 2 || nr >= height - 2) continue;
-      if (nr < target.r) continue;
+      if (tiles[nr * width + nq].terrain === 'road') roadDirs.push(d);
+      else nonRoadDirs.push(d);
+    }
+    const orderedDirs = [...roadDirs, ...nonRoadDirs];
+
+    let chosenDir = -1;
+    let guardQ = -1;
+    let guardR = -1;
+    for (const d of orderedDirs) {
+      const nq = target.q + dirs[d][0];
+      const nr = target.r + dirs[d][1];
+      if (!shouldEnclose && nr < target.r) continue;
       const nIdx = nr * width + nq;
       if (used.has(nIdx)) continue;
       const nt = tiles[nIdx].terrain;
@@ -4298,19 +4315,70 @@ export function generateStrategicMap(
       if (nt === 'mountain' || nt === 'forest') {
         tiles[nIdx].terrain = homeGround;
       }
-      addObj({
-        type: 'resource_pile',
-        q: nq,
-        r: nr,
-        resourceType: 'gold',
-        resourceAmount: 0,
-        label: '',
-        guardsObjectId: target.id,
-        guardedBy: [{ creatureId, count }],
-      });
-      return true;
+      chosenDir = d;
+      guardQ = nq;
+      guardR = nr;
+      break;
     }
-    return false;
+
+    if (chosenDir === -1) return false;
+
+    addObj({
+      type: 'resource_pile',
+      q: guardQ,
+      r: guardR,
+      resourceType: 'gold',
+      resourceAmount: 0,
+      label: '',
+      guardsObjectId: target.id,
+      guardedBy: [{ creatureId, count }],
+    });
+
+    if (shouldEnclose) {
+      // Seal all other adjacent flanks with forest so the guardian mob blocks the sole entrance
+      for (let d = 0; d < 6; d++) {
+        if (d === chosenDir) continue;
+        const nq = target.q + dirs[d][0];
+        const nr = target.r + dirs[d][1];
+        if (nq < 1 || nq >= width - 1 || nr < 1 || nr >= height - 1) continue;
+        const nIdx = nr * width + nq;
+        if (used.has(nIdx)) continue;
+        const nt = tiles[nIdx].terrain;
+        if (nt === 'road' || nt === 'water' || nt === 'mountain' || nt === 'forest') continue;
+        tiles[nIdx].terrain = 'forest';
+      }
+
+      // Guarantee the guardian entrance hex itself connects outward to open terrain
+      const gDirs = (guardR & 1) === 0 ? evenDirs : oddDirs;
+      let hasOuterExit = false;
+      let fallbackOpenQ = -1;
+      let fallbackOpenR = -1;
+      let bestDistSq = -1;
+      for (let d = 0; d < 6; d++) {
+        const eq = guardQ + gDirs[d][0];
+        const er = guardR + gDirs[d][1];
+        if (eq === target.q && er === target.r) continue;
+        if (eq < 2 || eq >= width - 2 || er < 2 || er >= height - 2) continue;
+        const et = tiles[er * width + eq].terrain;
+        if (et !== 'mountain' && et !== 'water' && et !== 'forest') {
+          hasOuterExit = true;
+          break;
+        }
+        if (et === 'forest' && !used.has(er * width + eq)) {
+          const distSq = (eq - target.q) * (eq - target.q) + (er - target.r) * (er - target.r);
+          if (distSq > bestDistSq) {
+            bestDistSq = distSq;
+            fallbackOpenQ = eq;
+            fallbackOpenR = er;
+          }
+        }
+      }
+      if (!hasOuterExit && fallbackOpenQ !== -1) {
+        tiles[fallbackOpenR * width + fallbackOpenQ].terrain = homeGround;
+      }
+    }
+
+    return true;
   };
 
   const starterSpecs: {

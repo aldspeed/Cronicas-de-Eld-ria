@@ -15,7 +15,7 @@ import {
 import { getCreatureEffectiveDef, getSpellEffectInfo, SPELLS } from '../shared/gameData.ts';
 import { getHeroMaxLearnableSpellLevel } from '../shared/gameEngine.ts';
 import type { ArtifactDef, ArtifactSlot, Hero, SpellId } from '../shared/gameTypes.ts';
-import { CreatureArt, HeroPortrait, SpellIcon } from './CreatureArt.tsx';
+import { ArtifactIcon, CreatureArt, HeroPortrait, SpellIcon } from './CreatureArt.tsx';
 
 type ExchangeTab = 'army' | 'artifacts' | 'spells';
 
@@ -288,15 +288,18 @@ export const HeroExchangeModal: React.FC<HeroExchangeModalProps> = ({
                   key={`${art.id}_eq_${idx}`}
                   className="flex items-center justify-between gap-2 bg-[#23180F] border border-[#6E5225] px-2 py-1.5"
                 >
-                  <div className="min-w-0">
-                    <div className="text-[11.5px] font-bold text-[#F6E2A2] truncate">
-                      {art.name}{' '}
-                      <span className="text-[9.5px] font-normal text-[#A99573]">
-                        ({SLOT_LABEL[art.slot]})
-                      </span>
-                    </div>
-                    <div className="text-[9.5px] font-mono-nums text-[#8CE07A]">
-                      {formatArtifactBonus(art)}
+                  <div
+                    className="flex items-center gap-2 min-w-0"
+                    title={`${art.name} (${SLOT_LABEL[art.slot]}) — ${formatArtifactBonus(art)}`}
+                  >
+                    <ArtifactIcon artifactId={art.id} name={art.name} size={38} />
+                    <div className="min-w-0">
+                      <div className="text-[9.5px] text-[#A99573] leading-tight">
+                        {SLOT_LABEL[art.slot]}
+                      </div>
+                      <div className="text-[10px] font-mono-nums text-[#8CE07A] leading-tight truncate">
+                        {formatArtifactBonus(art)}
+                      </div>
                     </div>
                   </div>
                   {canControl && (
@@ -350,15 +353,18 @@ export const HeroExchangeModal: React.FC<HeroExchangeModalProps> = ({
                   key={`${art.id}_bp_${idx}`}
                   className="flex items-center justify-between gap-2 bg-[#1A120B] border border-[#5A4320] px-2 py-1.5"
                 >
-                  <div className="min-w-0">
-                    <div className="text-[11.5px] font-bold text-[#EED9A8] truncate">
-                      {art.name}{' '}
-                      <span className="text-[9.5px] font-normal text-[#A99573]">
-                        ({SLOT_LABEL[art.slot]})
-                      </span>
-                    </div>
-                    <div className="text-[9.5px] font-mono-nums text-[#8CE07A]">
-                      {formatArtifactBonus(art)}
+                  <div
+                    className="flex items-center gap-2 min-w-0"
+                    title={`${art.name} (${SLOT_LABEL[art.slot]}) — ${formatArtifactBonus(art)}`}
+                  >
+                    <ArtifactIcon artifactId={art.id} name={art.name} size={38} />
+                    <div className="min-w-0">
+                      <div className="text-[9.5px] text-[#A99573] leading-tight">
+                        {SLOT_LABEL[art.slot]}
+                      </div>
+                      <div className="text-[10px] font-mono-nums text-[#8CE07A] leading-tight truncate">
+                        {formatArtifactBonus(art)}
+                      </div>
                     </div>
                   </div>
                   {canControl && (

@@ -981,7 +981,10 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
 
   return (
     <div
-      onContextMenu={(e) => e.preventDefault()}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        if (selectedSpell) setSelectedSpell(null);
+      }}
       className="fixed inset-0 z-50 bg-black/90 flex items-center justify-center p-1.5 sm:p-2.5"
     >
       <div className="w-full max-w-[1440px] h-[97vh] homm-frame-border homm-panel flex flex-col overflow-hidden">
@@ -1089,6 +1092,10 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
           className="relative flex-1 min-h-0 overflow-hidden bg-[#0C0906]"
           onContextMenu={(e) => {
             e.preventDefault();
+            if (selectedSpell) {
+              setSelectedSpell(null);
+              return;
+            }
             setInspectedUnitUid(null);
           }}
         >
@@ -1209,6 +1216,9 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
                 {selectedSpellEffect && (
                   <strong className="ml-1.5 text-amber-200">· {selectedSpellEffect.label}</strong>
                 )}
+              </span>
+              <span className="text-[10px] text-[#D8C59B]/90 hidden sm:inline">
+                (Botão direito cancela)
               </span>
               <button
                 type="button"
@@ -1707,6 +1717,10 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
                     onContextMenu={(e) => {
                       e.preventDefault();
                       e.stopPropagation();
+                      if (selectedSpell) {
+                        setSelectedSpell(null);
+                        return;
+                      }
                       setInspectedUnitUid(unit ? unit.uid : null);
                     }}
                     onTouchStart={(e) => {
@@ -1993,6 +2007,10 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
                   onContextMenu={(e) => {
                     e.preventDefault();
                     e.stopPropagation();
+                    if (selectedSpell) {
+                      setSelectedSpell(null);
+                      return;
+                    }
                     setInspectedUnitUid(unit.uid);
                   }}
                   onTouchStart={(e) => {
@@ -2458,85 +2476,152 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
             </div>
           </div>
 
-          {/* Spellbook Drawer (All 12 Spells) */}
-          {spellDrawerOpen && activeHero && (
-            <div className="absolute bottom-3 left-3 right-3 z-20 homm-parchment p-4 shadow-2xl max-w-4xl mx-auto max-h-[60%] overflow-y-auto">
-              <div className="flex items-center justify-between mb-2.5 border-b border-[#8C6D2E]/50 pb-1.5">
-                <span className="font-display font-bold text-sm text-[#3B2310]">
-                  Grimório de {activeHero.name} · Mana: {activeHero.mana}/{activeHero.maxMana} ({activeHero.spells.length} magias)
-                </span>
+          {/* Open Leather-Bound Combat Spellbook */}
+          {spellDrawerOpen && activeHero && (() => {
+            const halfIdx = Math.ceil(activeHero.spells.length / 2);
+            const leftSpells = activeHero.spells.slice(0, halfIdx);
+            const rightSpells = activeHero.spells.slice(halfIdx);
+
+            const renderSpellPageEntry = (spId: SpellId) => {
+              const sp = SPELLS[spId];
+              const enoughMana = activeHero.mana >= sp.manaCost;
+              const effect = getSpellEffectInfo(spId, activeHero.spellPower);
+              const toneClass =
+                effect.tone === 'damage'
+                  ? 'bg-[#7F1D1D] text-[#FEE2E2] border-[#991B1B]'
+                  : effect.tone === 'heal'
+                  ? 'bg-[#14532D] text-[#DCFCE7] border-[#166534]'
+                  : effect.tone === 'buff'
+                  ? 'bg-[#1E3A8A] text-[#DBEAFE] border-[#1D4ED8]'
+                  : 'bg-[#581C87] text-[#F3E8FF] border-[#6B21A8]';
+              return (
                 <button
+                  key={spId}
                   type="button"
+                  disabled={!enoughMana}
+                  title={`${sp.name} — ${sp.description}`}
                   onClick={() => {
+                    setSelectedSpell(spId);
                     setSpellDrawerOpen(false);
-                    setSelectedSpell(null);
                   }}
-                  className="text-xs font-bold text-[#6E4014] hover:text-black cursor-pointer"
+                  className={`p-2 flex flex-col items-center text-center border rounded-xs cursor-pointer disabled:opacity-40 transition-all ${
+                    selectedSpell === spId
+                      ? 'bg-[#C99B3B]/35 border-[#6E4410] ring-2 ring-[#A87520]'
+                      : 'bg-[#F8ECCF]/65 border-[#B5925A]/75 hover:bg-[#FFF6DD] hover:border-[#7A521E]'
+                  }`}
                 >
-                  Fechar
-                </button>
-              </div>
-              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2">
-                {activeHero.spells.map((spId) => {
-                  const sp = SPELLS[spId];
-                  const enoughMana = activeHero.mana >= sp.manaCost;
-                  const effect = getSpellEffectInfo(spId, activeHero.spellPower);
-                  const toneClass =
-                    effect.tone === 'damage'
-                      ? 'bg-[#7F1D1D] text-[#FEE2E2] border-[#991B1B]'
-                      : effect.tone === 'heal'
-                      ? 'bg-[#14532D] text-[#DCFCE7] border-[#166534]'
-                      : effect.tone === 'buff'
-                      ? 'bg-[#1E3A8A] text-[#DBEAFE] border-[#1D4ED8]'
-                      : 'bg-[#581C87] text-[#F3E8FF] border-[#6B21A8]';
-                  return (
-                    <button
-                      key={spId}
-                      type="button"
-                      disabled={!enoughMana}
-                      onClick={() => setSelectedSpell(spId)}
-                      className={`p-2.5 flex flex-col items-center text-center border rounded-xs cursor-pointer disabled:opacity-40 transition-colors ${
-                        selectedSpell === spId
-                          ? 'bg-[#C99B3B]/35 border-[#5A3A0E] ring-2 ring-[#9C6C1E]'
-                          : 'bg-[#F5E6C4]/75 border-[#9B7B47] hover:bg-[#FFF3D1]'
-                      }`}
+                  <div className="relative mb-1">
+                    <SpellIcon spellId={spId} name={sp.name} size={46} className="shadow-md" />
+                    <span
+                      className="absolute -top-1.5 -right-2 px-1 py-0.5 leading-none font-mono-nums text-[9px] font-bold bg-[#14233C] text-[#7BC4FF] border border-[#5A86C8] rounded-xs shadow"
+                      title="Custo de Mana"
                     >
-                      <div className="relative mb-1.5">
-                        <SpellIcon spellId={spId} name={sp.name} size={56} className="shadow-md" />
-                        <span
-                          className="absolute -top-1.5 -right-2 px-1 py-0.5 leading-none font-mono-nums text-[9.5px] font-bold bg-[#14233C] text-[#7BC4FF] border border-[#5A86C8] rounded-xs shadow"
-                          title="Custo de Mana"
-                        >
-                          {sp.manaCost} MP
-                        </span>
+                      {sp.manaCost} MP
+                    </span>
+                  </div>
+                  <div className="text-[11px] font-display font-bold text-[#2D1A0B] leading-tight line-clamp-1">
+                    {sp.name}
+                  </div>
+                  <span
+                    className={`mt-0.5 px-1.5 py-0.5 text-[9.5px] font-mono-nums font-bold border rounded-xs leading-none ${toneClass}`}
+                  >
+                    {effect.label}
+                  </span>
+                  <div className="text-[9px] text-[#7A5122] font-medium mt-0.5 leading-tight">
+                    Nv.{sp.level} · {sp.element}
+                  </div>
+                </button>
+              );
+            };
+
+            return (
+              <div
+                onClick={() => setSpellDrawerOpen(false)}
+                onContextMenu={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setSpellDrawerOpen(false);
+                  setSelectedSpell(null);
+                }}
+                className="absolute inset-0 z-25 bg-black/50 flex items-center justify-center p-2 sm:p-4"
+              >
+                {/* Book Outer Leather Binding */}
+                <div
+                  onClick={(e) => e.stopPropagation()}
+                  className="relative w-full max-w-4xl max-h-[90%] flex flex-col select-none"
+                >
+                  {/* Soft table shadow under the open tome */}
+                  <div className="relative bg-gradient-to-b from-[#4E2E14] via-[#3A200C] to-[#261407] p-2.5 sm:p-3 rounded-[18px] rounded-b-[22px] border-2 border-[#8C6830] shadow-[0_24px_60px_rgba(0,0,0,0.85),inset_0_2px_0_rgba(245,214,119,0.28)]">
+                    {/* Gilded brass corner clasps */}
+                    <span className="pointer-events-none absolute top-1 left-1 w-5 h-5 border-t-2 border-l-2 border-[#D8B258] rounded-tl-[12px]" />
+                    <span className="pointer-events-none absolute top-1 right-1 w-5 h-5 border-t-2 border-r-2 border-[#D8B258] rounded-tr-[12px]" />
+                    <span className="pointer-events-none absolute bottom-1 left-1 w-5 h-5 border-b-2 border-l-2 border-[#D8B258] rounded-bl-[14px]" />
+                    <span className="pointer-events-none absolute bottom-1 right-1 w-5 h-5 border-b-2 border-r-2 border-[#D8B258] rounded-br-[14px]" />
+
+                    {/* Stacked parchment page edges visible beneath cover */}
+                    <div className="relative flex flex-col sm:flex-row items-stretch rounded-[12px] bg-[#C8AE7D] p-[3px] shadow-[0_4px_0_#9E8252,0_7px_0_#7A6037]">
+                      {/* Left Page */}
+                      <div className="relative flex-1 min-w-0 bg-gradient-to-r from-[#E6CE9D] via-[#F4E4BE] to-[#E2C792] rounded-t-[10px] sm:rounded-tr-none sm:rounded-l-[10px] px-3 sm:px-5 py-3 shadow-[inset_-14px_0_22px_rgba(78,48,18,0.22),inset_4px_0_10px_rgba(110,76,34,0.12)] max-h-[62vh] overflow-y-auto">
+                        <div className="flex items-center justify-between border-b border-[#8C6D2E]/55 pb-1.5 mb-2.5">
+                          <span className="font-display font-bold text-xs sm:text-sm text-[#3B2310]">
+                            Grimório de {activeHero.name}
+                          </span>
+                          <span className="font-mono-nums text-[10.5px] font-bold text-[#1B4A7E]">
+                            Mana: {activeHero.mana}/{activeHero.maxMana}
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-2 gap-2">
+                          {leftSpells.map(renderSpellPageEntry)}
+                        </div>
+                        <div className="mt-2.5 text-center text-[9.5px] font-display italic text-[#7A5930]">
+                          Página I
+                        </div>
                       </div>
-                      <div className="text-xs font-display font-bold text-[#2D1A0B] leading-tight">
-                        {sp.name}
+
+                      {/* Central Leather Spine / Book Gutter */}
+                      <div className="hidden sm:block relative w-5 shrink-0 bg-gradient-to-r from-[#7B5A2C] via-[#2B190B] to-[#7B5A2C] shadow-[inset_0_0_8px_rgba(0,0,0,0.7)]">
+                        {/* Crimson silk ribbon bookmark draping out the bottom */}
+                        <div className="pointer-events-none absolute -bottom-7 left-1/2 -translate-x-1/2 w-3.5 h-10 bg-gradient-to-b from-[#9E1C1C] to-[#6E1111] shadow-md [clip-path:polygon(0_0,100%_0,100%_100%,50%_76%,0_100%)]" />
                       </div>
-                      <span
-                        className={`mt-1 px-1.5 py-0.5 text-[10px] font-mono-nums font-bold border rounded-xs leading-none ${toneClass}`}
-                      >
-                        {effect.label}
-                      </span>
-                      <div className="text-[9.5px] text-[#7A5122] font-medium mt-0.5">
-                        Nv.{sp.level} · {sp.element} ·{' '}
-                        {sp.school === 'heal'
-                          ? 'Cura/Aliado'
-                          : sp.school === 'buff'
-                          ? 'Aliado'
-                          : sp.id === 'fireball'
-                          ? 'Área'
-                          : 'Inimigo'}
+                      <div className="sm:hidden h-2 bg-gradient-to-b from-[#7B5A2C] via-[#2B190B] to-[#7B5A2C]" />
+
+                      {/* Right Page */}
+                      <div className="relative flex-1 min-w-0 bg-gradient-to-l from-[#E6CE9D] via-[#F4E4BE] to-[#E2C792] rounded-b-[10px] sm:rounded-bl-none sm:rounded-r-[10px] px-3 sm:px-5 py-3 shadow-[inset_14px_0_22px_rgba(78,48,18,0.22),inset_-4px_0_10px_rgba(110,76,34,0.12)] max-h-[62vh] overflow-y-auto">
+                        <div className="flex items-center justify-between border-b border-[#8C6D2E]/55 pb-1.5 mb-2.5">
+                          <span className="text-[10.5px] font-display text-[#6B4A22]">
+                            {activeHero.spells.length} magias disponíveis
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSpellDrawerOpen(false);
+                              setSelectedSpell(null);
+                            }}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-display font-bold text-[#6E3510] hover:text-black border border-[#9E7B3C]/60 bg-[#EBD7AD]/70 rounded-xs cursor-pointer"
+                          >
+                            <X className="w-3 h-3" />
+                            Fechar
+                          </button>
+                        </div>
+                        {rightSpells.length > 0 ? (
+                          <div className="grid grid-cols-2 gap-2">
+                            {rightSpells.map(renderSpellPageEntry)}
+                          </div>
+                        ) : (
+                          <div className="h-32 flex items-center justify-center text-xs italic text-[#7A5930]">
+                            Nenhuma magia nesta página.
+                          </div>
+                        )}
+                        <div className="mt-2.5 text-center text-[9.5px] font-display italic text-[#7A5930]">
+                          Página II
+                        </div>
                       </div>
-                      <p className="text-[10px] text-[#594023] line-clamp-2 mt-1 leading-snug">
-                        {sp.description}
-                      </p>
-                    </button>
-                  );
-                })}
+                    </div>
+                  </div>
+                </div>
               </div>
-            </div>
-          )}
+            );
+          })()}
 
           {/* Combat Result Scroll Overlay (waits until final killing blow finishes) */}
           {combat.status !== 'active' && !impactPending && settledCombatEndId === combat.id && (
