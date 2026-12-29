@@ -4241,31 +4241,193 @@ export function generateStrategicMap(
   }
   pruneSmallMountainComponents(6);
 
-  const mineTypes: { type: MapObject['type']; label: string; guard: string; count: number }[] = [
-    { type: 'mine_gold', label: 'Mina de Ouro', guard: 'crusader', count: 8 },
-    { type: 'mine_wood', label: 'Serraria', guard: 'pikeman', count: 14 },
-    { type: 'mine_ore', label: 'Pedreira', guard: 'zombie', count: 14 },
-    { type: 'mine_mercury', label: 'Laboratório de Mercúrio', guard: 'gargoyle', count: 10 },
-    { type: 'mine_sulfur', label: 'Mina de Enxofre', guard: 'wraith', count: 8 },
-    { type: 'mine_crystal', label: 'Caverna de Cristal', guard: 'iron_golem', count: 8 },
-    { type: 'mine_gems', label: 'Mina de Gemas', guard: 'marksman', count: 12 },
+  const mineTypes: {
+    type: MapObject['type'];
+    label: string;
+    valueTier: 'basic' | 'rare' | 'precious';
+  }[] = [
+    { type: 'mine_gold', label: 'Mina de Ouro', valueTier: 'precious' },
+    { type: 'mine_wood', label: 'Serraria', valueTier: 'basic' },
+    { type: 'mine_ore', label: 'Pedreira', valueTier: 'basic' },
+    { type: 'mine_mercury', label: 'Laboratório de Mercúrio', valueTier: 'rare' },
+    { type: 'mine_sulfur', label: 'Mina de Enxofre', valueTier: 'rare' },
+    { type: 'mine_crystal', label: 'Caverna de Cristal', valueTier: 'rare' },
+    { type: 'mine_gems', label: 'Mina de Gemas', valueTier: 'rare' },
   ];
 
   const resourceTypes: ResourceType[] = ['wood', 'ore', 'gold', 'mercury', 'sulfur', 'crystal', 'gems'];
-  const guardPool = [
-    { creatureId: 'pikeman', count: 16 },
-    { creatureId: 'skeleton', count: 22 },
+
+  // Tiered creature pools (tiers 1–7 across all factions) for mixed, balanced encounters
+  type GuardTier = 'weak' | 'mid' | 'strong' | 'elite';
+  type GuardEntry = { creatureId: string; count: number };
+
+  const weakGuards: GuardEntry[] = [
+    { creatureId: 'pikeman', count: 18 },
+    { creatureId: 'skeleton', count: 24 },
     { creatureId: 'zombie', count: 16 },
-    { creatureId: 'marksman', count: 12 },
-    { creatureId: 'griffin', count: 9 },
-    { creatureId: 'wraith', count: 9 },
-    { creatureId: 'iron_golem', count: 8 },
-    { creatureId: 'vampire_lord', count: 5 },
-    { creatureId: 'crusader', count: 7 },
-    { creatureId: 'minotaur_king', count: 5 },
-    { creatureId: 'dread_knight', count: 3 },
+    { creatureId: 'gremlin', count: 26 },
+    { creatureId: 'centaur', count: 18 },
+    { creatureId: 'dwarf', count: 14 },
+    { creatureId: 'imp', count: 24 },
+    { creatureId: 'troglodyte', count: 22 },
+    { creatureId: 'goblin', count: 24 },
+    { creatureId: 'gnoll', count: 20 },
+    { creatureId: 'pixie', count: 26 },
+    { creatureId: 'nymph', count: 24 },
+    { creatureId: 'marksman', count: 13 },
+    { creatureId: 'gargoyle', count: 12 },
+    { creatureId: 'wolf_rider', count: 14 },
+    { creatureId: 'lizardman', count: 13 },
+    { creatureId: 'harpy', count: 12 },
+    { creatureId: 'gog', count: 13 },
+    { creatureId: 'crew_mate', count: 13 },
   ];
+
+  const midGuards: GuardEntry[] = [
+    { creatureId: 'griffin', count: 10 },
+    { creatureId: 'wraith', count: 10 },
+    { creatureId: 'iron_golem', count: 9 },
+    { creatureId: 'wood_elf', count: 10 },
+    { creatureId: 'hell_hound', count: 10 },
+    { creatureId: 'beholder', count: 9 },
+    { creatureId: 'orc', count: 11 },
+    { creatureId: 'serpent_fly', count: 10 },
+    { creatureId: 'pirate', count: 10 },
+    { creatureId: 'crusader', count: 7 },
+    { creatureId: 'vampire_lord', count: 6 },
+    { creatureId: 'mage', count: 7 },
+    { creatureId: 'pegasus', count: 7 },
+    { creatureId: 'demon', count: 8 },
+    { creatureId: 'medusa', count: 7 },
+    { creatureId: 'ogre', count: 7 },
+    { creatureId: 'basilisk', count: 7 },
+    { creatureId: 'stormbird', count: 7 },
+  ];
+
+  const strongGuards: GuardEntry[] = [
+    { creatureId: 'monk', count: 6 },
+    { creatureId: 'lich', count: 5 },
+    { creatureId: 'genie', count: 5 },
+    { creatureId: 'minotaur_king', count: 5 },
+    { creatureId: 'dendroid', count: 6 },
+    { creatureId: 'pit_fiend', count: 5 },
+    { creatureId: 'roc', count: 5 },
+    { creatureId: 'gorgon', count: 5 },
+    { creatureId: 'earth_elemental', count: 6 },
+    { creatureId: 'sea_witch', count: 5 },
+    { creatureId: 'cavalier', count: 3 },
+    { creatureId: 'dread_knight', count: 3 },
+    { creatureId: 'naga_queen', count: 3 },
+    { creatureId: 'unicorn', count: 4 },
+    { creatureId: 'efreet', count: 4 },
+    { creatureId: 'manticore', count: 4 },
+    { creatureId: 'cyclops', count: 4 },
+    { creatureId: 'wyvern', count: 4 },
+    { creatureId: 'nix', count: 3 },
+  ];
+
+  const eliteGuards: GuardEntry[] = [
+    { creatureId: 'dread_knight', count: 4 },
+    { creatureId: 'naga_queen', count: 4 },
+    { creatureId: 'manticore', count: 5 },
+    { creatureId: 'cyclops', count: 5 },
+    { creatureId: 'psychic_elemental', count: 4 },
+    { creatureId: 'ember_drake', count: 3 },
+    { creatureId: 'archangel', count: 1 },
+    { creatureId: 'bone_dragon', count: 2 },
+    { creatureId: 'titan', count: 1 },
+    { creatureId: 'ruby_dragon', count: 1 },
+    { creatureId: 'green_dragon', count: 2 },
+    { creatureId: 'devil', count: 2 },
+    { creatureId: 'black_dragon', count: 1 },
+    { creatureId: 'behemoth', count: 2 },
+    { creatureId: 'hydra', count: 2 },
+    { creatureId: 'phoenix', count: 2 },
+    { creatureId: 'sea_serpent', count: 2 },
+  ];
+
+  const guardPools: Record<GuardTier, GuardEntry[]> = {
+    weak: weakGuards,
+    mid: midGuards,
+    strong: strongGuards,
+    elite: eliteGuards,
+  };
+
+  const pickMixedGuard = (
+    targetTier: GuardTier,
+    rollA: number,
+    rollB: number,
+    countScale = 1
+  ): GuardEntry => {
+    let tier: GuardTier = targetTier;
+    // Allow organic adjacent-tier mixing so encounters feel varied across the map
+    if (targetTier === 'weak') {
+      if (rollA > 0.78) tier = 'mid';
+    } else if (targetTier === 'mid') {
+      if (rollA < 0.22) tier = 'weak';
+      else if (rollA > 0.80) tier = 'strong';
+    } else if (targetTier === 'strong') {
+      if (rollA < 0.18) tier = 'mid';
+      else if (rollA > 0.82) tier = 'elite';
+    } else {
+      if (rollA < 0.25) tier = 'strong';
+    }
+    const pool = guardPools[tier];
+    const base = pool[Math.floor(rollB * pool.length) % pool.length];
+    return {
+      creatureId: base.creatureId,
+      count: Math.max(1, Math.round(base.count * countScale)),
+    };
+  };
+
+  const scoreArtifactValue = (art: ArtifactDef): number => {
+    const b = art.bonus;
+    return (
+      (b.attack ?? 0) * 2.1 +
+      (b.defense ?? 0) * 2.0 +
+      (b.spellPower ?? 0) * 2.4 +
+      (b.knowledge ?? 0) * 2.0 +
+      (b.movement ?? 0) * 2.2 +
+      (b.morale ?? 0) * 1.8 +
+      (b.luck ?? 0) * 1.7
+    );
+  };
+
   const artifactIds = Object.keys(ARTIFACTS);
+  const artifactRankById: Record<string, number> = {};
+  const sortedArtifactIds = [...artifactIds].sort(
+    (a, b) => scoreArtifactValue(ARTIFACTS[b]) - scoreArtifactValue(ARTIFACTS[a])
+  );
+  sortedArtifactIds.forEach((id, idx) => {
+    // Normalized 0 (lowest value) .. 1 (highest value)
+    artifactRankById[id] =
+      sortedArtifactIds.length <= 1
+        ? 1
+        : 1 - idx / (sortedArtifactIds.length - 1);
+  });
+
+  const getArtifactGuardTier = (artId: string, roll: number): { tier: GuardTier; defendChance: number; countScale: number } => {
+    const rank = artifactRankById[artId] ?? 0.5;
+    if (rank >= 0.78) {
+      return {
+        tier: roll > 0.35 ? 'elite' : 'strong',
+        defendChance: 0.96,
+        countScale: 1.05,
+      };
+    }
+    if (rank >= 0.48) {
+      return {
+        tier: roll > 0.45 ? 'strong' : 'mid',
+        defendChance: 0.9,
+        countScale: 0.95,
+      };
+    }
+    return {
+      tier: roll > 0.4 ? 'mid' : 'weak',
+      defendChance: 0.76,
+      countScale: 0.9,
+    };
+  };
 
   const scaleFactor = Math.min(4.5, Math.max(1, width / 120));
   const mineCount = Math.round(58 * scaleFactor);
@@ -4279,9 +4441,11 @@ export function generateStrategicMap(
     const pos = findOpenNear(cx, cy, 0, 10, seed + i * 3);
     if (!pos) continue;
     const m = mineTypes[i % mineTypes.length];
-    // Mix defended (~50%) and undefended (~50%) mines across the realm; guards stand front/side!
-    const isDefended = hash2D(i, 9, seed + 511) < 0.5;
-    const countVariance = 0.8 + hash2D(i, 13, seed + 719) * 0.55;
+    const defendChance = m.valueTier === 'precious' ? 0.72 : m.valueTier === 'rare' ? 0.55 : 0.42;
+    const isDefended = hash2D(i, 9, seed + 511) < defendChance;
+    const baseTier: GuardTier =
+      m.valueTier === 'precious' ? 'strong' : m.valueTier === 'rare' ? 'mid' : 'weak';
+    const countVariance = 0.8 + hash2D(i, 13, seed + 719) * 0.45;
     const createdMine = addObj({
       type: m.type,
       q: pos.q,
@@ -4290,11 +4454,13 @@ export function generateStrategicMap(
       label: m.label,
     });
     if (createdMine && isDefended) {
-      placeGuardNearObject(
-        createdMine,
-        m.guard,
-        Math.max(4, Math.round(m.count * countVariance))
+      const g = pickMixedGuard(
+        baseTier,
+        hash2D(i, 14, seed + 727),
+        hash2D(i, 15, seed + 733),
+        countVariance
       );
+      placeGuardNearObject(createdMine, g.creatureId, g.count);
     }
   }
 
@@ -4324,7 +4490,13 @@ export function generateStrategicMap(
       });
     } else {
       const artId = artifactIds[i % artifactIds.length];
-      const g = guardPool[(i + 5) % guardPool.length];
+      const artPlan = getArtifactGuardTier(artId, hash2D(i, 41, seed + 821));
+      const g = pickMixedGuard(
+        artPlan.tier,
+        hash2D(i, 43, seed + 829),
+        hash2D(i, 47, seed + 839),
+        artPlan.countScale * (0.85 + hash2D(i, 53, seed + 853) * 0.35)
+      );
       const createdArt = addObj({
         type: 'artifact_relic',
         q: pos.q,
@@ -4339,7 +4511,7 @@ export function generateStrategicMap(
     }
   }
 
-  // Additional standalone artifact relics across the realm (~85% defended on front/side hex!)
+  // Additional standalone artifact relics — highest-value artifacts defended by strongest/elite guards
   const extraArtifactCount = Math.round(36 * scaleFactor);
   for (let i = 0; i < extraArtifactCount; i++) {
     const cx = Math.round(6 + hash2D(i, 19, seed + 881) * (width - 12));
@@ -4357,15 +4529,17 @@ export function generateStrategicMap(
       label: artDef.name,
     });
     if (createdArt) {
-      const isDefended = hash2D(i, 29, seed + 937) < 0.85;
+      const artPlan = getArtifactGuardTier(artId, hash2D(i, 27, seed + 929));
+      const isDefended = hash2D(i, 29, seed + 937) < artPlan.defendChance;
       if (isDefended) {
-        const g = guardPool[(i + Math.floor(hash2D(i, 31, seed + 953) * guardPool.length)) % guardPool.length];
-        const countVariance = 0.85 + hash2D(i, 37, seed + 971) * 0.55;
-        placeGuardNearObject(
-          createdArt,
-          g.creatureId,
-          Math.max(3, Math.round(g.count * countVariance))
+        const countVariance = 0.85 + hash2D(i, 37, seed + 971) * 0.4;
+        const g = pickMixedGuard(
+          artPlan.tier,
+          hash2D(i, 31, seed + 953),
+          hash2D(i, 33, seed + 967),
+          artPlan.countScale * countVariance
         );
+        placeGuardNearObject(createdArt, g.creatureId, g.count);
       }
     }
   }
@@ -4489,9 +4663,9 @@ export function generateStrategicMap(
 
   chokeCandidates.sort((a, b) => b.score - a.score);
 
-  const placedGuardPos: { q: number; r: number }[] = [];
-  const tryPickChoke = (minDistSq: number): { q: number; r: number }[] => {
-    const picked: { q: number; r: number }[] = [];
+  const placedGuardPos: { q: number; r: number; score: number }[] = [];
+  const tryPickChoke = (minDistSq: number): { q: number; r: number; score: number }[] => {
+    const picked: { q: number; r: number; score: number }[] = [];
     for (let i = 0; i < chokeCandidates.length && placedGuardPos.length + picked.length < guardCount; i++) {
       const cand = chokeCandidates[i];
       if (used.has(cand.r * width + cand.q)) continue;
@@ -4514,7 +4688,7 @@ export function generateStrategicMap(
           }
         }
       }
-      if (!tooClose) picked.push({ q: cand.q, r: cand.r });
+      if (!tooClose) picked.push({ q: cand.q, r: cand.r, score: cand.score });
     }
     return picked;
   };
@@ -4525,22 +4699,52 @@ export function generateStrategicMap(
     placedGuardPos.push(...tryPickChoke(9));
   }
 
+  const maxChokeIdx = placedGuardPos.length;
   for (let i = 0; i < guardCount; i++) {
-    let pos: { q: number; r: number } | null = placedGuardPos[i] || null;
+    const chokeEntry = placedGuardPos[i] || null;
+    let pos: { q: number; r: number } | null = chokeEntry ? { q: chokeEntry.q, r: chokeEntry.r } : null;
     if (!pos) {
       const cx = Math.round(8 + hash2D(i, 7, seed + 404) * (width - 16));
       const cy = Math.round(8 + hash2D(i, 8, seed + 404) * (height - 16));
       pos = findOpenNear(cx, cy, 0, 9, seed + i * 13);
     }
     if (!pos) continue;
-    const g = guardPool[i % guardPool.length];
+
+    // Place strongest/elite guards in front of tightest passages and roads; mix mid/weak in open areas
+    let guardTier: GuardTier;
+    let rewardBonus = 1;
+    if (chokeEntry) {
+      const rankRatio = maxChokeIdx > 0 ? i / maxChokeIdx : 1;
+      if (chokeEntry.score >= 52 || rankRatio < 0.25) {
+        guardTier = 'elite';
+        rewardBonus = 1.6;
+      } else if (chokeEntry.score >= 30 || rankRatio < 0.6) {
+        guardTier = 'strong';
+        rewardBonus = 1.3;
+      } else {
+        guardTier = 'mid';
+        rewardBonus = 1.0;
+      }
+    } else {
+      guardTier = hash2D(i, 59, seed + 613) > 0.65 ? 'mid' : 'weak';
+      rewardBonus = 0.9;
+    }
+
+    const countVariance = 0.85 + hash2D(i, 61, seed + 617) * 0.35;
+    const g = pickMixedGuard(
+      guardTier,
+      hash2D(i, 67, seed + 619),
+      hash2D(i, 71, seed + 631),
+      countVariance
+    );
     const rType = resourceTypes[(i * 3) % resourceTypes.length];
+    const baseAmt = rType === 'gold' ? 1200 + (i % 4) * 300 : 8 + (i % 6);
     addObj({
       type: 'resource_pile',
       q: pos.q,
       r: pos.r,
       resourceType: rType,
-      resourceAmount: rType === 'gold' ? 1200 + (i % 4) * 300 : 8 + (i % 6),
+      resourceAmount: Math.round(baseAmt * rewardBonus),
       guardedBy: [{ creatureId: g.creatureId, count: g.count }],
       label: resourceLabels[rType],
     });
