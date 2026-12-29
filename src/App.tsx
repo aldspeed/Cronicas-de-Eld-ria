@@ -708,6 +708,13 @@ export default function App() {
           if (targetH && hexDistance(afterHero.q, afterHero.r, targetH.q, targetH.r) <= 1) {
             setExchangeHeroPair({ a: afterHero.id, b: targetH.id });
           }
+        } else if (moved && !interrupted && afterHero && !afterHero.garrisonedInCastleId) {
+          const arrivedCastle = updated.castles.find(
+            (c) => c.ownerId === viewingPlayerId && c.q === afterHero.q && c.r === afterHero.r
+          );
+          if (arrivedCastle) {
+            setOpenCastleId(arrivedCastle.id);
+          }
         }
       } else {
         setMarchState({ heroId: marchState.heroId, route: rest });
@@ -770,10 +777,33 @@ export default function App() {
       if (targetQ === hero.q && targetR === hero.r) return;
 
       soundFx.playStep();
-      dispatchGameAction(
-        (prev) => moveHeroOnMap(prev, viewingPlayerId, hero.id, targetQ, targetR),
-        { kind: 'moveHero', heroId: hero.id, q: targetQ, r: targetR }
-      );
+      if (gameState.mode === 'online') {
+        dispatchGameAction(
+          (prev) => moveHeroOnMap(prev, viewingPlayerId, hero.id, targetQ, targetR),
+          { kind: 'moveHero', heroId: hero.id, q: targetQ, r: targetR }
+        );
+      } else {
+        const updated = moveHeroOnMap(gameState, viewingPlayerId, hero.id, targetQ, targetR);
+        setGameState(updated);
+        const afterHero = updated.heroes.find((h) => h.id === hero.id);
+        const moved = afterHero && (afterHero.q !== hero.q || afterHero.r !== hero.r);
+        const interrupted = Boolean(
+          updated.combat ||
+            updated.pendingChest ||
+            updated.pendingArena ||
+            updated.pendingLevelUp ||
+            updated.pendingDiplomacy ||
+            updated.winnerId
+        );
+        if (moved && !interrupted && afterHero && !afterHero.garrisonedInCastleId) {
+          const arrivedCastle = updated.castles.find(
+            (c) => c.ownerId === viewingPlayerId && c.q === afterHero.q && c.r === afterHero.r
+          );
+          if (arrivedCastle) {
+            setOpenCastleId(arrivedCastle.id);
+          }
+        }
+      }
     };
 
     window.addEventListener('keydown', onKeyDown);
@@ -932,9 +962,26 @@ export default function App() {
                 if (result.path.length === 1) {
                   setMarchState(null);
                   soundFx.playGallop();
-                  setGameState((prev) =>
-                    prev ? moveHeroOnMap(prev, viewingPlayerId, heroId, q, r) : prev
+                  const updated = moveHeroOnMap(gameState, viewingPlayerId, heroId, q, r);
+                  setGameState(updated);
+                  const afterHero = updated.heroes.find((h) => h.id === heroId);
+                  const moved = afterHero && (afterHero.q !== hero.q || afterHero.r !== hero.r);
+                  const interrupted = Boolean(
+                    updated.combat ||
+                      updated.pendingChest ||
+                      updated.pendingArena ||
+                      updated.pendingLevelUp ||
+                      updated.pendingDiplomacy ||
+                      updated.winnerId
                   );
+                  if (moved && !interrupted && afterHero && !afterHero.garrisonedInCastleId) {
+                    const arrivedCastle = updated.castles.find(
+                      (c) => c.ownerId === viewingPlayerId && c.q === afterHero.q && c.r === afterHero.r
+                    );
+                    if (arrivedCastle) {
+                      setOpenCastleId(arrivedCastle.id);
+                    }
+                  }
                 } else {
                   setMarchState({
                     heroId,
@@ -1758,10 +1805,22 @@ export default function App() {
             ownedCastles={ownedCastles}
             onClose={() => setSpellbookOpen(false)}
             onCastInstant={(spellId, castleId) => {
-              dispatchGameAction(
-                (prev) => castAdventureSpell(prev, viewingPlayerId, selectedHero.id, spellId, { castleId }),
-                { kind: 'castAdventureSpell', heroId: selectedHero.id, spellId, castleId }
-              );
+              if (gameState.mode === 'online') {
+                dispatchGameAction(
+                  (prev) => castAdventureSpell(prev, viewingPlayerId, selectedHero.id, spellId, { castleId }),
+                  { kind: 'castAdventureSpell', heroId: selectedHero.id, spellId, castleId }
+                );
+                return;
+              }
+              const updated = castAdventureSpell(gameState, viewingPlayerId, selectedHero.id, spellId, { castleId });
+              setGameState(updated);
+              if (spellId === 'town_portal' && castleId) {
+                const afterHero = updated.heroes.find((h) => h.id === selectedHero.id);
+                const targetCastle = updated.castles.find((c) => c.id === castleId && c.ownerId === viewingPlayerId);
+                if (afterHero && targetCastle && afterHero.q === targetCastle.q && afterHero.r === targetCastle.r) {
+                  setOpenCastleId(targetCastle.id);
+                }
+              }
             }}
             onStartHexTarget={(spellId, maxRange, spellName) => {
               setPendingSpellCast({ spellId, maxRange, spellName });
