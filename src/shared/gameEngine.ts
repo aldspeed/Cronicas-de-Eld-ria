@@ -1,6 +1,8 @@
 import {
+  ADVENTURE_SPELLS,
   ARTIFACTS,
   CREATURES,
+  DIFFICULTY_META,
   FACTION_CREATURES,
   FACTIONS,
   getCreatureEffectiveDef,
@@ -17,6 +19,8 @@ import {
   WEEK_ANNOUNCEMENTS,
 } from './gameData.ts';
 import type {
+  AdventureSpellId,
+  AiReplayStep,
   ArmyStack,
   BuildingId,
   Castle,
@@ -26,6 +30,7 @@ import type {
   CombatUnit,
   CustomMapDefinition,
   FactionId,
+  GameDifficulty,
   GameMode,
   GameState,
   Hero,
@@ -47,7 +52,9 @@ import {
   getCombatReachableHexes,
   getHexesInRadius,
   getHexNeighbors,
+  getMicroPropAt,
   isMicroPropBlockingAt,
+  isTerrainPassable,
   hexDistance,
   hexKey,
 } from './hexMath.ts';
@@ -159,19 +166,32 @@ function buildStarterHero(
 export function createGameFromMap(
   map: CustomMapDefinition,
   mode: GameMode,
-  playerConfigs: PlayerSetupConfig[]
+  playerConfigs: PlayerSetupConfig[],
+  difficulty: GameDifficulty = 'normal'
 ): GameState {
-  const players: PlayerState[] = playerConfigs.map((cfg, idx) => ({
-    id: cfg.id || `p_${cfg.slot + 1}`,
-    slot: cfg.slot,
-    name: cfg.name,
-    color: PLAYER_COLORS[idx % PLAYER_COLORS.length],
-    faction: cfg.faction,
-    control: cfg.control,
-    resources: { ...INITIAL_RESOURCES },
-    exploredHexKeys: [],
-    eliminated: false,
-  }));
+  const diffMeta = DIFFICULTY_META[difficulty] || DIFFICULTY_META.normal;
+  const players: PlayerState[] = playerConfigs.map((cfg, idx) => {
+    const mult = cfg.control === 'ai' ? diffMeta.aiResourceMult : 1;
+    return {
+      id: cfg.id || `p_${cfg.slot + 1}`,
+      slot: cfg.slot,
+      name: cfg.name,
+      color: PLAYER_COLORS[idx % PLAYER_COLORS.length],
+      faction: cfg.faction,
+      control: cfg.control,
+      resources: {
+        gold: Math.round(INITIAL_RESOURCES.gold * mult),
+        wood: Math.round(INITIAL_RESOURCES.wood * mult),
+        ore: Math.round(INITIAL_RESOURCES.ore * mult),
+        mercury: Math.round(INITIAL_RESOURCES.mercury * mult),
+        sulfur: Math.round(INITIAL_RESOURCES.sulfur * mult),
+        crystal: Math.round(INITIAL_RESOURCES.crystal * mult),
+        gems: Math.round(INITIAL_RESOURCES.gems * mult),
+      },
+      exploredHexKeys: [],
+      eliminated: false,
+    };
+  });
 
   const castles: Castle[] = map.castles.map((mc) => {
     const owner = mc.ownerSlot !== null ? players.find((p) => p.slot === mc.ownerSlot) : undefined;
@@ -300,6 +320,7 @@ export function createGameFromMap(
     mapId: map.id,
     mapName: map.name,
     mode,
+    difficulty,
     width: map.width,
     height: map.height,
     day: 1,
@@ -320,6 +341,7 @@ export function createGameFromMap(
     pendingDiplomacy: null,
     winnerId: null,
     turnTransitionPlayerId: null,
+    lastTurnReplay: [],
     eventLog: [
       {
         id: uid('ev'),
@@ -792,7 +814,11 @@ export function moveHeroOnMap(
 }
 
 function teachCastleGuildSpells(hero: Hero, castle: Castle) {
-  const maxSpellLevel = castle.buildings.includes('mage_guild_3')
+  const maxSpellLevel = castle.buildings.includes('mage_guild_5')
+    ? 5
+    : castle.buildings.includes('mage_guild_4')
+    ? 4
+    : castle.buildings.includes('mage_guild_3')
     ? 3
     : castle.buildings.includes('mage_guild_2')
     ? 2
@@ -801,9 +827,10 @@ function teachCastleGuildSpells(hero: Hero, castle: Castle) {
     : 0;
   if (maxSpellLevel <= 0) return;
 
+  const learnable = getHeroMaxLearnableSpellLevel(hero);
   for (const spId of Object.keys(SPELLS) as SpellId[]) {
     if (SPELLS[spId].level <= maxSpellLevel && !hero.spells.includes(spId)) {
-      if (SPELLS[spId].level >= 3 && getHeroSkillLevel(hero, 'wisdom') === 0) continue;
+      if (SPELLS[spId].level > learnable) continue;
       hero.spells.push(spId);
     }
   }
@@ -1346,8 +1373,23 @@ export function buildCastleBuilding(
       (castle.availableRecruits[def.creatureId] || 0) + total;
   }
 
-  if (buildingId === 'mage_guild' || buildingId === 'mage_guild_2' || buildingId === 'mage_guild_3') {
-    const guildLevel = buildingId === 'mage_guild_3' ? 3 : buildingId === 'mage_guild_2' ? 2 : 1;
+  if (
+    buildingId === 'mage_guild' ||
+    buildingId === 'mage_guild_2' ||
+    buildingId === 'mage_guild_3' ||
+    buildingId === 'mage_guild_4' ||
+    buildingId === 'mage_guild_5'
+  ) {
+    const guildLevel =
+      buildingId === 'mage_guild_5'
+        ? 5
+        : buildingId === 'mage_guild_4'
+        ? 4
+        : buildingId === 'mage_guild_3'
+        ? 3
+        : buildingId === 'mage_guild_2'
+        ? 2
+        : 1;
     for (const spId of Object.keys(SPELLS) as SpellId[]) {
       if (SPELLS[spId].level <= guildLevel && !castle.guildSpells.includes(spId)) {
         castle.guildSpells.push(spId);
@@ -1512,7 +1554,7 @@ export function upgradeCastleDwelling(
   if (!activePlayer || activePlayer.id !== playerId) return state;
 
   const castle = state.castles.find((c) => c.id === castleId && c.ownerId === playerId);
-  if (!castle || tier < 1 || tier > 7) return state;
+  if (!castle || castle.builtToday || tier < 1 || tier > 7) return state;
 
   const buildingId = `dwelling_${tier}` as BuildingId;
   if (!castle.buildings.includes(buildingId)) return state;
@@ -1523,6 +1565,7 @@ export function upgradeCastleDwelling(
 
   deductResources(activePlayer.resources, upgradeCost);
   castle.upgradedDwellings = [...(castle.upgradedDwellings || []), tier];
+  castle.builtToday = true;
 
   const def = getFactionBuildings(castle.faction)[buildingId];
   if (def?.creatureId) {
@@ -2005,12 +2048,191 @@ export function teachSpellBetweenHeroes(
   return state;
 }
 
-export function endPlayerTurn(prevState: GameState, playerId: string, aiDepth = 0): GameState {
+export function visitWaterWell(
+  prevState: GameState,
+  playerId: string,
+  heroId: string,
+  q: number,
+  r: number
+): GameState {
+  const state = cloneState(prevState);
+  if (state.combat || state.winnerId) return state;
+  const activePlayer = state.players[state.activePlayerIndex];
+  if (!activePlayer || activePlayer.id !== playerId) return state;
+
+  const hero = state.heroes.find(
+    (h) => h.id === heroId && h.ownerId === playerId && !h.garrisonedInCastleId
+  );
+  if (!hero) return state;
+  if (hexDistance(hero.q, hero.r, q, r) > 1) return state;
+
+  const tile = state.tiles[r * state.width + q];
+  if (!tile || tile.q !== q || tile.r !== r) return state;
+
+  const staticClear = buildStaticClearKeys(state.castles, state.objects, state.width, state.height);
+  const prop = getMicroPropAt(
+    q,
+    r,
+    tile.terrain,
+    staticClear,
+    state.width,
+    state.height,
+    (nq, nr) => state.tiles[nr * state.width + nq]?.terrain
+  );
+  if (!prop || prop.spriteKey !== 'decor_well') return state;
+
+  const visitKey = `well_${q}_${r}_m${state.month}w${state.week}d${state.day}`;
+  if (hero.visitedObjects.includes(visitKey)) {
+    addEvent(state, `${hero.name} já bebeu deste poço hoje.`);
+    return state;
+  }
+
+  hero.visitedObjects.push(visitKey);
+  const restored = Math.max(0, hero.maxMana - hero.mana);
+  hero.mana = hero.maxMana;
+  addEvent(
+    state,
+    restored > 0
+      ? `${hero.name} renovou as forças no Poço de Água (+${restored} Mana).`
+      : `${hero.name} bebeu no Poço de Água (Mana já estava completa).`
+  );
+  return state;
+}
+
+export function castAdventureSpell(
+  prevState: GameState,
+  playerId: string,
+  heroId: string,
+  spellId: AdventureSpellId,
+  target?: { q?: number; r?: number; castleId?: string }
+): GameState {
+  const state = cloneState(prevState);
+  if (state.combat || state.winnerId || state.pendingChest || state.pendingDiplomacy) return state;
+  const activePlayer = state.players[state.activePlayerIndex];
+  if (!activePlayer || activePlayer.id !== playerId) return state;
+
+  const hero = state.heroes.find(
+    (h) => h.id === heroId && h.ownerId === playerId && !h.garrisonedInCastleId
+  );
+  if (!hero) return state;
+
+  const sp = ADVENTURE_SPELLS.find((s) => s.id === spellId);
+  if (!sp || hero.mana < sp.manaCost) return state;
+
+  if (spellId === 'view_air') {
+    hero.mana -= sp.manaCost;
+    revealFog(activePlayer, hero.q, hero.r, 12, state.width, state.height);
+    addEvent(state, `${hero.name} conjurou Visão Arcana e revelou os arredores!`);
+    return state;
+  }
+
+  if (spellId === 'haste_march') {
+    hero.mana -= sp.manaCost;
+    hero.movement = Math.round((hero.movement + 6) * 100) / 100;
+    addEvent(state, `${hero.name} conjurou Marcha Forçada (+6 de movimento hoje)!`);
+    return state;
+  }
+
+  if (spellId === 'fly' || spellId === 'dimension_door') {
+    const tq = target?.q;
+    const tr = target?.r;
+    if (tq === undefined || tr === undefined) return state;
+    if (tq < 0 || tq >= state.width || tr < 0 || tr >= state.height) return state;
+    const range = sp.maxRange || 8;
+    if (hexDistance(hero.q, hero.r, tq, tr) > range) return state;
+    const key = hexKey(tq, tr);
+    if (!activePlayer.exploredHexKeys.includes(key)) return state;
+    const tile = state.tiles[tr * state.width + tq];
+    if (!tile || !isTerrainPassable(tile.terrain)) return state;
+
+    const occupiedHero = state.heroes.some(
+      (h) => !h.garrisonedInCastleId && h.q === tq && h.r === tr && h.id !== hero.id
+    );
+    const enemyCastle = state.castles.some((c) => c.q === tq && c.r === tr && c.ownerId !== playerId);
+    const guardedObj = state.objects.some(
+      (o) => !o.collected && o.q === tq && o.r === tr && o.guardedBy && o.guardedBy.length > 0
+    );
+    if (occupiedHero || enemyCastle || guardedObj) return state;
+
+    const staticClear = buildStaticClearKeys(state.castles, state.objects, state.width, state.height);
+    const blockingProp = isMicroPropBlockingAt(
+      tq,
+      tr,
+      tile.terrain,
+      staticClear,
+      state.width,
+      state.height,
+      (nq, nr) => state.tiles[nr * state.width + nq]?.terrain
+    );
+    if (blockingProp) return state;
+
+    hero.mana -= sp.manaCost;
+    hero.q = tq;
+    hero.r = tr;
+    if (spellId === 'fly') hero.flyingToday = true;
+    revealFog(activePlayer, hero.q, hero.r, 4, state.width, state.height);
+    addEvent(
+      state,
+      `${hero.name} conjurou ${sp.name} até (${tq}, ${tr})!`
+    );
+    return state;
+  }
+
+  if (spellId === 'town_portal') {
+    const castle = state.castles.find((c) => c.id === target?.castleId && c.ownerId === playerId);
+    if (!castle) return state;
+    const occupiedAtGate = state.heroes.some(
+      (h) => !h.garrisonedInCastleId && h.q === castle.q && h.r === castle.r && h.id !== hero.id
+    );
+    let destQ = castle.q;
+    let destR = castle.r;
+    if (occupiedAtGate) {
+      const openNeighbor = getHexNeighbors(castle.q, castle.r, state.width, state.height).find((n) => {
+        const t = state.tiles[n.r * state.width + n.q];
+        if (!t || !isTerrainPassable(t.terrain)) return false;
+        return !state.heroes.some((h) => !h.garrisonedInCastleId && h.q === n.q && h.r === n.r);
+      });
+      if (!openNeighbor) return state;
+      destQ = openNeighbor.q;
+      destR = openNeighbor.r;
+    }
+    hero.mana -= sp.manaCost;
+    hero.q = destQ;
+    hero.r = destR;
+    revealFog(activePlayer, hero.q, hero.r, 4, state.width, state.height);
+    if (castle.buildings.includes('mage_guild')) {
+      teachCastleGuildSpells(hero, castle);
+    }
+    addEvent(state, `${hero.name} usou Portal da Cidade para retornar a ${castle.name}!`);
+    return state;
+  }
+
+  return state;
+}
+
+interface ReplayCollector {
+  viewerId: string;
+  steps: AiReplayStep[];
+}
+
+export function endPlayerTurn(
+  prevState: GameState,
+  playerId: string,
+  aiDepth = 0,
+  replayCollector?: ReplayCollector
+): GameState {
   let state = cloneState(prevState);
   if (state.combat || state.winnerId || state.pendingChest || state.pendingDiplomacy) return state;
 
   const activePlayer = state.players[state.activePlayerIndex];
   if (!activePlayer || activePlayer.id !== playerId) return state;
+
+  const collector: ReplayCollector | undefined =
+    aiDepth === 0
+      ? activePlayer.control === 'human'
+        ? { viewerId: activePlayer.id, steps: [] }
+        : undefined
+      : replayCollector;
 
   let nextIdx = (state.activePlayerIndex + 1) % state.players.length;
   let wrappedRound = nextIdx <= state.activePlayerIndex;
@@ -2024,6 +2246,7 @@ export function endPlayerTurn(prevState: GameState, playerId: string, aiDepth = 
   }
 
   state.activePlayerIndex = nextIdx;
+  const diffMeta = DIFFICULTY_META[state.difficulty || 'normal'] || DIFFICULTY_META.normal;
 
   if (wrappedRound) {
     state.day += 1;
@@ -2062,6 +2285,18 @@ export function endPlayerTurn(prevState: GameState, playerId: string, aiDepth = 
         }
       }
 
+      if (p.control === 'ai') {
+        p.resources.gold += diffMeta.aiDailyGoldBonus;
+        if (diffMeta.aiDailyRareBonus > 0) {
+          p.resources.wood += diffMeta.aiDailyRareBonus;
+          p.resources.ore += diffMeta.aiDailyRareBonus;
+          p.resources.crystal += diffMeta.aiDailyRareBonus;
+          p.resources.mercury += diffMeta.aiDailyRareBonus;
+          p.resources.sulfur += diffMeta.aiDailyRareBonus;
+          p.resources.gems += diffMeta.aiDailyRareBonus;
+        }
+      }
+
       for (const obj of state.objects) {
         if (isNewWeek) obj.visitedThisWeek = false;
         if (obj.ownerId === p.id) {
@@ -2079,6 +2314,7 @@ export function endPlayerTurn(prevState: GameState, playerId: string, aiDepth = 
     for (const h of state.heroes) {
       h.maxMovement = getHeroMaxMovement(h);
       h.movement = h.maxMovement;
+      h.flyingToday = false;
       const mystBonus = getHeroSkillLevel(h, 'mysticism') * 2;
       h.mana = Math.min(h.maxMana, h.mana + 1 + mystBonus);
     }
@@ -2102,7 +2338,11 @@ export function endPlayerTurn(prevState: GameState, playerId: string, aiDepth = 
   }
 
   if (nextPlayer.control === 'ai' && !state.winnerId && aiDepth < state.players.length) {
-    state = runAiAdventureTurn(state, nextPlayer.id, aiDepth + 1);
+    state = runAiAdventureTurn(state, nextPlayer.id, aiDepth + 1, collector);
+  }
+
+  if (aiDepth === 0) {
+    state.lastTurnReplay = collector ? collector.steps.slice(0, 60) : [];
   }
 
   return state;
@@ -2114,11 +2354,53 @@ export function dismissTurnTransition(prevState: GameState): GameState {
   return state;
 }
 
-function runAiAdventureTurn(state: GameState, aiPlayerId: string, aiDepth = 1): GameState {
+function recordAiHeroMove(
+  state: GameState,
+  collector: ReplayCollector | undefined,
+  aiPlayer: PlayerState,
+  hero: Hero,
+  fromQ: number,
+  fromR: number,
+  toQ: number,
+  toR: number
+) {
+  if (!collector || (fromQ === toQ && fromR === toR)) return;
+  const viewer = state.players.find((p) => p.id === collector.viewerId);
+  if (!viewer) return;
+  const explored = new Set(viewer.exploredHexKeys);
+  if (explored.has(hexKey(fromQ, fromR)) || explored.has(hexKey(toQ, toR))) {
+    collector.steps.push({
+      heroId: hero.id,
+      ownerId: aiPlayer.id,
+      playerName: aiPlayer.name,
+      playerColor: aiPlayer.color,
+      heroName: hero.name,
+      portrait: hero.portrait,
+      mountSkin: hero.mountSkin,
+      fromQ,
+      fromR,
+      toQ,
+      toR,
+    });
+  }
+}
+
+function runAiAdventureTurn(
+  state: GameState,
+  aiPlayerId: string,
+  aiDepth = 1,
+  replayCollector?: ReplayCollector
+): GameState {
   const aiPlayer = state.players.find((p) => p.id === aiPlayerId);
   if (!aiPlayer) return state;
 
-  for (const castle of state.castles.filter((c) => c.ownerId === aiPlayerId)) {
+  const difficulty = state.difficulty || 'normal';
+  const diffMeta = DIFFICULTY_META[difficulty] || DIFFICULTY_META.normal;
+
+  const aiCastles = state.castles.filter((c) => c.ownerId === aiPlayerId);
+
+  // 1) Develop castles: build priority structure OR upgrade dwelling (respecting daily limit!)
+  for (const castle of aiCastles) {
     const defs = getFactionBuildings(castle.faction);
     const buildOrder: BuildingId[] = [
       'town_hall',
@@ -2127,85 +2409,195 @@ function runAiAdventureTurn(state: GameState, aiPlayerId: string, aiDepth = 1): 
       'dwelling_3',
       'mage_guild',
       'citadel',
+      'blacksmith',
       'dwelling_4',
+      'resource_silo',
+      'mage_guild_2',
       'dwelling_5',
-      'dwelling_6',
-      'castle',
-      'dwelling_7',
       'city_hall',
+      'castle',
+      'mage_guild_3',
+      'dwelling_6',
       'capitol',
+      'mage_guild_4',
+      'dwelling_7',
+      'mage_guild_5',
     ];
+
     if (!castle.builtToday) {
+      let didBuild = false;
       for (const bId of buildOrder) {
         const def = defs[bId];
         if (
+          def &&
           !castle.buildings.includes(bId) &&
           (!def.requires || def.requires.every((r) => castle.buildings.includes(r))) &&
           canAfford(aiPlayer.resources, def.cost)
         ) {
           state = buildCastleBuilding(state, aiPlayerId, castle.id, bId);
+          didBuild = true;
           break;
+        }
+      }
+      // On normal/hard/super_hard, if no new building was built, try upgrading an existing dwelling
+      if (!didBuild && difficulty !== 'easy') {
+        const updatedCastle = state.castles.find((c) => c.id === castle.id);
+        const curAi = state.players.find((p) => p.id === aiPlayerId);
+        if (updatedCastle && curAi && !updatedCastle.builtToday) {
+          for (let tier = 7; tier >= 1; tier--) {
+            const bId = `dwelling_${tier}` as BuildingId;
+            if (
+              updatedCastle.buildings.includes(bId) &&
+              !isDwellingTierUpgraded(updatedCastle, tier) &&
+              canAfford(curAi.resources, getDwellingUpgradeCost(updatedCastle.faction, tier))
+            ) {
+              state = upgradeCastleDwelling(state, aiPlayerId, castle.id, tier);
+              break;
+            }
+          }
         }
       }
     }
 
-    const tierIds = [...FACTION_CREATURES[castle.faction]].reverse();
-    for (const cId of tierIds) {
-      const avail = castle.availableRecruits[cId] || 0;
-      if (avail > 0) {
-        const cDef = CREATURES[cId];
-        const maxGold = Math.floor(aiPlayer.resources.gold / cDef.cost.gold);
-        const qty = Math.min(avail, maxGold);
-        if (qty > 0) {
-          state = recruitCastleCreature(state, aiPlayerId, castle.id, cId, qty);
+    // Recruit troops from highest tier down
+    const freshAi = state.players.find((p) => p.id === aiPlayerId);
+    const freshCastle = state.castles.find((c) => c.id === castle.id);
+    if (freshAi && freshCastle) {
+      const tierIds = [...FACTION_CREATURES[freshCastle.faction]].reverse();
+      for (const cId of tierIds) {
+        const avail = freshCastle.availableRecruits[cId] || 0;
+        if (avail > 0) {
+          const cDef = CREATURES[cId];
+          const curPlayer = state.players.find((p) => p.id === aiPlayerId);
+          if (!curPlayer) break;
+          const maxGold = Math.floor(curPlayer.resources.gold / cDef.cost.gold);
+          const qty = Math.min(avail, maxGold);
+          if (qty > 0) {
+            state = recruitCastleCreature(state, aiPlayerId, freshCastle.id, cId, qty);
+          }
         }
       }
     }
   }
 
-  const aiHero = state.heroes.find((h) => h.ownerId === aiPlayerId);
-  if (aiHero && aiHero.movement >= 1) {
-    const targets: { q: number; r: number; priority: number }[] = [];
-
-    for (const o of state.objects) {
-      if (o.collected || o.ownerId === aiPlayerId) continue;
-      const dist = hexDistance(aiHero.q, aiHero.r, o.q, o.r);
-      const guardedPenalty = o.guardedBy ? 5 : 0;
-      targets.push({ q: o.q, r: o.r, priority: dist + guardedPenalty });
+  // 2) Recruit extra heroes from Tavern scaled by difficulty
+  const fieldHeroesCount = state.heroes.filter(
+    (h) => h.ownerId === aiPlayerId && !h.garrisonedInCastleId
+  ).length;
+  if (fieldHeroesCount < diffMeta.aiMaxHeroes && fieldHeroesCount < MAX_FIELD_HEROES) {
+    const curAi = state.players.find((p) => p.id === aiPlayerId);
+    const tavernCastle = state.castles.find(
+      (c) =>
+        c.ownerId === aiPlayerId &&
+        c.buildings.includes('tavern') &&
+        c.tavernHeroPool.length > 0 &&
+        !state.heroes.some((h) => !h.garrisonedInCastleId && h.q === c.q && h.r === c.r)
+    );
+    const reserveGold = difficulty === 'super_hard' ? 2500 : difficulty === 'hard' ? 3200 : 4000;
+    if (curAi && tavernCastle && curAi.resources.gold >= reserveGold) {
+      state = recruitHeroFromTavern(state, aiPlayerId, tavernCastle.id, 0);
     }
+  }
 
-    for (const c of state.castles) {
-      if (c.ownerId !== aiPlayerId) {
-        targets.push({
-          q: c.q,
-          r: c.r,
-          priority: hexDistance(aiHero.q, aiHero.r, c.q, c.r) + 3,
-        });
-      }
-    }
+  // 3) Move ALL AI field heroes strategically
+  const aiHeroIds = state.heroes
+    .filter((h) => h.ownerId === aiPlayerId && !h.garrisonedInCastleId)
+    .map((h) => h.id);
 
-    targets.sort((a, b) => a.priority - b.priority);
+  for (const hId of aiHeroIds) {
+    for (let stepIdx = 0; stepIdx < diffMeta.aiActionsPerHero; stepIdx++) {
+      const hero = state.heroes.find((h) => h.id === hId && h.ownerId === aiPlayerId && !h.garrisonedInCastleId);
+      if (!hero || hero.movement < 1 || state.combat || state.winnerId) break;
 
-    for (const t of targets.slice(0, 3)) {
-      const nextState = moveHeroOnMap(state, aiPlayerId, aiHero.id, t.q, t.r);
-      if (nextState.combat) {
-        const resolved = autoResolveEntireCombat(nextState);
-        // If AI fought a neutral guard or finished battle without human defender, close so turn chains cleanly
-        const defPlayer = resolved.combat?.defenderHeroId
-          ? resolved.players.find((p) => p.id === resolved.heroes.find((h) => h.id === resolved.combat!.defenderHeroId)?.ownerId)
-          : null;
-        if (resolved.combat && resolved.combat.status !== 'active' && (!defPlayer || defPlayer.control !== 'human')) {
-          state = closeFinishedCombat(resolved);
+      const heroPower = Math.max(100, estimateArmyPower(hero.army));
+      const targets: { q: number; r: number; score: number }[] = [];
+
+      // Map objects: resources, chests, artifacts, mines, weak neutral guards
+      for (const o of state.objects) {
+        if (o.collected || o.ownerId === aiPlayerId) continue;
+        const dist = hexDistance(hero.q, hero.r, o.q, o.r);
+        if (dist > (difficulty === 'easy' ? 12 : 24)) continue;
+
+        let score = 0;
+        if (o.guardedBy && o.guardedBy.length > 0) {
+          const guardPower = Math.max(50, estimateArmyPower(o.guardedBy));
+          const ratio = heroPower / guardPower;
+          if (ratio < diffMeta.aiAggressionRatio) continue;
+          score = dist + (o.type === 'neutral_guard' ? 4 : 1) + (ratio < 1.3 ? 4 : 0);
+        } else if (o.type.startsWith('mine_')) {
+          score = dist - 4;
+        } else if (o.type === 'artifact_relic' || o.type === 'treasure_chest') {
+          score = dist - 3;
+        } else if (o.type === 'resource_pile' || o.type === 'campfire') {
+          score = dist - 2;
+        } else if (o.type === 'windmill' || o.type === 'water_wheel') {
+          if (o.visitedThisWeek) continue;
+          score = dist;
         } else {
-          state = resolved;
+          score = dist + 2;
         }
-        break;
+        targets.push({ q: o.q, r: o.r, score });
       }
-      const movedHero = nextState.heroes.find((h) => h.id === aiHero.id);
-      if (movedHero && (movedHero.q !== aiHero.q || movedHero.r !== aiHero.r)) {
-        state = nextState;
-        break;
+
+      // Enemy field heroes within reach if favorable
+      for (const enemyHero of state.heroes) {
+        if (enemyHero.ownerId === aiPlayerId || enemyHero.garrisonedInCastleId) continue;
+        const dist = hexDistance(hero.q, hero.r, enemyHero.q, enemyHero.r);
+        if (dist > (difficulty === 'easy' ? 8 : 18)) continue;
+        const ePower = Math.max(80, estimateArmyPower(enemyHero.army));
+        if (heroPower / ePower >= diffMeta.aiAggressionRatio) {
+          targets.push({ q: enemyHero.q, r: enemyHero.r, score: dist - 1.5 });
+        }
       }
+
+      // Enemy / neutral castles
+      for (const c of state.castles) {
+        if (c.ownerId === aiPlayerId) continue;
+        const dist = hexDistance(hero.q, hero.r, c.q, c.r);
+        const garrisonHero = c.garrisonHeroId
+          ? state.heroes.find((h) => h.id === c.garrisonHeroId)
+          : null;
+        const defPower = Math.max(
+          0,
+          garrisonHero ? estimateArmyPower(garrisonHero.army) : estimateArmyPower(c.garrison)
+        );
+        if (defPower > 0 && heroPower / defPower < diffMeta.aiAggressionRatio) continue;
+        targets.push({ q: c.q, r: c.r, score: dist + (c.ownerId === null ? 1 : 0.5) });
+      }
+
+      targets.sort((a, b) => a.score - b.score);
+
+      let moved = false;
+      for (const t of targets.slice(0, 4)) {
+        const fromQ = hero.q;
+        const fromR = hero.r;
+        const nextState = moveHeroOnMap(state, aiPlayerId, hero.id, t.q, t.r);
+        if (nextState.combat) {
+          const movedH = nextState.heroes.find((h) => h.id === hero.id);
+          if (movedH) recordAiHeroMove(nextState, replayCollector, aiPlayer, movedH, fromQ, fromR, movedH.q, movedH.r);
+          const resolved = autoResolveEntireCombat(nextState);
+          const defPlayer = resolved.combat?.defenderHeroId
+            ? resolved.players.find(
+                (p) => p.id === resolved.heroes.find((h) => h.id === resolved.combat!.defenderHeroId)?.ownerId
+              )
+            : null;
+          if (resolved.combat && resolved.combat.status !== 'active' && (!defPlayer || defPlayer.control !== 'human')) {
+            state = closeFinishedCombat(resolved);
+          } else {
+            state = resolved;
+          }
+          moved = true;
+          break;
+        }
+        const movedHero = nextState.heroes.find((h) => h.id === hero.id);
+        if (movedHero && (movedHero.q !== fromQ || movedHero.r !== fromR)) {
+          recordAiHeroMove(nextState, replayCollector, aiPlayer, movedHero, fromQ, fromR, movedHero.q, movedHero.r);
+          state = nextState;
+          moved = true;
+          break;
+        }
+      }
+      if (!moved) break;
     }
   }
 
@@ -2224,7 +2616,7 @@ function runAiAdventureTurn(state: GameState, aiPlayerId: string, aiDepth = 1): 
   }
 
   if (!state.winnerId && !state.combat) {
-    return endPlayerTurn(state, aiPlayerId, aiDepth);
+    return endPlayerTurn(state, aiPlayerId, aiDepth, replayCollector);
   }
   return state;
 }
@@ -3170,6 +3562,80 @@ export function performCombatAction(
         combat.lastVisualEvent = { id: uid('fx'), kind: 'heal', targetQ: target.q, targetR: target.r, label: `+${heal} PV` };
         addCombatLog(combat, `${CREATURES[target.creatureId].name} foi curado (+${heal} PV).`, 'spell');
       }
+    } else if (sp.id === 'mass_haste') {
+      for (const u of combat.units) {
+        if (u.count > 0 && u.side === activeUnit.side) {
+          u.buffHasteRounds = 3;
+          u.debuffSlowRounds = 0;
+        }
+      }
+      combat.lastVisualEvent = {
+        id: uid('fx'),
+        kind: 'buff',
+        targetQ: activeUnit.q,
+        targetR: activeUnit.r,
+        label: 'Aceleração em Massa!',
+      };
+      addCombatLog(combat, `${activeHero.name} lançou Aceleração em Massa em todas as tropas aliadas!`, 'spell');
+    } else if (sp.id === 'meteor_shower' && action.targetQ !== undefined && action.targetR !== undefined) {
+      const hitHexes = getHexesInRadius(action.targetQ, action.targetR, 1, combat.width, combat.height);
+      const hitSet = new Set(hitHexes.map((h) => hexKey(h.q, h.r)));
+      let totalHits = 0;
+      for (const u of combat.units) {
+        if (u.count > 0 && hitSet.has(hexKey(u.q, u.r))) {
+          let dmg = sp.powerMultiplier * Math.max(1, activeHero.spellPower);
+          if (CREATURES[u.creatureId].abilities.includes('magic_resist')) dmg = Math.round(dmg * 0.5);
+          applyDamageToStack(u, dmg);
+          totalHits++;
+        }
+      }
+      combat.lastVisualEvent = {
+        id: uid('fx'),
+        kind: 'fireball',
+        targetQ: action.targetQ,
+        targetR: action.targetR,
+        aoeRadius: 1,
+        label: 'Chuva de Meteoros!',
+      };
+      addCombatLog(combat, `${activeHero.name} lançou Chuva de Meteoros (${totalHits} pelotões atingidos)!`, 'spell');
+    } else if (sp.id === 'implosion' && action.targetUid) {
+      const target = combat.units.find((u) => u.uid === action.targetUid && u.count > 0);
+      if (target) {
+        let dmg = sp.powerMultiplier * Math.max(1, activeHero.spellPower);
+        if (CREATURES[target.creatureId].abilities.includes('magic_resist')) dmg = Math.round(dmg * 0.5);
+        const { killed } = applyDamageToStack(target, dmg);
+        combat.lastVisualEvent = {
+          id: uid('fx'),
+          kind: 'spell',
+          targetQ: target.q,
+          targetR: target.r,
+          label: `-${dmg} (Implosão!)`,
+        };
+        addCombatLog(
+          combat,
+          `${activeHero.name} lançou Implosão em ${CREATURES[target.creatureId].name}: -${dmg} (${killed} abatidos)!`,
+          'spell'
+        );
+      }
+    } else if (sp.id === 'armageddon') {
+      let totalHits = 0;
+      for (const u of combat.units) {
+        if (u.count > 0) {
+          let dmg = sp.powerMultiplier * Math.max(1, activeHero.spellPower);
+          if (CREATURES[u.creatureId].abilities.includes('magic_resist')) dmg = Math.round(dmg * 0.5);
+          applyDamageToStack(u, dmg);
+          totalHits++;
+        }
+      }
+      combat.lastVisualEvent = {
+        id: uid('fx'),
+        kind: 'fireball',
+        targetQ: Math.floor(combat.width / 2),
+        targetR: Math.floor(combat.height / 2),
+        aoeRadius: 5,
+        label: 'ARMAGEDOM!',
+      };
+      addCombatLog(combat, `${activeHero.name} desencadeou Armagedom (${totalHits} tropas queimadas)!`, 'spell');
     }
 
     finalizeCombatIfOver(state);
@@ -3470,10 +3936,10 @@ export function stepCombatAi(prevState: GameState): GameState {
     activeHero.ownerId === activeUnit.ownerId &&
     !combat.heroCastSpellThisRound[activeUnit.side]
   ) {
-    const castableDmg = (['chain_lightning', 'lightning', 'magic_arrow'] as SpellId[]).find(
+    const castableDmg = (['implosion', 'chain_lightning', 'lightning', 'magic_arrow'] as SpellId[]).find(
       (id) => activeHero.spells.includes(id) && activeHero.mana >= SPELLS[id].manaCost
     );
-    const castableBuff = (['bless', 'haste', 'stone_skin'] as SpellId[]).find(
+    const castableBuff = (['mass_haste', 'bless', 'haste', 'stone_skin'] as SpellId[]).find(
       (id) => activeHero.spells.includes(id) && activeHero.mana >= SPELLS[id].manaCost
     );
     if (castableDmg && Math.random() < 0.72) {
@@ -3527,7 +3993,14 @@ export function stepCombatAi(prevState: GameState): GameState {
       const sp = SPELLS[castableBuff];
       activeHero.mana -= sp.manaCost;
       combat.heroCastSpellThisRound[activeUnit.side] = true;
-      if (castableBuff === 'bless') activeUnit.buffBlessRounds = 3;
+      if (castableBuff === 'mass_haste') {
+        for (const u of combat.units) {
+          if (u.count > 0 && u.side === activeUnit.side) {
+            u.buffHasteRounds = 3;
+            u.debuffSlowRounds = 0;
+          }
+        }
+      } else if (castableBuff === 'bless') activeUnit.buffBlessRounds = 3;
       else if (castableBuff === 'haste') activeUnit.buffHasteRounds = 3;
       else if (castableBuff === 'stone_skin') activeUnit.buffStoneSkinRounds = 3;
       combat.lastVisualEvent = {

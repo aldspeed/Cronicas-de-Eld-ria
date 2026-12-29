@@ -224,7 +224,11 @@ export const CastleScreen: React.FC<CastleScreenProps> = ({
   const hasMarket = castle.buildings.includes('marketplace');
   const hasBlacksmith = castle.buildings.includes('blacksmith');
   const hasSilo = castle.buildings.includes('resource_silo');
-  const guildLevel = castle.buildings.includes('mage_guild_3')
+  const guildLevel = castle.buildings.includes('mage_guild_5')
+    ? 5
+    : castle.buildings.includes('mage_guild_4')
+    ? 4
+    : castle.buildings.includes('mage_guild_3')
     ? 3
     : castle.buildings.includes('mage_guild_2')
     ? 2
@@ -327,6 +331,15 @@ export const CastleScreen: React.FC<CastleScreenProps> = ({
       { label: 'Covis de Criaturas (Tiers 1–7)', ids: [] },
     ];
     for (const bId of buildingIds) {
+      // Collapse mage_guild_2..5 into the single stacked 'mage_guild' slot
+      if (
+        bId === 'mage_guild_2' ||
+        bId === 'mage_guild_3' ||
+        bId === 'mage_guild_4' ||
+        bId === 'mage_guild_5'
+      ) {
+        continue;
+      }
       const cat = buildingsDef[bId].category;
       if (cat === 'civic' || cat === 'defense') groups[0].ids.push(bId);
       else if (cat === 'utility') groups[1].ids.push(bId);
@@ -678,7 +691,7 @@ export const CastleScreen: React.FC<CastleScreenProps> = ({
                 const maxRecruitable = getMaxRecruitable(cId);
                 const upgradeCost = getDwellingUpgradeCost(castle.faction, tier);
                 const canUpgradeDwelling =
-                  canControl && isBuilt && !isUpgraded && canAfford(resources, upgradeCost);
+                  canControl && isBuilt && !isUpgraded && !castle.builtToday && canAfford(resources, upgradeCost);
 
                 return (
                   <div
@@ -758,11 +771,15 @@ export const CastleScreen: React.FC<CastleScreenProps> = ({
                           disabled={!canUpgradeDwelling}
                           onClick={() => onUpgradeDwelling(castle.id, tier)}
                           className="homm-btn w-full py-1 px-2 text-[10.5px] flex items-center justify-between gap-1.5 cursor-pointer border-[#C9A238]/70 text-[#FFE28A]"
-                          title="Evolui esta casinha para recrutar a versão aprimorada (+ATQ, +DEF, +Dano, +PV, +VEL e +1 tropa grátis)"
+                          title={
+                            castle.builtToday
+                              ? 'Você já construiu ou evoluiu uma estrutura hoje neste castelo.'
+                              : 'Evolui esta casinha para recrutar a versão aprimorada (+ATQ, +DEF, +Dano, +PV, +VEL e +1 tropa grátis). Consome a construção do dia.'
+                          }
                         >
                           <span className="inline-flex items-center gap-1 font-display font-semibold">
                             <ArrowUpCircle className="w-3 h-3" />
-                            Evoluir Casinha
+                            {castle.builtToday ? 'Construído hoje' : 'Evoluir Casinha'}
                           </span>
                           <span className="inline-flex items-center gap-0.5 font-mono-nums text-[#F5D677]">
                             <ResourceIcon type="gold" size={11} />
@@ -788,7 +805,7 @@ export const CastleScreen: React.FC<CastleScreenProps> = ({
             <div className="space-y-5">
               {castle.builtToday && (
                 <div className="homm-inset px-4 py-2 text-xs text-amber-200 border-amber-700/60 bg-[#2B1D0E]">
-                  Uma nova estrutura já foi erguida hoje em {castle.name}. Você ainda pode <strong>evoluir casinhas</strong> já construídas.
+                  Você já construiu ou evoluiu uma estrutura hoje em <strong>{castle.name}</strong>. Retorne amanhã para construir ou evoluir outra.
                 </div>
               )}
               {groupedBuildings.map((group) => (
@@ -797,9 +814,25 @@ export const CastleScreen: React.FC<CastleScreenProps> = ({
                     {group.label}
                   </h3>
                   <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-                    {group.ids.map((bId) => {
+                    {group.ids.map((rawBId) => {
+                      const isStackedGuild = rawBId === 'mage_guild';
+                      const guildLevels: BuildingId[] = [
+                        'mage_guild',
+                        'mage_guild_2',
+                        'mage_guild_3',
+                        'mage_guild_4',
+                        'mage_guild_5',
+                      ];
+                      const nextGuildId = isStackedGuild
+                        ? guildLevels.find((id) => !castle.buildings.includes(id))
+                        : undefined;
+                      const bId: BuildingId = isStackedGuild
+                        ? nextGuildId || 'mage_guild_5'
+                        : rawBId;
                       const def = buildingsDef[bId];
-                      const built = castle.buildings.includes(bId);
+                      const built = isStackedGuild
+                        ? !nextGuildId
+                        : castle.buildings.includes(bId);
                       const isDwelling = def.category === 'dwelling' && Boolean(def.creatureId);
                       const dwellingTier = isDwelling ? Number(bId.split('_')[1]) : 0;
                       const dwellingUpgraded = isDwelling && isDwellingTierUpgraded(castle, dwellingTier);
@@ -813,6 +846,7 @@ export const CastleScreen: React.FC<CastleScreenProps> = ({
                       const canUpgradeNow =
                         canControl &&
                         built &&
+                        !castle.builtToday &&
                         isDwelling &&
                         !dwellingUpgraded &&
                         Boolean(upgCost) &&
@@ -838,18 +872,31 @@ export const CastleScreen: React.FC<CastleScreenProps> = ({
                           <div>
                             <div className="flex items-center justify-between gap-2">
                               <h4 className="font-display font-bold text-xs text-[#F8E7BD]">
-                                {def.name}
+                                {isStackedGuild ? `Guilda dos Magos (${guildLevel}/5)` : def.name}
                               </h4>
                               <span
                                 className={`text-[11px] font-medium flex items-center gap-1 shrink-0 ${
-                                  dwellingUpgraded
+                                  dwellingUpgraded || (isStackedGuild && built)
                                     ? 'text-[#F5D677]'
                                     : built
                                     ? 'text-emerald-400'
+                                    : isStackedGuild && guildLevel > 0
+                                    ? 'text-[#7BC4FF]'
                                     : 'text-[#BBA57E]'
                                 }`}
                               >
-                                {dwellingUpgraded ? (
+                                {isStackedGuild ? (
+                                  built ? (
+                                    <>
+                                      <Star className="w-3 h-3 fill-[#F5D677]" />
+                                      Máxima (Nv.5)
+                                    </>
+                                  ) : guildLevel > 0 ? (
+                                    `Próx: Nv.${guildLevel + 1}`
+                                  ) : (
+                                    'Nv.1 disp.'
+                                  )
+                                ) : dwellingUpgraded ? (
                                   <>
                                     <Star className="w-3 h-3 fill-[#F5D677]" />
                                     Evoluída
@@ -864,6 +911,23 @@ export const CastleScreen: React.FC<CastleScreenProps> = ({
                                 )}
                               </span>
                             </div>
+                            {isStackedGuild && (
+                              <div className="flex items-center gap-1 mt-1.5">
+                                {([1, 2, 3, 4, 5] as const).map((lv) => (
+                                  <div
+                                    key={lv}
+                                    className={`h-1.5 flex-1 border ${
+                                      guildLevel >= lv
+                                        ? 'bg-[#7BC4FF] border-[#BAE6FD]'
+                                        : guildLevel + 1 === lv
+                                        ? 'bg-[#F5D677]/45 border-[#F5D677]'
+                                        : 'bg-[#120C07] border-[#4B391C]'
+                                    }`}
+                                    title={`Guilda Nível ${lv}`}
+                                  />
+                                ))}
+                              </div>
+                            )}
                             <p className="text-[11px] text-[#C8B288] mt-1">{def.description}</p>
                             {isDwelling && baseCreature && evolvedCreature && built && (
                               <div className="mt-2 p-2 bg-[#120C07]/75 border border-[#5E4722] flex items-center gap-2">
@@ -899,7 +963,9 @@ export const CastleScreen: React.FC<CastleScreenProps> = ({
                                 onClick={() => onBuild(castle.id, bId)}
                                 className="homm-btn-gold px-3 py-1 text-[11px] whitespace-nowrap cursor-pointer shrink-0"
                               >
-                                Construir
+                                {isStackedGuild && guildLevel > 0
+                                  ? `Evoluir Nv.${guildLevel + 1}`
+                                  : 'Construir'}
                               </button>
                             </div>
                           )}
@@ -1167,7 +1233,7 @@ export const CastleScreen: React.FC<CastleScreenProps> = ({
                     )}
                   </div>
 
-                  {([1, 2, 3] as const).map((lvl) => {
+                  {([1, 2, 3, 4, 5] as const).map((lvl) => {
                     const builtLvl = guildLevel >= lvl;
                     const spellsAtLvl = castle.guildSpells.filter((id) => SPELLS[id]?.level === lvl);
                     return (
@@ -1178,8 +1244,8 @@ export const CastleScreen: React.FC<CastleScreenProps> = ({
                           </h4>
                           <span className="text-[11px] text-[#BFA982]">
                             {builtLvl
-                              ? lvl === 3
-                                ? 'Requer Sabedoria para aprender'
+                              ? lvl >= 3
+                                ? 'Requer Sabedoria/Nível para aprender'
                                 : 'Disponível'
                               : `Construa Guilda Nv.${lvl}`}
                           </span>
@@ -1230,8 +1296,8 @@ export const CastleScreen: React.FC<CastleScreenProps> = ({
                                     <div className="text-[10px] font-semibold pt-1 text-[#2E5D1A]">
                                       {heroKnows
                                         ? 'Aprendido pelo herói visitante'
-                                        : lvl === 3 && heroWisdomLevel < 1
-                                        ? 'Requer perícia Sabedoria'
+                                        : lvl >= 3 && heroWisdomLevel < Math.max(1, lvl - 2)
+                                        ? 'Requer maior Sabedoria ou Nível'
                                         : 'Será copiado na próxima visita'}
                                     </div>
                                   )}

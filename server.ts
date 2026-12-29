@@ -38,8 +38,11 @@ import {
   upgradeAllCastleStacks,
   upgradeArmyStack,
   upgradeCastleDwelling,
+  visitWaterWell,
+  castAdventureSpell,
 } from './src/shared/gameEngine.ts';
 import type {
+  AdventureSpellId,
   CustomMapDefinition,
   FactionId,
   GameState,
@@ -611,6 +614,26 @@ async function startServer() {
             );
           } else if (act.kind === 'toggleSleep') {
             next = toggleHeroSleep(next, playerId, String(act.heroId));
+          } else if (act.kind === 'visitWell') {
+            next = visitWaterWell(
+              next,
+              playerId,
+              String(act.heroId),
+              Number(act.q),
+              Number(act.r)
+            );
+          } else if (act.kind === 'castAdventureSpell') {
+            next = castAdventureSpell(
+              next,
+              playerId,
+              String(act.heroId),
+              act.spellId as AdventureSpellId,
+              {
+                q: act.q !== undefined ? Number(act.q) : undefined,
+                r: act.r !== undefined ? Number(act.r) : undefined,
+                castleId: act.castleId !== undefined ? String(act.castleId) : undefined,
+              }
+            );
           } else if (act.kind === 'dismissWeek') {
             next = dismissWeekAnnouncement(next);
           } else if (act.kind === 'endTurn') {

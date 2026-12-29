@@ -2698,6 +2698,22 @@ export function getFactionBuildings(faction: FactionId): Record<BuildingId, Buil
       cost: cost(1500, 5, 5, 6, 6, 6, 6),
       requires: ['mage_guild_2'],
     },
+    mage_guild_4: {
+      id: 'mage_guild_4',
+      name: 'Guilda dos Magos Nv.4',
+      category: 'utility',
+      description: 'Ensina feitiços de Nível 4 (Chuva de Meteoros, Aceleração em Massa) e magias de mapa.',
+      cost: cost(2500, 5, 5, 8, 8, 8, 8),
+      requires: ['mage_guild_3'],
+    },
+    mage_guild_5: {
+      id: 'mage_guild_5',
+      name: 'Guilda dos Magos Nv.5',
+      category: 'utility',
+      description: 'Ensina feitiços supremos de Nível 5 (Implosão, Armagedom) e Portal da Cidade.',
+      cost: cost(4000, 10, 10, 12, 12, 12, 12),
+      requires: ['mage_guild_4'],
+    },
     dwelling_1: {
       id: 'dwelling_1',
       name: dNames[0],
@@ -2966,6 +2982,46 @@ export const SPELLS: Record<SpellId, SpellDef> = {
     description: 'Revive criaturas caídas de uma tropa aliada durante a batalha.',
     powerMultiplier: 40,
   },
+  mass_haste: {
+    id: 'mass_haste',
+    name: 'Aceleração em Massa',
+    level: 4,
+    manaCost: 14,
+    school: 'buff',
+    element: 'ar',
+    description: 'Aumenta em +3 a velocidade de todas as tropas aliadas no campo de batalha.',
+    powerMultiplier: 3,
+  },
+  meteor_shower: {
+    id: 'meteor_shower',
+    name: 'Chuva de Meteoros',
+    level: 4,
+    manaCost: 18,
+    school: 'damage',
+    element: 'terra',
+    description: 'Meteoros flamejantes atingem o alvo e todas as tropas adjacentes com dano devastador.',
+    powerMultiplier: 34,
+  },
+  implosion: {
+    id: 'implosion',
+    name: 'Implosão',
+    level: 5,
+    manaCost: 25,
+    school: 'damage',
+    element: 'terra',
+    description: 'Colapso gravitacional catastrófico que esmaga uma única tropa inimiga.',
+    powerMultiplier: 65,
+  },
+  armageddon: {
+    id: 'armageddon',
+    name: 'Armagedom',
+    level: 5,
+    manaCost: 28,
+    school: 'damage',
+    element: 'fogo',
+    description: 'Cataclismo apocalíptico que queima todas as tropas no campo de batalha.',
+    powerMultiplier: 30,
+  },
 };
 
 export interface SpellEffectInfo {
@@ -3038,8 +3094,146 @@ export function getSpellEffectInfo(spellId: SpellId, spellPower: number): SpellE
       return { label: '−30% Dano físico (3t)', shortLabel: '−30% rec.', tone: 'buff' };
     case 'stone_skin':
       return { label: '+25% Defesa (3t)', shortLabel: '+25% def', tone: 'buff' };
+    case 'mass_haste':
+      return { label: '+3 Vel. (todos aliados)', shortLabel: 'Todos +3 vel', tone: 'buff' };
+    case 'meteor_shower':
+      return {
+        label: `Dano em área: ${base}`,
+        shortLabel: `${base} área`,
+        tone: 'damage',
+        primaryValue: base,
+      };
+    case 'implosion':
+      return {
+        label: `Dano massivo: ${base}`,
+        shortLabel: `${base} dano`,
+        tone: 'damage',
+        primaryValue: base,
+      };
+    case 'armageddon':
+      return {
+        label: `Dano global: ${base}`,
+        shortLabel: `${base} global`,
+        tone: 'damage',
+        primaryValue: base,
+      };
   }
 }
+
+export const ADVENTURE_SPELLS: import('./gameTypes').AdventureSpellDef[] = [
+  {
+    id: 'view_air',
+    name: 'Visão Arcana',
+    level: 1,
+    manaCost: 4,
+    element: 'ar',
+    description: 'Revela a névoa de guerra num amplo raio ao redor do herói (raio 12).',
+    requiresTarget: 'none',
+  },
+  {
+    id: 'haste_march',
+    name: 'Marcha Forçada',
+    level: 2,
+    manaCost: 6,
+    element: 'ar',
+    description: 'Concede +6 pontos de movimento imediatos ao herói hoje.',
+    requiresTarget: 'none',
+  },
+  {
+    id: 'fly',
+    name: 'Voo',
+    level: 3,
+    manaCost: 10,
+    element: 'ar',
+    description: 'Permite voar sobre florestas, montanhas e água para um hexágono visível (até 8).',
+    requiresTarget: 'hex',
+    maxRange: 8,
+  },
+  {
+    id: 'dimension_door',
+    name: 'Teleporte Dimensional',
+    level: 4,
+    manaCost: 15,
+    element: 'ar',
+    description: 'Teleporta o herói instantaneamente para um hexágono explorado livre (até 12).',
+    requiresTarget: 'hex',
+    maxRange: 12,
+  },
+  {
+    id: 'town_portal',
+    name: 'Portal da Cidade',
+    level: 5,
+    manaCost: 16,
+    element: 'terra',
+    description: 'Transporta o herói diretamente para a entrada de qualquer castelo seu.',
+    requiresTarget: 'castle',
+  },
+];
+
+export const DIFFICULTY_META: Record<
+  import('./gameTypes').GameDifficulty,
+  {
+    label: string;
+    shortLabel: string;
+    description: string;
+    aiResourceMult: number;
+    aiDailyGoldBonus: number;
+    aiDailyRareBonus: number;
+    aiMaxHeroes: number;
+    aiAggressionRatio: number; // min power ratio (ai / enemy) required to attack
+    aiActionsPerHero: number;
+    badgeClass: string;
+  }
+> = {
+  easy: {
+    label: 'Fácil',
+    shortLabel: 'Fácil',
+    description: 'IA cautelosa, recursos reduzidos e avanço lento.',
+    aiResourceMult: 0.7,
+    aiDailyGoldBonus: 0,
+    aiDailyRareBonus: 0,
+    aiMaxHeroes: 1,
+    aiAggressionRatio: 1.45,
+    aiActionsPerHero: 1,
+    badgeClass: 'bg-emerald-900/80 border-emerald-500/60 text-emerald-200',
+  },
+  normal: {
+    label: 'Médio',
+    shortLabel: 'Médio',
+    description: 'Equilíbrio justo entre economia, expansão e combate.',
+    aiResourceMult: 1.0,
+    aiDailyGoldBonus: 0,
+    aiDailyRareBonus: 0,
+    aiMaxHeroes: 2,
+    aiAggressionRatio: 1.1,
+    aiActionsPerHero: 2,
+    badgeClass: 'bg-sky-900/80 border-sky-500/60 text-sky-200',
+  },
+  hard: {
+    label: 'Difícil',
+    shortLabel: 'Difícil',
+    description: 'IA agressiva, bônus diário de ouro e múltiplos heróis ativos.',
+    aiResourceMult: 1.5,
+    aiDailyGoldBonus: 600,
+    aiDailyRareBonus: 0,
+    aiMaxHeroes: 3,
+    aiAggressionRatio: 0.9,
+    aiActionsPerHero: 3,
+    badgeClass: 'bg-amber-900/85 border-amber-500/60 text-amber-200',
+  },
+  super_hard: {
+    label: 'Super Difícil',
+    shortLabel: 'Super Difícil',
+    description: 'IA implacável com forte economia, Guilda Nv.5 e ofensivas constantes.',
+    aiResourceMult: 2.2,
+    aiDailyGoldBonus: 1400,
+    aiDailyRareBonus: 1,
+    aiMaxHeroes: 5,
+    aiAggressionRatio: 0.72,
+    aiActionsPerHero: 4,
+    badgeClass: 'bg-red-950/90 border-red-500/70 text-red-200',
+  },
+};
 
 export const WEEK_ANNOUNCEMENTS = [
   'Os astrólogos proclamam a Semana do Esquilo. Todos os nascimentos permanecem normais.',

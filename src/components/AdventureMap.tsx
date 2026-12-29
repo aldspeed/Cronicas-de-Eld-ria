@@ -9,7 +9,7 @@ import {
   isNoStepObject,
   isPureGuardObject,
 } from '../shared/gameEngine.ts';
-import type { Castle, GameState, Hero, MapObject, ResourceType, TerrainType } from '../shared/gameTypes.ts';
+import type { AdventureSpellId, AiReplayStep, Castle, GameState, Hero, MapObject, ResourceType, TerrainType } from '../shared/gameTypes.ts';
 import {
   buildStaticClearKeys,
   findAdventurePath,
@@ -51,6 +51,10 @@ interface AdventureMapProps {
   onOpenHero: (heroId: string) => void;
   onMeetFriendlyHero?: (heroAId: string, heroBId: string) => void;
   onInteractObject?: (heroId: string, objectId: string) => void;
+  onVisitWell?: (heroId: string, q: number, r: number) => void;
+  spellTargetMode?: { spellId: AdventureSpellId; maxRange: number; spellName: string } | null;
+  onCastSpellAtHex?: (q: number, r: number) => void;
+  activeReplayStep?: { step: AiReplayStep; progress: number } | null;
   onSelectInspectInfo?: (info: InspectData | null) => void;
 }
 
@@ -206,8 +210,8 @@ const MICRO_PROP_META: Record<MicroPropKey, MicroPropMeta> = {
     shadowOpacity: 0.66,
   },
   decor_well: {
-    name: 'Poço de Pedra',
-    desc: 'Poço antigo construído pelos viajantes do reino. Compõe o cenário — o cavaleiro contorna este local.',
+    name: 'Poço de Água',
+    desc: 'Fonte cristalina encantada. Restaura toda a Mana do herói uma vez por dia! Aproxime-se e clique para beber.',
     sizeBase: 32,
     sinkY: 12,
     shadowRx: 12.5,
@@ -419,6 +423,10 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
   onOpenHero,
   onMeetFriendlyHero,
   onInteractObject,
+  onVisitWell,
+  spellTargetMode,
+  onCastSpellAtHex,
+  activeReplayStep,
   onSelectInspectInfo,
 }) => {
   const [hoveredHex, setHoveredHex] = useState<{ q: number; r: number } | null>(null);
@@ -1108,6 +1116,11 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
       onSelectInspectInfo(exploredSet.has(k) ? getInspectDetails(q, r) : null);
     }
 
+    if (spellTargetMode && onCastSpellAtHex) {
+      onCastSpellAtHex(q, r);
+      return;
+    }
+
     if (heroHere && heroHere.ownerId === viewingPlayerId && canControlActiveTurn) {
       if (selectedHero?.id === heroHere.id) {
         if (castleHere && castleHere.ownerId === viewingPlayerId) {
@@ -1183,6 +1196,52 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
           }
         }
         return;
+      }
+
+      // Interactive Water Well (decor_well restores hero mana when adjacent)
+      if (!objHere && !castleHere && !heroHere) {
+        const microAtClick = getMicroPropAt(
+          q,
+          r,
+          getTerrainAt(q, r),
+          staticClearKeys,
+          state.width,
+          state.height,
+          getTerrainAt
+        );
+        if (microAtClick?.spriteKey === 'decor_well') {
+          const distWell = hexDistance(selectedHero.q, selectedHero.r, q, r);
+          if (distWell <= 1) {
+            if (onVisitWell) onVisitWell(selectedHero.id, q, r);
+          } else {
+            const adj = getHexNeighbors(q, r, state.width, state.height)
+              .filter((n) => {
+                const nt = getTerrainAt(n.q, n.r);
+                if (!nt || nt === 'water' || nt === 'mountain' || nt === 'forest') return false;
+                if (
+                  isMicroPropBlockingAt(
+                    n.q,
+                    n.r,
+                    nt,
+                    staticClearKeys,
+                    state.width,
+                    state.height,
+                    getTerrainAt
+                  )
+                ) {
+                  return false;
+                }
+                return !heroByHex.has(hexKey(n.q, n.r));
+              })
+              .sort(
+                (a, b) =>
+                  hexDistance(selectedHero.q, selectedHero.r, a.q, a.r) -
+                  hexDistance(selectedHero.q, selectedHero.r, b.q, b.r)
+              )[0];
+            if (adj) onMoveHero(selectedHero.id, adj.q, adj.r);
+          }
+          return;
+        }
       }
 
       onMoveHero(selectedHero.id, q, r);
@@ -1490,13 +1549,21 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
     if (microProp) {
       const meta = MICRO_PROP_META[microProp.spriteKey];
       return {
-        badge: 'Cenário',
-        badgeTone: 'neutral',
+        badge: microProp.spriteKey === 'decor_well' ? 'Mana' : 'Cenário',
+        badgeTone: microProp.spriteKey === 'decor_well' ? 'ally' : 'neutral',
         title: meta.name,
-        subtitle: microProp.blocking ? 'Elemento decorativo' : 'Vegetação e relevo',
+        subtitle:
+          microProp.spriteKey === 'decor_well'
+            ? 'Restaura toda a Mana (1x/dia)'
+            : microProp.blocking
+            ? 'Elemento decorativo'
+            : 'Vegetação e relevo',
         detail: meta.desc,
         spriteKey: microProp.spriteKey,
-        footnote: `Terreno: ${TERRAIN_LABELS[terrain]} · ${microProp.blocking ? 'Passagem bloqueada.' : 'Passagem livre.'}`,
+        footnote:
+          microProp.spriteKey === 'decor_well'
+            ? 'Clique quando estiver ao lado para renovar sua Mana.'
+            : `Terreno: ${TERRAIN_LABELS[terrain]} · ${microProp.blocking ? 'Passagem bloqueada.' : 'Passagem livre.'}`,
       };
     }
 
@@ -2779,6 +2846,75 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
               );
             })}
           </g>
+
+          {/* 3b. Opponent Movement Replay Overlay (strictly across explored tiles) */}
+          {activeReplayStep && (() => {
+            const { step, progress } = activeReplayStep;
+            const fromPx = hexToPixel(step.fromQ, step.fromR, HEX_SIZE);
+            const toPx = hexToPixel(step.toQ, step.toR, HEX_SIZE);
+            const curX = fromPx.x + (toPx.x - fromPx.x) * progress;
+            const curY = fromPx.y + (toPx.y - fromPx.y) * progress;
+            const flip = toPx.x < fromPx.x;
+            return (
+              <g pointerEvents="none">
+                <line
+                  x1={fromPx.x}
+                  y1={fromPx.y}
+                  x2={toPx.x}
+                  y2={toPx.y}
+                  stroke={step.playerColor}
+                  strokeWidth="3"
+                  strokeDasharray="6 5"
+                  strokeOpacity="0.85"
+                />
+                <g transform={`translate(${curX.toFixed(1)}, ${curY.toFixed(1)})`}>
+                  <ellipse cx={0} cy={12.5} rx="22" ry="8.5" fill="none" stroke={step.playerColor} strokeWidth="2.4" />
+                  <ArticulatedSvgSprite
+                    spriteKey={step.mountSkin || `hero_order`}
+                    x={-27}
+                    y={-40}
+                    width={54}
+                    height={54}
+                    flipX={flip}
+                    mode="move"
+                  />
+                  <rect
+                    x={-36}
+                    y={-56}
+                    width="72"
+                    height="15"
+                    rx="3"
+                    fill="#140D07"
+                    fillOpacity="0.94"
+                    stroke={step.playerColor}
+                    strokeWidth="1.2"
+                  />
+                  <text x={0} y={-45.5} textAnchor="middle" fontSize="8.5" fontWeight="700" fill="#FFF2CE">
+                    {step.heroName.split(' ')[0]}
+                  </text>
+                </g>
+              </g>
+            );
+          })()}
+
+          {/* 3c. Adventure Spell Targeting Hint Ring */}
+          {spellTargetMode && selectedHero && (() => {
+            const hp = hexToPixel(selectedHero.q, selectedHero.r, HEX_SIZE);
+            return (
+              <g pointerEvents="none">
+                <circle
+                  cx={hp.x}
+                  cy={hp.y}
+                  r={spellTargetMode.maxRange * HEX_SIZE * 1.48}
+                  fill="#38BDF8"
+                  fillOpacity="0.06"
+                  stroke="#7BC4FF"
+                  strokeWidth="2.2"
+                  strokeDasharray="10 6"
+                />
+              </g>
+            );
+          })()}
 
           {/* 4. Pathfinding Dots, Day Counter & Battle Swords */}
           {activePathToDraw?.map((step, i) => {

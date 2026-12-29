@@ -90,17 +90,39 @@ export type SpellId =
   | 'stone_skin'
   | 'slow'
   | 'cure'
-  | 'resurrection';
+  | 'resurrection'
+  | 'meteor_shower'
+  | 'implosion'
+  | 'armageddon'
+  | 'mass_haste';
 
 export interface SpellDef {
   id: SpellId;
   name: string;
-  level: 1 | 2 | 3;
+  level: 1 | 2 | 3 | 4 | 5;
   manaCost: number;
   school: 'damage' | 'buff' | 'debuff' | 'heal';
   element: 'ar' | 'fogo' | 'agua' | 'terra';
   description: string;
   powerMultiplier: number;
+}
+
+export type AdventureSpellId =
+  | 'view_air'
+  | 'haste_march'
+  | 'fly'
+  | 'dimension_door'
+  | 'town_portal';
+
+export interface AdventureSpellDef {
+  id: AdventureSpellId;
+  name: string;
+  level: 1 | 2 | 3 | 4 | 5;
+  manaCost: number;
+  element: 'ar' | 'fogo' | 'agua' | 'terra';
+  description: string;
+  requiresTarget: 'none' | 'hex' | 'castle';
+  maxRange?: number;
 }
 
 export type SecondarySkillId =
@@ -211,6 +233,7 @@ export interface Hero {
   warMachines: WarMachineId[];
   visitedObjects: string[];
   sleeping?: boolean;
+  flyingToday?: boolean;
   garrisonedInCastleId?: string | null;
 }
 
@@ -229,6 +252,8 @@ export type BuildingId =
   | 'mage_guild'
   | 'mage_guild_2'
   | 'mage_guild_3'
+  | 'mage_guild_4'
+  | 'mage_guild_5'
   | 'dwelling_1'
   | 'dwelling_2'
   | 'dwelling_3'
@@ -497,11 +522,28 @@ export interface PendingDiplomacyOffer {
 
 export type GameMode = 'solo' | 'hotseat' | 'online';
 
+export type GameDifficulty = 'easy' | 'normal' | 'hard' | 'super_hard';
+
+export interface AiReplayStep {
+  heroId: string;
+  ownerId: string;
+  playerName: string;
+  playerColor: string;
+  heroName: string;
+  portrait: HeroPortraitKey;
+  mountSkin?: string;
+  fromQ: number;
+  fromR: number;
+  toQ: number;
+  toR: number;
+}
+
 export interface GameState {
   id: string;
   mapId: string;
   mapName: string;
   mode: GameMode;
+  difficulty?: GameDifficulty;
   width: number;
   height: number;
   day: number; // 1..7
@@ -522,6 +564,7 @@ export interface GameState {
   pendingDiplomacy: PendingDiplomacyOffer | null;
   winnerId: string | null;
   turnTransitionPlayerId: string | null;
+  lastTurnReplay?: AiReplayStep[];
   eventLog: { id: string; day: number; text: string }[];
 }
 
