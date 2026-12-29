@@ -3681,38 +3681,42 @@ export function generateStrategicMap(
           }
         }
 
-        // 4. Structured forest walls, curved hedgerows & cohesive groves (no stray mountain speckles!)
+        // 4. Dense structured forest walls, cross-groves & woodland massifs to break up open plains
         if (terrain !== 'mountain' && terrain !== 'water') {
-          const wobble = (nDetail - 0.5) * 0.03;
+          const wobble = (nDetail - 0.5) * 0.032;
+          const nCross = smoothNoise(q, r, 13, seed + 137);
           const ridgeDistA = Math.abs(nRidge - 0.5);
           const ridgeDistB = Math.abs(nBelt2 - 0.5);
+          const ridgeDistC = Math.abs(nCross - 0.5);
           const beltWidth =
             theme === 'forest_maze'
-              ? 0.076
+              ? 0.105
               : theme === 'swamp_basin'
-              ? 0.068
+              ? 0.095
               : theme === 'desert_oasis'
-              ? 0.036
-              : 0.058;
+              ? 0.058
+              : 0.088;
 
           // Continuous curved woodland barriers that divide plains into corridors & clearings
           const isForestWall =
-            (ridgeDistA < beltWidth + wobble || (theme !== 'desert_oasis' && ridgeDistB < beltWidth * 0.68 + wobble * 0.8)) &&
+            (ridgeDistA < beltWidth + wobble ||
+              (theme !== 'desert_oasis' && ridgeDistB < beltWidth * 0.78 + wobble * 0.85) ||
+              (theme !== 'desert_oasis' && ridgeDistC < beltWidth * 0.56 + wobble * 0.7)) &&
             terrain !== 'sand';
 
           // Solid regional woodland massifs & biome-authentic oasis/swamp groves
           const isGrassMassif =
             terrain === 'grass' &&
-            (nMacro > (theme === 'forest_maze' ? 0.62 : 0.68) || nGrove > 0.74) &&
-            nDetail > 0.24;
+            (nMacro > (theme === 'forest_maze' ? 0.49 : 0.56) || nGrove > 0.62) &&
+            nDetail > 0.2;
           const isSwampWall =
             terrain === 'swamp' &&
-            (ridgeDistA < beltWidth * 0.85 + wobble || nGrove > 0.7) &&
-            nDetail > 0.22;
+            (ridgeDistA < beltWidth * 0.92 + wobble || nGrove > 0.58) &&
+            nDetail > 0.18;
           const isDesertOasisGrove =
             terrain === 'sand' &&
-            (distRiver < 0.048 || (nGrove > 0.82 && nMacro < 0.52)) &&
-            nDetail > 0.34;
+            (distRiver < 0.068 || (nGrove > 0.72 && nMacro < 0.64) || ridgeDistA < beltWidth * 0.65) &&
+            nDetail > 0.28;
 
           if (isForestWall || isGrassMassif || isSwampWall || isDesertOasisGrove) {
             terrain = 'forest';
@@ -3762,7 +3766,7 @@ export function generateStrategicMap(
         for (let d = 0; d < 6; d++) {
           if (tiles[(r + dirs[d][1]) * width + (q + dirs[d][0])].terrain === 'mountain') mtnAdj++;
         }
-        if (mtnAdj >= 1 && smoothNoise(q, r, 9, seed + 193) > 0.36) {
+        if (mtnAdj >= 1 && smoothNoise(q, r, 9, seed + 193) > 0.22) {
           toForest.push(idx);
         }
       }
@@ -3849,30 +3853,74 @@ export function generateStrategicMap(
     }
   };
 
-  const carveRoad = (x0: number, y0: number, x1: number, y1: number, bend: number) => {
+  const areHexNeighbors = (q0: number, r0: number, q1: number, r1: number): boolean => {
+    const dirs = (r0 & 1) === 0 ? evenDirs : oddDirs;
+    for (let d = 0; d < 6; d++) {
+      if (q0 + dirs[d][0] === q1 && r0 + dirs[d][1] === r1) return true;
+    }
+    return false;
+  };
+
+  const carveHexConnector = (q0: number, r0: number, q1: number, r1: number) => {
+    let cq = q0;
+    let cr = r0;
+    let safety = 0;
+    while ((cq !== q1 || cr !== r1) && safety++ < 24) {
+      if (areHexNeighbors(cq, cr, q1, r1)) {
+        setTile(q1, r1, 'road');
+        return;
+      }
+      const dirs = (cr & 1) === 0 ? evenDirs : oddDirs;
+      let bestQ = cq;
+      let bestR = cr;
+      let bestDist = Infinity;
+      for (let d = 0; d < 6; d++) {
+        const nq = cq + dirs[d][0];
+        const nr = cr + dirs[d][1];
+        if (nq < 2 || nq >= width - 2 || nr < 2 || nr >= height - 2) continue;
+        const dist = (nq - q1) * (nq - q1) + (nr - r1) * (nr - r1);
+        if (dist < bestDist) {
+          bestDist = dist;
+          bestQ = nq;
+          bestR = nr;
+        }
+      }
+      if (bestQ === cq && bestR === cr) break;
+      cq = bestQ;
+      cr = bestR;
+      setTile(cq, cr, 'road');
+    }
+  };
+
+  const carveRoad = (x0: number, y0: number, x1: number, y1: number, bend: number, narrow = false) => {
     const steps = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0)) * 2;
     const dx = x1 - x0;
     const dy = y1 - y0;
     const len = Math.max(1, Math.hypot(dx, dy));
     const px = -dy / len;
     const py = dx / len;
+    let prevQ: number | null = null;
+    let prevR: number | null = null;
     for (let i = 0; i <= steps; i++) {
       const t = i / Math.max(1, steps);
       const wave = Math.sin(t * Math.PI) * bend + Math.sin(t * Math.PI * 3) * (bend * 0.28);
-      const rx = Math.round(x0 + dx * t + px * wave);
-      const ry = Math.round(y0 + dy * t + py * wave);
+      const rx = Math.max(2, Math.min(width - 3, Math.round(x0 + dx * t + px * wave)));
+      const ry = Math.max(2, Math.min(height - 3, Math.round(y0 + dy * t + py * wave)));
+      if (prevQ !== null && prevR !== null && (prevQ !== rx || prevR !== ry) && !areHexNeighbors(prevQ, prevR, rx, ry)) {
+        carveHexConnector(prevQ, prevR, rx, ry);
+      }
       setTile(rx, ry, 'road');
-      for (const [ox, oy] of [
-        [1, 0],
-        [-1, 0],
-        [0, 1],
-        [0, -1],
-      ]) {
+      prevQ = rx;
+      prevR = ry;
+      // Only widen slightly on main arterial roads; keep forest trails tight 1-hex corridors!
+      if (!narrow && i % 3 === 0) {
+        const dirs = (ry & 1) === 0 ? evenDirs : oddDirs;
+        const [ox, oy] = dirs[i % 2 === 0 ? 0 : 5];
         const nx = rx + ox;
         const ny = ry + oy;
         if (nx >= 2 && nx < width - 2 && ny >= 2 && ny < height - 2) {
           const cell = tiles[ny * width + nx];
-          if (cell.terrain === 'mountain' || cell.terrain === 'water' || cell.terrain === 'forest') {
+          if (cell.terrain === 'mountain' || cell.terrain === 'water') {
             cell.terrain = theme === 'desert_oasis' ? 'sand' : 'grass';
           }
         }
@@ -3957,10 +4005,21 @@ export function generateStrategicMap(
     const sp = spawnCoords[i];
     carveRoad(sp.q, sp.r, midX, midY, Math.round((i % 2 === 0 ? 1 : -1) * height * 0.05));
   }
-  carveRoad(spawnCoords[0].q, spawnCoords[0].r, spawnCoords[4].q, spawnCoords[4].r, Math.round(width * 0.03));
-  carveRoad(spawnCoords[1].q, spawnCoords[1].r, spawnCoords[5].q, spawnCoords[5].r, -Math.round(width * 0.03));
-  carveRoad(spawnCoords[4].q, spawnCoords[4].r, spawnCoords[6].q, spawnCoords[6].r, Math.round(height * 0.03));
-  carveRoad(spawnCoords[5].q, spawnCoords[5].r, spawnCoords[7].q, spawnCoords[7].r, -Math.round(height * 0.03));
+  carveRoad(spawnCoords[0].q, spawnCoords[0].r, spawnCoords[4].q, spawnCoords[4].r, Math.round(width * 0.03), true);
+  carveRoad(spawnCoords[1].q, spawnCoords[1].r, spawnCoords[5].q, spawnCoords[5].r, -Math.round(width * 0.03), true);
+  carveRoad(spawnCoords[4].q, spawnCoords[4].r, spawnCoords[6].q, spawnCoords[6].r, Math.round(height * 0.03), true);
+  carveRoad(spawnCoords[5].q, spawnCoords[5].r, spawnCoords[7].q, spawnCoords[7].r, -Math.round(height * 0.03), true);
+
+  // Additional winding alternate forest trails forming outer ring routes & flanking bypasses
+  carveRoad(spawnCoords[0].q, spawnCoords[0].r, spawnCoords[7].q, spawnCoords[7].r, -Math.round(width * 0.04), true);
+  carveRoad(spawnCoords[7].q, spawnCoords[7].r, spawnCoords[3].q, spawnCoords[3].r, Math.round(height * 0.04), true);
+  carveRoad(spawnCoords[3].q, spawnCoords[3].r, spawnCoords[5].q, spawnCoords[5].r, -Math.round(height * 0.04), true);
+  carveRoad(spawnCoords[1].q, spawnCoords[1].r, spawnCoords[6].q, spawnCoords[6].r, Math.round(width * 0.04), true);
+  carveRoad(spawnCoords[6].q, spawnCoords[6].r, spawnCoords[2].q, spawnCoords[2].r, -Math.round(height * 0.04), true);
+  carveRoad(spawnCoords[2].q, spawnCoords[2].r, spawnCoords[4].q, spawnCoords[4].r, Math.round(height * 0.04), true);
+  // Secondary interior cross-forest shortcuts bypassing the central plaza
+  carveRoad(p1X, p1Y, northX, northY, -Math.round(height * 0.07), true);
+  carveRoad(p2X, p2Y, southX, southY, Math.round(height * 0.07), true);
 
   for (const ec of extraCastles) {
     carveRoad(ec.q, ec.r, midX, midY, Math.round(width * 0.03));
@@ -4016,23 +4075,73 @@ export function generateStrategicMap(
       }
     }
 
-    const hedgeCutoff = theme === 'forest_maze' ? 0.42 : theme === 'desert_oasis' ? 0.72 : 0.5;
+    const hedgeCutoff = theme === 'forest_maze' ? 0.3 : theme === 'desert_oasis' ? 0.5 : 0.36;
     for (let r = 3; r < height - 3; r++) {
       const rowOffset = r * width;
       for (let q = 3; q < width - 3; q++) {
         const idx = rowOffset + q;
         const rd = roadDist[idx];
-        if (rd !== 2 && rd !== 3) continue;
+        if (rd !== 1 && rd !== 2 && rd !== 3) continue;
         const t = tiles[idx].terrain;
         if (t !== 'grass' && t !== 'swamp' && !(theme === 'desert_oasis' && t === 'sand')) continue;
-        if (isNearCastleCenter(q, r, 7)) continue;
+        if (isNearCastleCenter(q, r, 6)) continue;
         const hedgeNoise = smoothNoise(q, r, 9, seed + 211);
         const gapNoise = smoothNoise(q, r, 15, seed + 307);
-        if (hedgeNoise > hedgeCutoff && gapNoise > 0.32) {
+        const cutoff = rd === 1 ? hedgeCutoff + 0.14 : hedgeCutoff;
+        if (hedgeNoise > cutoff && gapNoise > 0.16) {
           tiles[idx].terrain = 'forest';
         }
       }
     }
+
+    // Deliberate 1-hex wooded pinch gates along roads & trails to create frequent tactical chokepoints
+    const gatePositions: { q: number; r: number }[] = [];
+    const minGateDistSq = 36;
+    for (let r = 4; r < height - 4; r++) {
+      const dirs = (r & 1) === 0 ? evenDirs : oddDirs;
+      for (let q = 4; q < width - 4; q++) {
+        const idx = r * width + q;
+        if (tiles[idx].terrain !== 'road') continue;
+        if (isNearCastleCenter(q, r, 7)) continue;
+        if (hash2D(q, r, seed + 919) > 0.32) continue;
+
+        let tooCloseGate = false;
+        for (let g = 0; g < gatePositions.length; g++) {
+          const dq = q - gatePositions[g].q;
+          const dr = r - gatePositions[g].r;
+          if (dq * dq + dr * dr < minGateDistSq) {
+            tooCloseGate = true;
+            break;
+          }
+        }
+        if (tooCloseGate) continue;
+
+        // Pick an opposite side pair perpendicular to the road and pinch both flanks with forest
+        for (let p = 0; p < 3; p++) {
+          const dA = p;
+          const dB = p + 3;
+          const qA = q + dirs[dA][0];
+          const rA = r + dirs[dA][1];
+          const qB = q + dirs[dB][0];
+          const rB = r + dirs[dB][1];
+          if (qA < 2 || qA >= width - 2 || rA < 2 || rA >= height - 2) continue;
+          if (qB < 2 || qB >= width - 2 || rB < 2 || rB >= height - 2) continue;
+          const tA = tiles[rA * width + qA].terrain;
+          const tB = tiles[rB * width + qB].terrain;
+          if (tA === 'road' || tB === 'road') continue;
+          const canForestA = tA === 'grass' || tA === 'swamp' || (theme === 'desert_oasis' && tA === 'sand');
+          const canForestB = tB === 'grass' || tB === 'swamp' || (theme === 'desert_oasis' && tB === 'sand');
+          if ((canForestA || tA === 'mountain' || tA === 'forest' || tA === 'water') &&
+              (canForestB || tB === 'mountain' || tB === 'forest' || tB === 'water')) {
+            if (canForestA) tiles[rA * width + qA].terrain = 'forest';
+            if (canForestB) tiles[rB * width + qB].terrain = 'forest';
+            gatePositions.push({ q, r });
+            break;
+          }
+        }
+      }
+    }
+
     fillTerrainPinholes('forest', 4);
   }
 
@@ -4084,7 +4193,8 @@ export function generateStrategicMap(
 
   // Build fast BFS reachability mask from P1 spawn so no mine/treasure/landmark ever spawns sealed off behind forests or mountains
   const reachableMask = new Uint8Array(total);
-  {
+  const rebuildReachable = () => {
+    reachableMask.fill(0);
     const startIdx = p1HeroR * width + p1HeroQ;
     const qBuf = new Int32Array(total);
     let head = 0;
@@ -4108,6 +4218,27 @@ export function generateStrategicMap(
         qBuf[tail++] = nIdx;
       }
     }
+  };
+  rebuildReachable();
+
+  // Safety guarantee: if dense forest framing ever isolated any castle or hero spawn, carve a narrow connecting trail
+  let repairedConnection = false;
+  for (const c of castles) {
+    if (!reachableMask[c.r * width + c.q]) {
+      carveRoad(c.q, c.r, midX, midY, 0, true);
+      carveRoad(midX, midY, p1HeroQ, p1HeroR, 0, true);
+      repairedConnection = true;
+    }
+  }
+  for (const h of heroSpawns) {
+    if (!reachableMask[h.r * width + h.q]) {
+      carveRoad(h.q, h.r, midX, midY, 0, true);
+      carveRoad(midX, midY, p1HeroQ, p1HeroR, 0, true);
+      repairedConnection = true;
+    }
+  }
+  if (repairedConnection) {
+    rebuildReachable();
   }
 
   const findOpenNear = (cx: number, cy: number, minR: number, maxR: number, attemptSeed: number): { q: number; r: number } | null => {
@@ -4433,7 +4564,7 @@ export function generateStrategicMap(
   const mineCount = Math.round(58 * scaleFactor);
   const landmarkCount = Math.round(72 * scaleFactor);
   const pileCount = Math.round(320 * scaleFactor);
-  const guardCount = Math.round(96 * scaleFactor);
+  const guardCount = Math.round(124 * scaleFactor);
 
   for (let i = 0; i < mineCount; i++) {
     const cx = Math.round(6 + hash2D(i, 1, seed + 101) * (width - 12));
@@ -4693,10 +4824,10 @@ export function generateStrategicMap(
     return picked;
   };
 
-  const spacingWide = Math.max(5, Math.floor(width / 22));
+  const spacingWide = Math.max(4, Math.floor(width / 26));
   placedGuardPos.push(...tryPickChoke(spacingWide * spacingWide));
   if (placedGuardPos.length < guardCount) {
-    placedGuardPos.push(...tryPickChoke(9));
+    placedGuardPos.push(...tryPickChoke(6));
   }
 
   const maxChokeIdx = placedGuardPos.length;
