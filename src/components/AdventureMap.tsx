@@ -1197,53 +1197,30 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
           onMoveHero(selectedHero.id, linkedGuard.q, linkedGuard.r);
           return;
         }
-        if (isMineFrontOrSide(selectedHero.q, selectedHero.r, objHere.q, objHere.r)) {
-          onMoveHero(selectedHero.id, objHere.q, objHere.r);
-          return;
-        }
-        // If north of the mine (rear side), route around to an open front/side hex first
-        if (selectedHero.r < objHere.r) {
-          const adj = findBestAdjacentForObject(selectedHero, objHere, true);
-          if (adj && (adj.q !== selectedHero.q || adj.r !== selectedHero.r)) {
-            onMoveHero(selectedHero.id, adj.q, adj.r);
-            return;
-          }
-        }
-        // Otherwise walk straight onto the mine hex to claim it
-        onMoveHero(selectedHero.id, q, r);
+        // Pass the mine's own coords; App.tsx routes around north entrances and claims automatically on arrival
+        onMoveHero(selectedHero.id, objHere.q, objHere.r);
         return;
       }
 
       if (objHere && isNoStepObject(objHere)) {
-        const dist = hexDistance(selectedHero.q, selectedHero.r, objHere.q, objHere.r);
         const linkedGuard = getActiveGuardForObject(state, objHere.id);
-
-        if (dist === 1) {
-          if (onInteractObject) {
-            onInteractObject(selectedHero.id, objHere.id);
-          }
-          return;
-        }
-
         // If defended by an adjacent guard, walk to engage the guard first
         if (linkedGuard) {
           onMoveHero(selectedHero.id, linkedGuard.q, linkedGuard.r);
           return;
         }
-
-        // Route to best allowed open adjacent hex without stepping onto the object
+        if (onInteractObject) {
+          onInteractObject(selectedHero.id, objHere.id);
+          return;
+        }
         const adj = findBestAdjacentForObject(selectedHero, objHere, false);
-        if (adj) {
-          if (adj.q === selectedHero.q && adj.r === selectedHero.r) {
-            if (onInteractObject) onInteractObject(selectedHero.id, objHere.id);
-          } else {
-            onMoveHero(selectedHero.id, adj.q, adj.r);
-          }
+        if (adj && (adj.q !== selectedHero.q || adj.r !== selectedHero.r)) {
+          onMoveHero(selectedHero.id, adj.q, adj.r);
         }
         return;
       }
 
-      // Interactive Water Well (decor_well restores hero mana when adjacent)
+      // Interactive Water Well (decor_well restores hero mana — App.tsx marches & drinks automatically on arrival)
       if (!objHere && !castleHere && !heroHere) {
         const microAtClick = getMicroPropAt(
           q,
@@ -1255,9 +1232,8 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
           getTerrainAt
         );
         if (microAtClick?.spriteKey === 'decor_well') {
-          const distWell = hexDistance(selectedHero.q, selectedHero.r, q, r);
-          if (distWell <= 1) {
-            if (onVisitWell) onVisitWell(selectedHero.id, q, r);
+          if (onVisitWell) {
+            onVisitWell(selectedHero.id, q, r);
           } else {
             const adj = getHexNeighbors(q, r, state.width, state.height)
               .filter((n) => {

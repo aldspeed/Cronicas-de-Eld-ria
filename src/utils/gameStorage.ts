@@ -5,6 +5,8 @@ export type GameSpeed = 'normal' | 'fast' | 'instant';
 
 export interface GameSettings {
   muted: boolean;
+  masterVolume: number; // 0..10
+  sfxVolume: number; // 0..10
   moveSpeed: GameSpeed;
   battleSpeed: GameSpeed;
 }
@@ -30,6 +32,8 @@ const SAVES_KEY = 'eldoria_saves_v1';
 
 export const DEFAULT_SETTINGS: GameSettings = {
   muted: false,
+  masterVolume: 8,
+  sfxVolume: 8,
   moveSpeed: 'normal',
   battleSpeed: 'normal',
 };
@@ -59,8 +63,14 @@ export function loadGameSettings(): GameSettings {
     const parsed = JSON.parse(raw) as Partial<GameSettings>;
     const validSpeed = (v: unknown): GameSpeed =>
       v === 'fast' || v === 'instant' ? v : 'normal';
+    const clampVol = (v: unknown, fallback: number): number => {
+      if (typeof v !== 'number' || !Number.isFinite(v)) return fallback;
+      return Math.max(0, Math.min(10, Math.round(v)));
+    };
     return {
       muted: Boolean(parsed.muted),
+      masterVolume: clampVol(parsed.masterVolume, DEFAULT_SETTINGS.masterVolume),
+      sfxVolume: clampVol(parsed.sfxVolume, DEFAULT_SETTINGS.sfxVolume),
       moveSpeed: validSpeed(parsed.moveSpeed),
       battleSpeed: validSpeed(parsed.battleSpeed),
     };

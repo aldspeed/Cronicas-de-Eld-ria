@@ -1,9 +1,18 @@
 class SoundManager {
   private ctx: AudioContext | null = null;
   public muted: boolean = false;
+  public masterVolume: number = 8; // 0..10
+  public sfxVolume: number = 8; // 0..10
+
+  private getGainScale(): number {
+    if (this.muted) return 0;
+    const m = Math.max(0, Math.min(10, this.masterVolume)) / 10;
+    const s = Math.max(0, Math.min(10, this.sfxVolume)) / 10;
+    return m * s;
+  }
 
   private getCtx(): AudioContext | null {
-    if (this.muted || typeof window === 'undefined') return null;
+    if (this.getGainScale() <= 0.001 || typeof window === 'undefined') return null;
     if (!this.ctx) {
       const AudioCtx =
         window.AudioContext ||
@@ -28,6 +37,8 @@ class SoundManager {
   ) {
     const ctx = this.getCtx();
     if (!ctx) return;
+    const volScale = this.getGainScale();
+    const scaledGain = Math.max(0.0001, gainVal * volScale * 1.45);
     const now = ctx.currentTime + delay;
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
@@ -36,9 +47,9 @@ class SoundManager {
     if (endFreq !== undefined) {
       osc.frequency.exponentialRampToValueAtTime(Math.max(25, endFreq), now + duration);
     }
-    gain.gain.setValueAtTime(0.001, now);
-    gain.gain.exponentialRampToValueAtTime(gainVal, now + 0.015);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.exponentialRampToValueAtTime(scaledGain, now + 0.015);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
     osc.connect(gain);
     gain.connect(ctx.destination);
     osc.start(now);
@@ -48,6 +59,8 @@ class SoundManager {
   private playNoise(duration: number, gainVal = 0.06, delay = 0, filterFreq = 900) {
     const ctx = this.getCtx();
     if (!ctx) return;
+    const volScale = this.getGainScale();
+    const scaledGain = Math.max(0.0001, gainVal * volScale * 1.45);
     const now = ctx.currentTime + delay;
     const bufferSize = Math.max(1, Math.floor(ctx.sampleRate * duration));
     const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
@@ -61,12 +74,16 @@ class SoundManager {
     filter.type = 'bandpass';
     filter.frequency.setValueAtTime(filterFreq, now);
     const gain = ctx.createGain();
-    gain.gain.setValueAtTime(gainVal, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+    gain.gain.setValueAtTime(scaledGain, now);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
     noise.connect(filter);
     filter.connect(gain);
     gain.connect(ctx.destination);
     noise.start(now);
+  }
+
+  playUiTick() {
+    this.playTone(580, 0.055, 'sine', 0.05, 0, 720);
   }
 
   playStep() {

@@ -38,6 +38,7 @@ import { MultiplayerLobby } from './components/MultiplayerLobby.tsx';
 import { ResourceBar } from './components/ResourceBar.tsx';
 import { ScrollNoticeFrame } from './components/ScrollNoticeModal.tsx';
 import { SettingsModal } from './components/SettingsModal.tsx';
+import { SystemMenuModal } from './components/SystemMenuModal.tsx';
 import { WeekRouletteModal } from './components/WeekRouletteModal.tsx';
 import {
   CREATURES,
@@ -71,10 +72,12 @@ import {
   equipArtifactFromBackpack,
   exchangeHeroArmySlot,
   exchangeHeroArtifact,
+  getActiveGuardForObject,
   getBlockedAdventureHexKeys,
   getCastleDailyIncome,
   interactAdjacentObject,
   isCombatTurnAiControlled,
+  isMineFrontOrSide,
   isUnitAdjacentToEnemy,
   MAX_FIELD_HEROES,
   moveHeroArmySlot,
@@ -250,6 +253,7 @@ export default function App() {
   const [inspectedInfo, setInspectedInfo] = useState<InspectData | null>(null);
   const [showGrid] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [systemMenuOpen, setSystemMenuOpen] = useState(false);
   const [gameSettings, setGameSettings] = useState<GameSettings>(() => loadGameSettings());
   const [savedSlots, setSavedSlots] = useState<SavedGameSlot[]>(() => listSavedGames());
   const [menuBgErr, setMenuBgErr] = useState(false);
@@ -261,6 +265,15 @@ export default function App() {
     goal?: { q: number; r: number };
   } | null>(null);
   const pendingMeetHeroRef = useRef<{ heroId: string; targetHeroId: string } | null>(null);
+  const pendingObjectRef = useRef<{ heroId: string; objectId: string } | null>(null);
+  const pendingWellRef = useRef<{ heroId: string; q: number; r: number } | null>(null);
+  const pendingMineRef = useRef<{ heroId: string; q: number; r: number } | null>(null);
+  const clearPendingActions = useCallback(() => {
+    pendingMeetHeroRef.current = null;
+    pendingObjectRef.current = null;
+    pendingWellRef.current = null;
+    pendingMineRef.current = null;
+  }, []);
   const prevInCombatRef = useRef(false);
   const prevCombatFxIdRef = useRef<string | null>(null);
   const prevEventIdRef = useRef<string | null>(null);
@@ -371,10 +384,12 @@ export default function App() {
     if (screen === 'online_lobby') ensureWebSocket();
   }, [screen, ensureWebSocket]);
 
-  // Sync persisted audio mute state to sound engine
+  // Sync persisted audio mute & 0-10 volume levels to sound engine
   useEffect(() => {
     soundFx.muted = gameSettings.muted;
-  }, [gameSettings.muted]);
+    soundFx.masterVolume = gameSettings.masterVolume;
+    soundFx.sfxVolume = gameSettings.sfxVolume;
+  }, [gameSettings.muted, gameSettings.masterVolume, gameSettings.sfxVolume]);
 
   // Reset Info Panel back to the Day Summary whenever a new day starts
   useEffect(() => {
@@ -383,6 +398,8 @@ export default function App() {
 
   const handleUpdateSettings = useCallback((next: GameSettings) => {
     soundFx.muted = next.muted;
+    soundFx.masterVolume = next.masterVolume;
+    soundFx.sfxVolume = next.sfxVolume;
     setGameSettings(next);
     saveGameSettings(next);
   }, []);
@@ -422,6 +439,7 @@ export default function App() {
     setOpenCastleId(null);
     setOpenHeroId(null);
     setSettingsOpen(false);
+    setSystemMenuOpen(false);
     setGameState(null);
     setScreen('desktop_closed');
     try {
@@ -667,6 +685,7 @@ export default function App() {
       openHeroId ||
       exchangeHeroPair ||
       settingsOpen ||
+      systemMenuOpen ||
       marchState.route.length === 0
     ) {
       setMarchState(null);
@@ -707,12 +726,31 @@ export default function App() {
 
       if (!moved || interrupted || rest.length === 0 || (afterHero && afterHero.movement <= 0.05)) {
         const meet = pendingMeetHeroRef.current;
-        pendingMeetHeroRef.current = null;
+        const pObj = pendingObjectRef.current;
+        const pWell = pendingWellRef.current;
+        const pMine = pendingMineRef.current;
+        const arrivedAtEnd = moved && !interrupted && rest.length === 0 && Boolean(afterHero);
+
+        clearPendingActions();
         setMarchState(null);
+
         if (meet && !interrupted && afterHero && meet.heroId === afterHero.id) {
           const targetH = updated.heroes.find((h) => h.id === meet.targetHeroId && !h.garrisonedInCastleId);
           if (targetH && hexDistance(afterHero.q, afterHero.r, targetH.q, targetH.r) <= 1) {
             setExchangeHeroPair({ a: afterHero.id, b: targetH.id });
+          }
+        } else if (arrivedAtEnd && pObj && afterHero && pObj.heroId === afterHero.id) {
+          const targetObj = updated.objects.find((o) => !o.collected && o.id === pObj.objectId);
+          if (targetObj && hexDistance(afterHero.q, afterHero.r, targetObj.q, targetObj.r) <= 1) {
+            setGameState(interactAdjacentObject(updated, viewingPlayerId, afterHero.id, pObj.objectId));
+          }
+        } else if (arrivedAtEnd && pWell && afterHero && pWell.heroId === afterHero.id) {
+          if (hexDistance(afterHero.q, afterHero.r, pWell.q, pWell.r) <= 1) {
+            setGameState(visitWaterWell(updated, viewingPlayerId, afterHero.id, pWell.q, pWell.r));
+          }
+        } else if (arrivedAtEnd && pMine && afterHero && pMine.heroId === afterHero.id) {
+          if (isMineFrontOrSide(afterHero.q, afterHero.r, pMine.q, pMine.r) && afterHero.movement > 0.05) {
+            setGameState(moveHeroOnMap(updated, viewingPlayerId, afterHero.id, pMine.q, pMine.r));
           }
         } else if (moved && !interrupted && afterHero && !afterHero.garrisonedInCastleId) {
           const arrivedCastle = updated.castles.find(
@@ -728,7 +766,7 @@ export default function App() {
     }, MOVE_STEP_MS[gameSettings.moveSpeed]);
 
     return () => clearTimeout(timer);
-  }, [marchState, gameState, viewingPlayerId, openCastleId, openHeroId, exchangeHeroPair, settingsOpen, gameSettings.moveSpeed]);
+  }, [marchState, gameState, viewingPlayerId, openCastleId, openHeroId, exchangeHeroPair, settingsOpen, systemMenuOpen, gameSettings.moveSpeed, clearPendingActions]);
 
   // Keyboard WASD / Arrow walking + E for End Turn
   useEffect(() => {
@@ -744,7 +782,8 @@ export default function App() {
       gameState.weekAnnouncement ||
       openCastleId ||
       openHeroId ||
-      settingsOpen
+      settingsOpen ||
+      systemMenuOpen
     ) {
       return;
     }
@@ -935,7 +974,7 @@ export default function App() {
               marchGoal={marchState?.goal ?? null}
               plannedRoute={marchState?.route}
               onCancelMarch={() => {
-                pendingMeetHeroRef.current = null;
+                clearPendingActions();
                 setMarchState(null);
               }}
               focusHex={focusHex}
@@ -949,6 +988,7 @@ export default function App() {
                 );
               }}
               onMoveHero={(heroId, q, r) => {
+                clearPendingActions();
                 if (gameState.mode === 'online') {
                   soundFx.playGallop();
                   dispatchGameAction(
@@ -961,6 +1001,42 @@ export default function App() {
                 if (!hero || hero.ownerId !== viewingPlayerId || !canControlActiveTurn) return;
                 const blocked = getBlockedAdventureHexKeys(gameState, heroId);
                 const microBlocker = createMicroPropBlocker(gameState);
+
+                // If clicking a mine from the north (rear side), route to its best front/side hex and auto-claim on arrival
+                const mineAtTarget = gameState.objects.find(
+                  (o) => !o.collected && o.type.startsWith('mine_') && o.q === q && o.r === r
+                );
+                if (mineAtTarget && hero.r < mineAtTarget.r && !getActiveGuardForObject(gameState, mineAtTarget.id)) {
+                  const adjTiles = getHexNeighbors(mineAtTarget.q, mineAtTarget.r, gameState.width, gameState.height).filter(
+                    (n) => n.r >= mineAtTarget.r && !blocked.has(`${n.q},${n.r}`)
+                  );
+                  let bestPath: { q: number; r: number }[] | null = null;
+                  let bestCost = Infinity;
+                  for (const adj of adjTiles) {
+                    const adjRes = findAdventurePath(
+                      hero.q,
+                      hero.r,
+                      adj.q,
+                      adj.r,
+                      gameState.width,
+                      gameState.height,
+                      gameState.tiles,
+                      blocked,
+                      true,
+                      microBlocker
+                    );
+                    if (adjRes && adjRes.path.length > 0 && adjRes.totalCost < bestCost) {
+                      bestCost = adjRes.totalCost;
+                      bestPath = adjRes.path.map((s) => ({ q: s.q, r: s.r }));
+                    }
+                  }
+                  if (bestPath && bestPath.length > 0) {
+                    pendingMineRef.current = { heroId, q: mineAtTarget.q, r: mineAtTarget.r };
+                    setMarchState({ heroId, route: bestPath, goal: { q: mineAtTarget.q, r: mineAtTarget.r } });
+                    return;
+                  }
+                }
+
                 const result = findAdventurePath(
                   hero.q,
                   hero.r,
@@ -1070,20 +1146,89 @@ export default function App() {
                 }
               }}
               onInteractObject={(heroId, objectId) => {
-                pendingMeetHeroRef.current = null;
-                setMarchState(null);
-                dispatchGameAction(
-                  (prev) => interactAdjacentObject(prev, viewingPlayerId, heroId, objectId),
-                  { kind: 'interactObject', heroId, objectId }
+                clearPendingActions();
+                const hero = gameState.heroes.find((h) => h.id === heroId && h.ownerId === viewingPlayerId);
+                const obj = gameState.objects.find((o) => !o.collected && o.id === objectId);
+                if (!hero || !obj) return;
+                if (hexDistance(hero.q, hero.r, obj.q, obj.r) <= 1 || gameState.mode === 'online') {
+                  setMarchState(null);
+                  dispatchGameAction(
+                    (prev) => interactAdjacentObject(prev, viewingPlayerId, heroId, objectId),
+                    { kind: 'interactObject', heroId, objectId }
+                  );
+                  return;
+                }
+                const blocked = getBlockedAdventureHexKeys(gameState, hero.id);
+                const microBlocker = createMicroPropBlocker(gameState);
+                const adjTiles = getHexNeighbors(obj.q, obj.r, gameState.width, gameState.height).filter(
+                  (n) => !blocked.has(`${n.q},${n.r}`)
                 );
+                let bestPath: { q: number; r: number }[] | null = null;
+                let bestCost = Infinity;
+                for (const adj of adjTiles) {
+                  const res = findAdventurePath(
+                    hero.q,
+                    hero.r,
+                    adj.q,
+                    adj.r,
+                    gameState.width,
+                    gameState.height,
+                    gameState.tiles,
+                    blocked,
+                    true,
+                    microBlocker
+                  );
+                  if (res && res.path.length > 0 && res.totalCost < bestCost) {
+                    bestCost = res.totalCost;
+                    bestPath = res.path.map((s) => ({ q: s.q, r: s.r }));
+                  }
+                }
+                if (bestPath && bestPath.length > 0) {
+                  pendingObjectRef.current = { heroId, objectId };
+                  setMarchState({ heroId, route: bestPath, goal: { q: obj.q, r: obj.r } });
+                }
               }}
               onVisitWell={(heroId, q, r) => {
-                pendingMeetHeroRef.current = null;
-                setMarchState(null);
-                dispatchGameAction(
-                  (prev) => visitWaterWell(prev, viewingPlayerId, heroId, q, r),
-                  { kind: 'visitWell', heroId, q, r }
+                clearPendingActions();
+                const hero = gameState.heroes.find((h) => h.id === heroId && h.ownerId === viewingPlayerId);
+                if (!hero) return;
+                if (hexDistance(hero.q, hero.r, q, r) <= 1 || gameState.mode === 'online') {
+                  setMarchState(null);
+                  dispatchGameAction(
+                    (prev) => visitWaterWell(prev, viewingPlayerId, heroId, q, r),
+                    { kind: 'visitWell', heroId, q, r }
+                  );
+                  return;
+                }
+                const blocked = getBlockedAdventureHexKeys(gameState, hero.id);
+                const microBlocker = createMicroPropBlocker(gameState);
+                const adjTiles = getHexNeighbors(q, r, gameState.width, gameState.height).filter(
+                  (n) => !blocked.has(`${n.q},${n.r}`)
                 );
+                let bestPath: { q: number; r: number }[] | null = null;
+                let bestCost = Infinity;
+                for (const adj of adjTiles) {
+                  const res = findAdventurePath(
+                    hero.q,
+                    hero.r,
+                    adj.q,
+                    adj.r,
+                    gameState.width,
+                    gameState.height,
+                    gameState.tiles,
+                    blocked,
+                    true,
+                    microBlocker
+                  );
+                  if (res && res.path.length > 0 && res.totalCost < bestCost) {
+                    bestCost = res.totalCost;
+                    bestPath = res.path.map((s) => ({ q: s.q, r: s.r }));
+                  }
+                }
+                if (bestPath && bestPath.length > 0) {
+                  pendingWellRef.current = { heroId, q, r };
+                  setMarchState({ heroId, route: bestPath, goal: { q, r } });
+                }
               }}
               spellTargetMode={pendingSpellCast}
               onCastSpellAtHex={(q, r) => {
@@ -1329,11 +1474,11 @@ export default function App() {
 
                 <button
                   type="button"
-                  onClick={() => setScreen('menu')}
+                  onClick={() => setSystemMenuOpen(true)}
                   style={{ background: rubyBtnBg }}
                   className="min-h-[34px] border border-[#C79E46] shadow-[inset_0_1px_0_rgba(255,232,165,0.4),inset_0_-2px_3px_rgba(0,0,0,0.7),0_1px_2px_rgba(0,0,0,0.8)] flex items-center justify-center cursor-pointer hover:brightness-125 active:brightness-90"
-                  title="Menu Principal"
-                  aria-label="Menu Principal"
+                  title="Menu do Jogo (Salvar, Carregar, Tela Inicial, Sair)"
+                  aria-label="Menu do Jogo"
                 >
                   <Home className="w-5 h-5 text-[#EBD9AE] drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]" />
                 </button>
@@ -2169,12 +2314,18 @@ export default function App() {
           />
         )}
 
-        {/* SETTINGS SCROLL MODAL */}
+        {/* SETTINGS SCROLL MODAL (audio & speed only) */}
         <SettingsModal
           open={settingsOpen}
           onClose={() => setSettingsOpen(false)}
           settings={gameSettings}
           onUpdateSettings={handleUpdateSettings}
+        />
+
+        {/* SYSTEM / GAME MENU SCROLL MODAL */}
+        <SystemMenuModal
+          open={systemMenuOpen}
+          onClose={() => setSystemMenuOpen(false)}
           activeGame={gameState}
           savedSlots={savedSlots}
           onSaveCurrentGame={handleSaveCurrentGame}
@@ -2184,7 +2335,16 @@ export default function App() {
             setGameState(null);
             setScreen('setup');
           }}
-          onGoHome={() => setScreen('menu')}
+          onGoHome={() => {
+            setOpenCastleId(null);
+            setOpenHeroId(null);
+            setScreen('menu');
+          }}
+          onGoMainMenu={() => {
+            setOpenCastleId(null);
+            setOpenHeroId(null);
+            setScreen('menu');
+          }}
           onExitDesktop={handleExitDesktop}
         />
 
@@ -2690,6 +2850,27 @@ export default function App() {
             >
               <BookOpen className="w-4 h-4" />
               Bestiário & Cidades
+            </button>
+
+            <button
+              type="button"
+              disabled={savedSlots.length === 0}
+              onClick={() => {
+                if (savedSlots[0]) handleLoadSavedGame(savedSlots[0]);
+              }}
+              className="homm-btn w-full py-2.5 px-4 text-sm font-display flex items-center justify-center gap-2 cursor-pointer disabled:opacity-45"
+            >
+              <ScrollText className="w-4 h-4 text-[#7BC4FF]" />
+              Continuar jogo salvo
+            </button>
+
+            <button
+              type="button"
+              onClick={handleExitDesktop}
+              className="homm-btn w-full py-2.5 px-4 text-sm font-display flex items-center justify-center gap-2 cursor-pointer text-rose-200 border-[#8E3232]"
+            >
+              <Monitor className="w-4 h-4 text-rose-300" />
+              Sair Desktop
             </button>
           </div>
         </aside>
