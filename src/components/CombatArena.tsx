@@ -13,6 +13,7 @@ import {
   ScrollText,
   X,
 } from 'lucide-react';
+import { AncientSpellbookShell } from './AncientSpellbook.tsx';
 import { CREATURES, getCreatureEffectiveDef, getSpellEffectInfo, SPELLS, WAR_MACHINES } from '../shared/gameData.ts';
 import {
   computeUnitSpeed,
@@ -143,6 +144,9 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
   const [hoveredHex, setHoveredHex] = useState<{ q: number; r: number } | null>(null);
   const [preferredApproach, setPreferredApproach] = useState<{ targetUid: string; q: number; r: number } | null>(null);
   const combatSvgRef = React.useRef<SVGSVGElement | null>(null);
+  useEffect(() => {
+    setPreferredApproach(null);
+  }, [combat?.activeUnitUid]);
   const [inspectedUnitUid, setInspectedUnitUid] = useState<string | null>(null);
   const [battleLogOpen, setBattleLogOpen] = useState(false);
   const [highlightedUnitUid, setHighlightedUnitUid] = useState<string | null>(null);
@@ -1475,6 +1479,14 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
                 <stop offset="66%" stopColor="#0A0806" stopOpacity="0.1" />
                 <stop offset="100%" stopColor="#0A0806" stopOpacity="0" />
               </radialGradient>
+              <linearGradient id="attackArrowFill" x1="0%" y1="0%" x2="100%" y2="0%">
+                <stop offset="0%" stopColor="#DC2626" />
+                <stop offset="48%" stopColor="#F59E0B" />
+                <stop offset="100%" stopColor="#FEF08A" />
+              </linearGradient>
+              <filter id="attackArrowShadow" x="-40%" y="-40%" width="180%" height="180%">
+                <feDropShadow dx="0" dy="1.5" stdDeviation="2.1" floodColor="#090503" floodOpacity="0.9" />
+              </filter>
             </defs>
 
             {/* Flanking Mounted Hero Commanders breathing on battlefield horizon flanks */}
@@ -2251,7 +2263,7 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
               );
             })}
 
-            {/* Layer 3B: Directional Melee Attack Arrow (above units so direction is always clear) */}
+            {/* Layer 3B: High-definition beveled metallic directional melee attack arrow */}
             {plannedAttackFromHex && hoveredUnit && activeUnit && !isActiveRangedShot && (() => {
               const fromPt = combatHexPos(plannedAttackFromHex.q, plannedAttackFromHex.r);
               const toPt = combatHexPos(hoveredUnit.q, hoveredUnit.r);
@@ -2259,68 +2271,64 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
               const dy = toPt.y - fromPt.y;
               const len = Math.hypot(dx, dy);
               if (len < 1) return null;
-              const ux = dx / len;
-              const uy = dy / len;
-              const startX = fromPt.x + ux * 8;
-              const startY = fromPt.y + uy * 8;
-              const tipX = toPt.x - ux * 10;
-              const tipY = toPt.y - uy * 10;
-              const shaftEndX = tipX - ux * 12;
-              const shaftEndY = tipY - uy * 12;
-              const px = -uy;
-              const py = ux;
-              const headLeftX = shaftEndX + px * 9.5;
-              const headLeftY = shaftEndY + py * 9.5;
-              const headRightX = shaftEndX - px * 9.5;
-              const headRightY = shaftEndY - py * 9.5;
+              const angleDeg = (Math.atan2(dy, dx) * 180) / Math.PI;
+              const startOffset = 11;
+              const endOffset = 13;
+              const arrowLen = Math.max(22, len - startOffset - endOffset);
+              const headLen = Math.min(16, arrowLen * 0.48);
+              const shaftLen = arrowLen - headLen;
+              const shaftHalfW = 3.6;
+              const headHalfW = 9.2;
+              const arrowPath = [
+                `M ${startOffset} ${-shaftHalfW}`,
+                `L ${startOffset + shaftLen} ${-shaftHalfW}`,
+                `L ${startOffset + shaftLen} ${-headHalfW}`,
+                `L ${startOffset + arrowLen} 0`,
+                `L ${startOffset + shaftLen} ${headHalfW}`,
+                `L ${startOffset + shaftLen} ${shaftHalfW}`,
+                `L ${startOffset} ${shaftHalfW}`,
+                `L ${startOffset + 3.2} 0`,
+                'Z',
+              ].join(' ');
+              const shinePath = [
+                `M ${startOffset + 4.5} ${-1.4}`,
+                `L ${startOffset + shaftLen + 1} ${-1.4}`,
+                `L ${startOffset + arrowLen - 4.5} 0`,
+              ].join(' ');
               return (
                 <g pointerEvents="none">
-                  {/* Compass hint ring when multiple flanking sides are available */}
+                  {/* Crisp compass ring when multiple flanking cells are selectable */}
                   {attackApproachCandidates.length > 1 && (
                     <circle
                       cx={toPt.x}
                       cy={toPt.y}
-                      r={COMBAT_HEX_SIZE * 0.74}
+                      r={COMBAT_HEX_SIZE * 0.72}
                       fill="none"
-                      stroke="rgba(253,224,71,0.65)"
-                      strokeWidth="1.6"
+                      stroke="rgba(254,240,138,0.75)"
+                      strokeWidth="1.25"
                       strokeDasharray="4 4"
                     />
                   )}
-                  <line
-                    x1={startX}
-                    y1={startY}
-                    x2={shaftEndX}
-                    y2={shaftEndY}
-                    stroke="rgba(15,10,8,0.9)"
-                    strokeWidth="10"
-                    strokeLinecap="round"
-                  />
-                  <line
-                    x1={startX}
-                    y1={startY}
-                    x2={shaftEndX}
-                    y2={shaftEndY}
-                    stroke="#FACC15"
-                    strokeWidth="5.6"
-                    strokeLinecap="round"
-                  />
-                  <line
-                    x1={startX}
-                    y1={startY}
-                    x2={shaftEndX}
-                    y2={shaftEndY}
-                    stroke="#EF4444"
-                    strokeWidth="2.4"
-                    strokeLinecap="round"
-                  />
-                  <polygon
-                    points={`${tipX.toFixed(1)},${tipY.toFixed(1)} ${headLeftX.toFixed(1)},${headLeftY.toFixed(1)} ${headRightX.toFixed(1)},${headRightY.toFixed(1)}`}
-                    fill="#FDE047"
-                    stroke="#7F1D1D"
-                    strokeWidth="2"
-                    strokeLinejoin="round"
-                  />
+                  <g
+                    transform={`translate(${fromPt.x.toFixed(1)}, ${fromPt.y.toFixed(1)}) rotate(${angleDeg.toFixed(2)})`}
+                    filter="url(#attackArrowShadow)"
+                  >
+                    <path
+                      d={arrowPath}
+                      fill="url(#attackArrowFill)"
+                      stroke="#2B0B0B"
+                      strokeWidth="1.9"
+                      strokeLinejoin="round"
+                    />
+                    <path
+                      d={shinePath}
+                      fill="none"
+                      stroke="rgba(255,253,230,0.88)"
+                      strokeWidth="1.2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  </g>
                 </g>
               );
             })()}
@@ -2718,82 +2726,41 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
                   setSpellDrawerOpen(false);
                   setSelectedSpell(null);
                 }}
-                className="absolute inset-0 z-25 bg-black/50 flex items-center justify-center p-2 sm:p-4"
+                className="absolute inset-0 z-25 bg-black/72 flex items-center justify-center p-1.5 sm:p-3"
               >
-                {/* Book Outer Leather Binding */}
-                <div
-                  onClick={(e) => e.stopPropagation()}
-                  className="relative w-full max-w-4xl max-h-[90%] flex flex-col select-none"
-                >
-                  {/* Soft table shadow under the open tome */}
-                  <div className="relative bg-gradient-to-b from-[#4E2E14] via-[#3A200C] to-[#261407] p-2.5 sm:p-3 rounded-[18px] rounded-b-[22px] border-2 border-[#8C6830] shadow-[0_24px_60px_rgba(0,0,0,0.85),inset_0_2px_0_rgba(245,214,119,0.28)]">
-                    {/* Gilded brass corner clasps */}
-                    <span className="pointer-events-none absolute top-1 left-1 w-5 h-5 border-t-2 border-l-2 border-[#D8B258] rounded-tl-[12px]" />
-                    <span className="pointer-events-none absolute top-1 right-1 w-5 h-5 border-t-2 border-r-2 border-[#D8B258] rounded-tr-[12px]" />
-                    <span className="pointer-events-none absolute bottom-1 left-1 w-5 h-5 border-b-2 border-l-2 border-[#D8B258] rounded-bl-[14px]" />
-                    <span className="pointer-events-none absolute bottom-1 right-1 w-5 h-5 border-b-2 border-r-2 border-[#D8B258] rounded-br-[14px]" />
-
-                    {/* Stacked parchment page edges visible beneath cover */}
-                    <div className="relative flex flex-col sm:flex-row items-stretch rounded-[12px] bg-[#C8AE7D] p-[3px] shadow-[0_4px_0_#9E8252,0_7px_0_#7A6037]">
-                      {/* Left Page */}
-                      <div className="relative flex-1 min-w-0 bg-gradient-to-r from-[#E6CE9D] via-[#F4E4BE] to-[#E2C792] rounded-t-[10px] sm:rounded-tr-none sm:rounded-l-[10px] px-3 sm:px-5 py-3 shadow-[inset_-14px_0_22px_rgba(78,48,18,0.22),inset_4px_0_10px_rgba(110,76,34,0.12)] max-h-[62vh] overflow-y-auto">
-                        <div className="flex items-center justify-between border-b border-[#8C6D2E]/55 pb-1.5 mb-2.5">
-                          <span className="font-display font-bold text-xs sm:text-sm text-[#3B2310]">
-                            Grimório de {activeHero.name}
-                          </span>
-                          <span className="font-mono-nums text-[10.5px] font-bold text-[#1B4A7E]">
-                            Mana: {activeHero.mana}/{activeHero.maxMana}
-                          </span>
-                        </div>
-                        <div className="grid grid-cols-2 gap-2">
-                          {leftSpells.map(renderSpellPageEntry)}
-                        </div>
-                        <div className="mt-2.5 text-center text-[9.5px] font-display italic text-[#7A5930]">
-                          Página I
-                        </div>
+                <AncientSpellbookShell
+                  isModal={false}
+                  sizeClass="w-full max-w-[1140px] h-[94%] min-h-[360px]"
+                  onClose={() => {
+                    setSpellDrawerOpen(false);
+                    setSelectedSpell(null);
+                  }}
+                  leftTitle={`Grimório de ${activeHero.name}`}
+                  leftMeta={`Mana: ${activeHero.mana}/${activeHero.maxMana}`}
+                  rightTitle={`${activeHero.spells.length} magias disponíveis`}
+                  leftPageFooter="Página I · Combate"
+                  rightPageFooter="Página II · Combate"
+                  leftContent={
+                    leftSpells.length > 0 ? (
+                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 content-start">
+                        {leftSpells.map(renderSpellPageEntry)}
                       </div>
-
-                      {/* Central Leather Spine / Book Gutter */}
-                      <div className="hidden sm:block relative w-5 shrink-0 bg-gradient-to-r from-[#7B5A2C] via-[#2B190B] to-[#7B5A2C] shadow-[inset_0_0_8px_rgba(0,0,0,0.7)]">
-                        {/* Crimson silk ribbon bookmark draping out the bottom */}
-                        <div className="pointer-events-none absolute -bottom-7 left-1/2 -translate-x-1/2 w-3.5 h-10 bg-gradient-to-b from-[#9E1C1C] to-[#6E1111] shadow-md [clip-path:polygon(0_0,100%_0,100%_100%,50%_76%,0_100%)]" />
+                    ) : (
+                      <div className="h-full flex items-center justify-center text-xs italic text-[#5B3B1A]">
+                        Nenhuma magia nesta página.
                       </div>
-                      <div className="sm:hidden h-2 bg-gradient-to-b from-[#7B5A2C] via-[#2B190B] to-[#7B5A2C]" />
-
-                      {/* Right Page */}
-                      <div className="relative flex-1 min-w-0 bg-gradient-to-l from-[#E6CE9D] via-[#F4E4BE] to-[#E2C792] rounded-b-[10px] sm:rounded-bl-none sm:rounded-r-[10px] px-3 sm:px-5 py-3 shadow-[inset_14px_0_22px_rgba(78,48,18,0.22),inset_-4px_0_10px_rgba(110,76,34,0.12)] max-h-[62vh] overflow-y-auto">
-                        <div className="flex items-center justify-between border-b border-[#8C6D2E]/55 pb-1.5 mb-2.5">
-                          <span className="text-[10.5px] font-display text-[#6B4A22]">
-                            {activeHero.spells.length} magias disponíveis
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setSpellDrawerOpen(false);
-                              setSelectedSpell(null);
-                            }}
-                            className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-display font-bold text-[#6E3510] hover:text-black border border-[#9E7B3C]/60 bg-[#EBD7AD]/70 rounded-xs cursor-pointer"
-                          >
-                            <X className="w-3 h-3" />
-                            Fechar
-                          </button>
-                        </div>
-                        {rightSpells.length > 0 ? (
-                          <div className="grid grid-cols-2 gap-2">
-                            {rightSpells.map(renderSpellPageEntry)}
-                          </div>
-                        ) : (
-                          <div className="h-32 flex items-center justify-center text-xs italic text-[#7A5930]">
-                            Nenhuma magia nesta página.
-                          </div>
-                        )}
-                        <div className="mt-2.5 text-center text-[9.5px] font-display italic text-[#7A5930]">
-                          Página II
-                        </div>
+                    )
+                  }
+                  rightContent={
+                    rightSpells.length > 0 ? (
+                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 content-start">
+                        {rightSpells.map(renderSpellPageEntry)}
                       </div>
-                    </div>
-                  </div>
-                </div>
+                    ) : (
+                      <div className="h-full" aria-hidden="true" />
+                    )
+                  }
+                />
               </div>
             );
           })()}

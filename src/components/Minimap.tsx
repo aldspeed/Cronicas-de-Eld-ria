@@ -8,6 +8,7 @@ interface MinimapProps {
   state: GameState;
   viewingPlayerId: string;
   viewportRect?: MapViewportRect | null;
+  frameColor?: string;
   onPanToHex?: (q: number, r: number) => void;
   onSelectCastle?: (castleId: string) => void;
   onSelectHero?: (heroId: string) => void;
@@ -32,7 +33,8 @@ function drawMinimapCanvas(
   viewportRect: MapViewportRect | null | undefined,
   canvasW: number,
   canvasH: number,
-  markerScale = 1
+  markerScale = 1,
+  isDocked = false
 ) {
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
@@ -53,9 +55,9 @@ function drawMinimapCanvas(
         const q = Math.min(sw - 1, Math.floor((px / canvasW) * sw));
         const pIdx = pyOff + px * 4;
         if (!explored.has(`${q},${r}`)) {
-          data[pIdx] = 12;
-          data[pIdx + 1] = 9;
-          data[pIdx + 2] = 7;
+          data[pIdx] = isDocked ? 0 : 12;
+          data[pIdx + 1] = isDocked ? 0 : 9;
+          data[pIdx + 2] = isDocked ? 0 : 7;
           data[pIdx + 3] = 255;
         } else {
           const rgb = MINI_RGB[tiles[rowOff + q].terrain];
@@ -68,7 +70,7 @@ function drawMinimapCanvas(
     }
     ctx.putImageData(img, 0, 0);
   } else {
-    ctx.fillStyle = '#0C0907';
+    ctx.fillStyle = isDocked ? '#000000' : '#0C0907';
     ctx.fillRect(0, 0, canvasW, canvasH);
     const cw = canvasW / Math.max(1, state.width);
     const ch = canvasH / Math.max(1, state.height);
@@ -134,9 +136,17 @@ function drawMinimapCanvas(
     const vy = Math.max(0, viewportRect.yPct * canvasH);
     const vw = Math.max(6, Math.min(canvasW - vx, viewportRect.wPct * canvasW));
     const vh = Math.max(6, Math.min(canvasH - vy, viewportRect.hPct * canvasH));
-    ctx.strokeStyle = '#FFFDF2';
-    ctx.lineWidth = Math.max(1.4, markerScale * 1.15);
+    ctx.save();
+    if (isDocked) {
+      ctx.strokeStyle = '#FF6E91';
+      ctx.lineWidth = 1.6;
+      ctx.setLineDash([4, 2]);
+    } else {
+      ctx.strokeStyle = '#FFFDF2';
+      ctx.lineWidth = Math.max(1.4, markerScale * 1.15);
+    }
     ctx.strokeRect(vx, vy, vw, vh);
+    ctx.restore();
   }
 }
 
@@ -149,6 +159,7 @@ export const Minimap: React.FC<MinimapProps> = ({
   state,
   viewingPlayerId,
   viewportRect,
+  frameColor = '#8F1512',
   onPanToHex,
   onSelectCastle,
   onSelectHero,
@@ -183,8 +194,8 @@ export const Minimap: React.FC<MinimapProps> = ({
   }, [state.players]);
 
   const aspect = state.height / Math.max(1, state.width);
-  const miniW = 220;
-  const miniH = Math.max(96, Math.min(180, Math.round(aspect * miniW)));
+  const miniW = 196;
+  const miniH = Math.max(118, Math.min(168, Math.round(aspect * miniW)));
 
   const zoomBaseW = 540;
   const zoomBaseH = Math.max(260, Math.min(540, Math.round(aspect * zoomBaseW)));
@@ -201,7 +212,8 @@ export const Minimap: React.FC<MinimapProps> = ({
       viewportRect,
       miniW,
       miniH,
-      1
+      1,
+      true
     );
   }, [state, viewingPlayerId, explored, playerColorById, viewportRect, miniW, miniH]);
 
@@ -343,20 +355,82 @@ export const Minimap: React.FC<MinimapProps> = ({
   return (
     <>
       <div
-        className="homm-inset p-1 w-full relative group cursor-pointer flex items-center justify-center"
+        className="relative w-full select-none cursor-pointer group p-[20px] border-2 border-[#C9A045] shadow-[inset_0_0_0_1px_#4B2E0D,inset_0_2px_10px_rgba(0,0,0,0.75)]"
+        style={{
+          background: `radial-gradient(circle at 50% 50%, color-mix(in srgb, ${frameColor} 58%, #1C0806) 0%, color-mix(in srgb, ${frameColor} 72%, #1A0605) 70%, #240907 100%)`,
+        }}
         onClick={openZoomedMinimap}
         title="Clique para abrir o minimapa com zoom"
       >
-        <canvas
-          ref={miniCanvasRef}
-          width={miniW}
-          height={miniH}
-          className="max-h-[118px] w-auto max-w-full block bg-[#0B0907] mx-auto"
-          aria-label="Minimapa do Reino (clique para ampliar)"
-        />
-        <span className="absolute bottom-1.5 right-1.5 p-0.5 rounded bg-[#181009]/85 border border-[#8E6F42] text-[#F2CE66] opacity-75 group-hover:opacity-100 pointer-events-none">
-          <ZoomIn className="w-3 h-3" />
-        </span>
+        {/* Ornate gilded gold corner flourishes */}
+        <svg viewBox="0 0 36 36" className="w-9 h-9 absolute top-0 left-0 pointer-events-none" aria-hidden="true">
+          <path d="M2 2 L32 2 C22 5 14 7 9 12 C6 15 4 23 2 32 Z" fill="#3B1A08" fillOpacity="0.45" />
+          <path d="M2 2 L28 2 C20 5 16 9 19 12 C13 10 9 14 12 19 C8 16 5 21 2 28 Z" fill="none" stroke="#DFB857" strokeWidth="1.6" />
+          <path d="M4 12 C10 11 11 10 12 4" fill="none" stroke="#F6DC87" strokeWidth="1.2" />
+          <circle cx="8" cy="8" r="2" fill="#F2CD6B" stroke="#5A3911" strokeWidth="0.7" />
+        </svg>
+        <svg viewBox="0 0 36 36" className="w-9 h-9 absolute top-0 right-0 -scale-x-100 pointer-events-none" aria-hidden="true">
+          <path d="M2 2 L32 2 C22 5 14 7 9 12 C6 15 4 23 2 32 Z" fill="#3B1A08" fillOpacity="0.45" />
+          <path d="M2 2 L28 2 C20 5 16 9 19 12 C13 10 9 14 12 19 C8 16 5 21 2 28 Z" fill="none" stroke="#DFB857" strokeWidth="1.6" />
+          <path d="M4 12 C10 11 11 10 12 4" fill="none" stroke="#F6DC87" strokeWidth="1.2" />
+          <circle cx="8" cy="8" r="2" fill="#F2CD6B" stroke="#5A3911" strokeWidth="0.7" />
+        </svg>
+        <svg viewBox="0 0 36 36" className="w-9 h-9 absolute bottom-0 left-0 -scale-y-100 pointer-events-none" aria-hidden="true">
+          <path d="M2 2 L32 2 C22 5 14 7 9 12 C6 15 4 23 2 32 Z" fill="#3B1A08" fillOpacity="0.45" />
+          <path d="M2 2 L28 2 C20 5 16 9 19 12 C13 10 9 14 12 19 C8 16 5 21 2 28 Z" fill="none" stroke="#DFB857" strokeWidth="1.6" />
+          <path d="M4 12 C10 11 11 10 12 4" fill="none" stroke="#F6DC87" strokeWidth="1.2" />
+          <circle cx="8" cy="8" r="2" fill="#F2CD6B" stroke="#5A3911" strokeWidth="0.7" />
+        </svg>
+        <svg viewBox="0 0 36 36" className="w-9 h-9 absolute bottom-0 right-0 -scale-x-100 -scale-y-100 pointer-events-none" aria-hidden="true">
+          <path d="M2 2 L32 2 C22 5 14 7 9 12 C6 15 4 23 2 32 Z" fill="#3B1A08" fillOpacity="0.45" />
+          <path d="M2 2 L28 2 C20 5 16 9 19 12 C13 10 9 14 12 19 C8 16 5 21 2 28 Z" fill="none" stroke="#DFB857" strokeWidth="1.6" />
+          <path d="M4 12 C10 11 11 10 12 4" fill="none" stroke="#F6DC87" strokeWidth="1.2" />
+          <circle cx="8" cy="8" r="2" fill="#F2CD6B" stroke="#5A3911" strokeWidth="0.7" />
+        </svg>
+
+        {/* Gold filigree compass bands & N / E / S / W cardinal letters */}
+        <div className="pointer-events-none absolute top-[1px] left-1/2 -translate-x-1/2 flex items-center gap-1.5">
+          <span className="w-8 h-[2px] bg-gradient-to-l from-[#E8C563] to-transparent" />
+          <span className="font-display font-bold text-[15px] leading-none text-[#E9C462] drop-shadow-[0_1px_2px_rgba(0,0,0,0.95)] tracking-wide">
+            N
+          </span>
+          <span className="w-8 h-[2px] bg-gradient-to-r from-[#E8C563] to-transparent" />
+        </div>
+        <div className="pointer-events-none absolute bottom-[1px] left-1/2 -translate-x-1/2 flex items-center gap-1.5">
+          <span className="w-8 h-[2px] bg-gradient-to-l from-[#E8C563] to-transparent" />
+          <span className="font-display font-bold text-[15px] leading-none text-[#E9C462] drop-shadow-[0_1px_2px_rgba(0,0,0,0.95)] tracking-wide">
+            S
+          </span>
+          <span className="w-8 h-[2px] bg-gradient-to-r from-[#E8C563] to-transparent" />
+        </div>
+        <div className="pointer-events-none absolute left-[2px] top-1/2 -translate-y-1/2 flex flex-col items-center gap-1">
+          <span className="h-6 w-[2px] bg-gradient-to-t from-[#E8C563] to-transparent" />
+          <span className="font-display font-bold text-[13px] leading-none text-[#E9C462] drop-shadow-[0_1px_2px_rgba(0,0,0,0.95)]">
+            W
+          </span>
+          <span className="h-6 w-[2px] bg-gradient-to-b from-[#E8C563] to-transparent" />
+        </div>
+        <div className="pointer-events-none absolute right-[3px] top-1/2 -translate-y-1/2 flex flex-col items-center gap-1">
+          <span className="h-6 w-[2px] bg-gradient-to-t from-[#E8C563] to-transparent" />
+          <span className="font-display font-bold text-[14px] leading-none text-[#E9C462] drop-shadow-[0_1px_2px_rgba(0,0,0,0.95)]">
+            E
+          </span>
+          <span className="h-6 w-[2px] bg-gradient-to-b from-[#E8C563] to-transparent" />
+        </div>
+
+        {/* Pure black square map inset */}
+        <div className="relative border border-[#DFBE66] shadow-[0_0_0_1px_#261408,0_0_8px_rgba(0,0,0,0.85)] bg-black flex items-center justify-center overflow-hidden">
+          <canvas
+            ref={miniCanvasRef}
+            width={miniW}
+            height={miniH}
+            className="w-full h-auto max-h-[156px] block bg-black mx-auto"
+            aria-label="Minimapa do Reino (clique para ampliar)"
+          />
+          <span className="absolute bottom-1 right-1 p-0.5 rounded bg-[#181009]/85 border border-[#8E6F42] text-[#F2CE66] opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none">
+            <ZoomIn className="w-3 h-3" />
+          </span>
+        </div>
       </div>
 
       {/* Expanded Interactive Zoomed Minimap — closes ONLY via the explicit Exit button */}

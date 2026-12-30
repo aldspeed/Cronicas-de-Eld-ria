@@ -671,7 +671,7 @@ export function findAdventurePath(
 
   // Cap search steps on huge 400x400 / 600x600 maps so UI stays instantaneous even for distant unreachable hexes
   const directDist = hexDistance(startQ, startR, goalQ, goalR);
-  const maxIterations = Math.min(18000, Math.max(4000, directDist * 90));
+  const maxIterations = Math.min(40000, Math.max(8000, directDist * 180));
   let iterations = 0;
 
   while (heapIdx.length > 0 && iterations++ < maxIterations) {

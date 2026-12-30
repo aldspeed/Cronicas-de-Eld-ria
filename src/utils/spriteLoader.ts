@@ -40,6 +40,11 @@ const SHEET_ARTIFACTS_B = '/src/assets/images/artifacts_sheet_b_1798571127264.jp
 const SHEET_ARTIFACTS_C = '/src/assets/images/artifacts_sheet_c_1798572778544.jpg';
 const SHEET_ARTIFACTS_D = '/src/assets/images/artifacts_sheet_d_1798572778537.jpg';
 const SHEET_ARTIFACTS_E = '/src/assets/images/artifacts_sheet_e_1798573975697.jpg';
+const SHEET_HERO_STATS = '/src/assets/images/hero_stats_sheet_1798641174701.jpg';
+const SHEET_HERO_INFO = '/src/assets/images/hero_info_sheet_1798641175014.jpg';
+const SHEET_HERO_WM = '/src/assets/images/hero_warmachines_sheet_1798641176079.jpg';
+const SHEET_HERO_SKILLS = '/src/assets/images/hero_skills_sheet_1798641179914.jpg';
+const IMG_HERO_SPELLBOOK = '/src/assets/images/hero_spellbook_icon_1798641178417.jpg';
 
 export type SpriteSpec = {
   sheet: string;
@@ -60,6 +65,10 @@ export type SpriteSpec = {
   portraitCrop?: boolean;
   /** Optional CSS canvas filter baked into the extracted PNG (for color-shifted faction variants) */
   filter?: string;
+  /** Remove enclosed white pockets, strip outer fringe halos, and soften dark cartoon contours so foliage blends seamlessly into the map floor */
+  cleanFoliage?: boolean;
+  /** Optional minimum channel threshold for erasing interior neutral white gaps (higher protects snow/white bark/blossoms) */
+  interiorWhiteTol?: number;
 };
 
 export const SPRITE_REGISTRY: Record<string, SpriteSpec> = {
@@ -106,7 +115,7 @@ export const SPRITE_REGISTRY: Record<string, SpriteSpec> = {
   prop_windmill: { sheet: SHEET_CASTLES, cols: 2, rows: 2, col: 1, row: 1, ground: true },
 
   // Forests, Mountains, Mines & Chest
-  prop_forest: { sheet: SHEET_PROPS, cols: 2, rows: 2, col: 0, row: 0, ground: true },
+  prop_forest: { sheet: SHEET_PROPS, cols: 2, rows: 2, col: 0, row: 0, ground: true, cleanFoliage: true },
   prop_mountain: { sheet: SHEET_PROPS, cols: 2, rows: 2, col: 1, row: 0, ground: true },
   prop_mine: { sheet: SHEET_PROPS, cols: 2, rows: 2, col: 0, row: 1, ground: true },
   prop_chest: { sheet: SHEET_PROPS, cols: 2, rows: 2, col: 1, row: 1, ground: true },
@@ -150,8 +159,8 @@ export const SPRITE_REGISTRY: Record<string, SpriteSpec> = {
   // Small (50% scale) Decorative Terrain Props (Micro Props Sheet)
   prop_boulder_cluster: { sheet: SHEET_MICRO_PROPS, cols: 2, rows: 2, col: 0, row: 0, ground: true },
   prop_ruin_pillars: { sheet: SHEET_MICRO_PROPS, cols: 2, rows: 2, col: 1, row: 0, ground: true },
-  prop_thicket: { sheet: SHEET_MICRO_PROPS, cols: 2, rows: 2, col: 0, row: 1, ground: true },
-  prop_fallen_log: { sheet: SHEET_MICRO_PROPS, cols: 2, rows: 2, col: 1, row: 1, ground: true },
+  prop_thicket: { sheet: SHEET_MICRO_PROPS, cols: 2, rows: 2, col: 0, row: 1, ground: true, cleanFoliage: true },
+  prop_fallen_log: { sheet: SHEET_MICRO_PROPS, cols: 2, rows: 2, col: 1, row: 1, ground: true, cleanFoliage: true },
 
   // Painted Spell Icons (12 Spells on dark obsidian sheets)
   spell_magic_arrow: { sheet: SHEET_SPELLS_A, cols: 2, rows: 2, col: 0, row: 0, darkCrop: true, darkBleed: true },
@@ -168,6 +177,38 @@ export const SPRITE_REGISTRY: Record<string, SpriteSpec> = {
   spell_fireball: { sheet: SHEET_SPELLS_C, cols: 2, rows: 2, col: 1, row: 0, darkCrop: true },
   spell_chain_lightning: { sheet: SHEET_SPELLS_C, cols: 2, rows: 2, col: 0, row: 1, darkCrop: true },
   spell_resurrection: { sheet: SHEET_SPELLS_C, cols: 2, rows: 2, col: 1, row: 1, darkCrop: true },
+
+  // Hero UI Primary Stats (2x2 painted sheet)
+  ui_stat_attack: { sheet: SHEET_HERO_STATS, cols: 2, rows: 2, col: 0, row: 0, padX: 0.048, padY: 0.048, portraitCrop: true },
+  ui_stat_defense: { sheet: SHEET_HERO_STATS, cols: 2, rows: 2, col: 1, row: 0, padX: 0.048, padY: 0.048, portraitCrop: true },
+  ui_stat_power: { sheet: SHEET_HERO_STATS, cols: 2, rows: 2, col: 0, row: 1, padX: 0.048, padY: 0.048, portraitCrop: true },
+  ui_stat_knowledge: { sheet: SHEET_HERO_STATS, cols: 2, rows: 2, col: 1, row: 1, padX: 0.048, padY: 0.048, portraitCrop: true },
+
+  // Hero UI Info / Experience / Spell Points / Morale / Luck (2x2 painted sheet)
+  ui_experience: { sheet: SHEET_HERO_INFO, cols: 2, rows: 2, col: 0, row: 0, padX: 0.035, padY: 0.035, portraitCrop: true },
+  ui_spell_points: { sheet: SHEET_HERO_INFO, cols: 2, rows: 2, col: 1, row: 0, padX: 0.035, padY: 0.035, portraitCrop: true },
+  ui_morale: { sheet: SHEET_HERO_INFO, cols: 2, rows: 2, col: 0, row: 1, padX: 0.035, padY: 0.035, portraitCrop: true },
+  ui_luck: { sheet: SHEET_HERO_INFO, cols: 2, rows: 2, col: 1, row: 1, padX: 0.035, padY: 0.035, portraitCrop: true },
+
+  // Hero UI War Machines & Specialty (2x2 painted sheet)
+  wm_ballista: { sheet: SHEET_HERO_WM, cols: 2, rows: 2, col: 0, row: 0, padX: 0.04, padY: 0.04, portraitCrop: true },
+  wm_ammo_cart: { sheet: SHEET_HERO_WM, cols: 2, rows: 2, col: 1, row: 0, padX: 0.04, padY: 0.04, portraitCrop: true },
+  wm_first_aid_tent: { sheet: SHEET_HERO_WM, cols: 2, rows: 2, col: 0, row: 1, padX: 0.04, padY: 0.04, portraitCrop: true },
+  ui_specialty: { sheet: SHEET_HERO_WM, cols: 2, rows: 2, col: 1, row: 1, padX: 0.04, padY: 0.04, portraitCrop: true },
+
+  // Hero UI Spellbook Tome (single painted icon)
+  ui_spellbook: { sheet: IMG_HERO_SPELLBOOK, cols: 1, rows: 1, col: 0, row: 0, padX: 0.01, padY: 0.01, portraitCrop: true },
+
+  // Secondary Skills (3x3 painted sheet)
+  skill_logistics: { sheet: SHEET_HERO_SKILLS, cols: 3, rows: 3, col: 0, row: 0, padX: 0.062, padY: 0.062, portraitCrop: true },
+  skill_offense: { sheet: SHEET_HERO_SKILLS, cols: 3, rows: 3, col: 1, row: 0, padX: 0.062, padY: 0.062, portraitCrop: true },
+  skill_armorer: { sheet: SHEET_HERO_SKILLS, cols: 3, rows: 3, col: 2, row: 0, padX: 0.062, padY: 0.062, portraitCrop: true },
+  skill_archery: { sheet: SHEET_HERO_SKILLS, cols: 3, rows: 3, col: 0, row: 1, padX: 0.062, padY: 0.062, portraitCrop: true },
+  skill_wisdom: { sheet: SHEET_HERO_SKILLS, cols: 3, rows: 3, col: 1, row: 1, padX: 0.062, padY: 0.062, portraitCrop: true },
+  skill_mysticism: { sheet: SHEET_HERO_SKILLS, cols: 3, rows: 3, col: 2, row: 1, padX: 0.062, padY: 0.062, portraitCrop: true },
+  skill_leadership: { sheet: SHEET_HERO_SKILLS, cols: 3, rows: 3, col: 0, row: 2, padX: 0.062, padY: 0.062, portraitCrop: true },
+  skill_luck: { sheet: SHEET_HERO_SKILLS, cols: 3, rows: 3, col: 1, row: 2, padX: 0.062, padY: 0.062, portraitCrop: true },
+  skill_necromancy: { sheet: SHEET_HERO_SKILLS, cols: 3, rows: 3, col: 2, row: 2, padX: 0.062, padY: 0.062, portraitCrop: true },
 
   // 7 New Map Castles + Neutral Watchtower
   castle_rampart: { sheet: SHEET_CASTLES_EXTRA, cols: 4, rows: 2, col: 0, row: 0, ground: true },
@@ -318,24 +359,24 @@ export const SPRITE_REGISTRY: Record<string, SpriteSpec> = {
   hero_cinder: { sheet: SHEET_CINDER, cols: 4, rows: 2, col: 3, row: 1, padX: 0.02, padY: 0.03, ground: true },
 
   // Varied Natural Forests (8 groves)
-  forest_oak: { sheet: SHEET_FORESTS_VARIED, cols: 4, rows: 2, col: 0, row: 0, padX: 0.01, padY: 0.01, ground: true },
-  forest_autumn: { sheet: SHEET_FORESTS_VARIED, cols: 4, rows: 2, col: 1, row: 0, padX: 0.01, padY: 0.01, ground: true },
-  forest_willow: { sheet: SHEET_FORESTS_VARIED, cols: 4, rows: 2, col: 2, row: 0, padX: 0.01, padY: 0.01, ground: true },
-  forest_pine: { sheet: SHEET_FORESTS_VARIED, cols: 4, rows: 2, col: 3, row: 0, padX: 0.01, padY: 0.01, ground: true },
-  forest_blossom: { sheet: SHEET_FORESTS_VARIED, cols: 4, rows: 2, col: 0, row: 1, padX: 0.01, padY: 0.01, ground: true },
-  forest_dead: { sheet: SHEET_FORESTS_VARIED, cols: 4, rows: 2, col: 1, row: 1, padX: 0.01, padY: 0.01, ground: true },
-  forest_palm: { sheet: SHEET_FORESTS_VARIED, cols: 4, rows: 2, col: 2, row: 1, padX: 0.01, padY: 0.01, ground: true },
-  forest_redwood: { sheet: SHEET_FORESTS_VARIED, cols: 4, rows: 2, col: 3, row: 1, padX: 0.01, padY: 0.01, ground: true },
+  forest_oak: { sheet: SHEET_FORESTS_VARIED, cols: 4, rows: 2, col: 0, row: 0, padX: 0.01, padY: 0.01, ground: true, cleanFoliage: true },
+  forest_autumn: { sheet: SHEET_FORESTS_VARIED, cols: 4, rows: 2, col: 1, row: 0, padX: 0.01, padY: 0.01, ground: true, cleanFoliage: true },
+  forest_willow: { sheet: SHEET_FORESTS_VARIED, cols: 4, rows: 2, col: 2, row: 0, padX: 0.01, padY: 0.01, ground: true, cleanFoliage: true },
+  forest_pine: { sheet: SHEET_FORESTS_VARIED, cols: 4, rows: 2, col: 3, row: 0, padX: 0.01, padY: 0.01, ground: true, cleanFoliage: true },
+  forest_blossom: { sheet: SHEET_FORESTS_VARIED, cols: 4, rows: 2, col: 0, row: 1, padX: 0.01, padY: 0.01, ground: true, cleanFoliage: true, interiorWhiteTol: 242 },
+  forest_dead: { sheet: SHEET_FORESTS_VARIED, cols: 4, rows: 2, col: 1, row: 1, padX: 0.01, padY: 0.01, ground: true, cleanFoliage: true },
+  forest_palm: { sheet: SHEET_FORESTS_VARIED, cols: 4, rows: 2, col: 2, row: 1, padX: 0.01, padY: 0.01, ground: true, cleanFoliage: true },
+  forest_redwood: { sheet: SHEET_FORESTS_VARIED, cols: 4, rows: 2, col: 3, row: 1, padX: 0.01, padY: 0.01, ground: true, cleanFoliage: true },
 
-  // Extra Biome & Scale-Varied Forests (8 groves — clean roots, trim divider lines)
-  forest_cypress: { sheet: SHEET_TREES_EXTRA, cols: 4, rows: 2, col: 0, row: 0, padX: 0.025, padY: 0.03, ground: true },
-  forest_saplings: { sheet: SHEET_TREES_EXTRA, cols: 4, rows: 2, col: 1, row: 0, padX: 0.025, padY: 0.03, ground: true },
-  forest_elder_oak: { sheet: SHEET_TREES_EXTRA, cols: 4, rows: 2, col: 2, row: 0, padX: 0.025, padY: 0.03, ground: true },
-  forest_taiga: { sheet: SHEET_TREES_EXTRA, cols: 4, rows: 2, col: 3, row: 0, padX: 0.025, padY: 0.03, ground: true },
-  forest_oasis: { sheet: SHEET_TREES_EXTRA, cols: 4, rows: 2, col: 0, row: 1, padX: 0.025, padY: 0.03, ground: true },
-  forest_mangrove: { sheet: SHEET_TREES_EXTRA, cols: 4, rows: 2, col: 1, row: 1, padX: 0.025, padY: 0.03, ground: true },
-  forest_acacia: { sheet: SHEET_TREES_EXTRA, cols: 4, rows: 2, col: 2, row: 1, padX: 0.025, padY: 0.03, ground: true },
-  forest_birch: { sheet: SHEET_TREES_EXTRA, cols: 4, rows: 2, col: 3, row: 1, padX: 0.025, padY: 0.03, ground: true },
+  // Extra Biome & Scale-Varied Forests (8 groves — clean roots, trim divider lines cleanly)
+  forest_cypress: { sheet: SHEET_TREES_EXTRA, cols: 4, rows: 2, col: 0, row: 0, padX: 0.032, padY: 0.036, ground: true, cleanFoliage: true },
+  forest_saplings: { sheet: SHEET_TREES_EXTRA, cols: 4, rows: 2, col: 1, row: 0, padX: 0.032, padY: 0.036, ground: true, cleanFoliage: true },
+  forest_elder_oak: { sheet: SHEET_TREES_EXTRA, cols: 4, rows: 2, col: 2, row: 0, padX: 0.032, padY: 0.036, ground: true, cleanFoliage: true },
+  forest_taiga: { sheet: SHEET_TREES_EXTRA, cols: 4, rows: 2, col: 3, row: 0, padX: 0.032, padY: 0.036, ground: true, cleanFoliage: true, interiorWhiteTol: 242 },
+  forest_oasis: { sheet: SHEET_TREES_EXTRA, cols: 4, rows: 2, col: 0, row: 1, padX: 0.032, padY: 0.036, ground: true, cleanFoliage: true },
+  forest_mangrove: { sheet: SHEET_TREES_EXTRA, cols: 4, rows: 2, col: 1, row: 1, padX: 0.032, padY: 0.036, ground: true, cleanFoliage: true },
+  forest_acacia: { sheet: SHEET_TREES_EXTRA, cols: 4, rows: 2, col: 2, row: 1, padX: 0.032, padY: 0.036, ground: true, cleanFoliage: true },
+  forest_birch: { sheet: SHEET_TREES_EXTRA, cols: 4, rows: 2, col: 3, row: 1, padX: 0.032, padY: 0.036, ground: true, cleanFoliage: true, interiorWhiteTol: 242 },
 
   // Varied Mountain Formations (8 ranges — clean organic rock bases, trim divider lines)
   mountain_snow: { sheet: SHEET_MOUNTAINS_VARIED, cols: 2, rows: 2, col: 0, row: 0, padX: 0.01, padY: 0.01, ground: true },
@@ -348,14 +389,14 @@ export const SPRITE_REGISTRY: Record<string, SpriteSpec> = {
   mountain_volcano_crater: { sheet: SHEET_MOUNTAINS_EXTRA, cols: 2, rows: 2, col: 1, row: 1, padX: 0.02, padY: 0.025, ground: true },
 
   // Varied Nature Ground Props (8 props)
-  decor_flowers: { sheet: SHEET_DECOR_NATURE, cols: 4, rows: 2, col: 0, row: 0, padX: 0.01, padY: 0.01, ground: true },
-  decor_mushrooms: { sheet: SHEET_DECOR_NATURE, cols: 4, rows: 2, col: 1, row: 0, padX: 0.01, padY: 0.01, ground: true },
-  decor_stones: { sheet: SHEET_DECOR_NATURE, cols: 4, rows: 2, col: 2, row: 0, padX: 0.01, padY: 0.01, ground: true },
-  decor_reeds: { sheet: SHEET_DECOR_NATURE, cols: 4, rows: 2, col: 3, row: 0, padX: 0.01, padY: 0.01, ground: true },
-  decor_cactus: { sheet: SHEET_DECOR_NATURE, cols: 4, rows: 2, col: 0, row: 1, padX: 0.01, padY: 0.01, ground: true },
+  decor_flowers: { sheet: SHEET_DECOR_NATURE, cols: 4, rows: 2, col: 0, row: 0, padX: 0.01, padY: 0.01, ground: true, cleanFoliage: true, interiorWhiteTol: 242 },
+  decor_mushrooms: { sheet: SHEET_DECOR_NATURE, cols: 4, rows: 2, col: 1, row: 0, padX: 0.01, padY: 0.01, ground: true, cleanFoliage: true },
+  decor_stones: { sheet: SHEET_DECOR_NATURE, cols: 4, rows: 2, col: 2, row: 0, padX: 0.01, padY: 0.01, ground: true, cleanFoliage: true },
+  decor_reeds: { sheet: SHEET_DECOR_NATURE, cols: 4, rows: 2, col: 3, row: 0, padX: 0.01, padY: 0.01, ground: true, cleanFoliage: true },
+  decor_cactus: { sheet: SHEET_DECOR_NATURE, cols: 4, rows: 2, col: 0, row: 1, padX: 0.01, padY: 0.01, ground: true, cleanFoliage: true },
   decor_crystals: { sheet: SHEET_DECOR_NATURE, cols: 4, rows: 2, col: 1, row: 1, padX: 0.01, padY: 0.01, ground: true },
-  decor_hillock: { sheet: SHEET_DECOR_NATURE, cols: 4, rows: 2, col: 2, row: 1, padX: 0.01, padY: 0.01, ground: true },
-  decor_sand_rocks: { sheet: SHEET_DECOR_NATURE, cols: 4, rows: 2, col: 3, row: 1, padX: 0.01, padY: 0.01, ground: true },
+  decor_hillock: { sheet: SHEET_DECOR_NATURE, cols: 4, rows: 2, col: 2, row: 1, padX: 0.01, padY: 0.01, ground: true, cleanFoliage: true },
+  decor_sand_rocks: { sheet: SHEET_DECOR_NATURE, cols: 4, rows: 2, col: 3, row: 1, padX: 0.01, padY: 0.01, ground: true, cleanFoliage: true },
 
   // Varied Medieval Landmark Ground Props (8 props)
   decor_signpost: { sheet: SHEET_DECOR_LANDMARKS, cols: 4, rows: 2, col: 0, row: 0, padX: 0.01, padY: 0.01, ground: true },
@@ -566,26 +607,126 @@ function extractTransparentSprite(img: HTMLImageElement, spec: SpriteSpec): stri
       if (y < sh - 1) pushIfBg(x, y + 1);
     }
 
-    // Subtle 1px fringe de-halo along removed white boundaries
-    const alphaCopy = new Uint8Array(total);
-    for (let i = 0; i < total; i++) alphaCopy[i] = data[i * 4 + 3];
-
-    for (let y = 1; y < sh - 1; y++) {
-      for (let x = 1; x < sw - 1; x++) {
-        const idx = y * sw + x;
-        if (alphaCopy[idx] === 0) continue;
-        const nearZero =
-          alphaCopy[idx - 1] === 0 ||
-          alphaCopy[idx + 1] === 0 ||
-          alphaCopy[idx - sw] === 0 ||
-          alphaCopy[idx + sw] === 0;
-        if (!nearZero) continue;
-        const off = idx * 4;
+    // For forests, decorative trees & nature props:
+    // 1) Erase trapped flat white gaps inside trunks/branches/roots/fronds
+    if (spec.cleanFoliage) {
+      const whiteMinTol = spec.interiorWhiteTol ?? 226;
+      const whiteSatTol = spec.interiorWhiteTol ? 12 : 22;
+      for (let i = 0; i < total; i++) {
+        const off = i * 4;
+        if (data[off + 3] === 0) continue;
         const r = data[off];
         const g = data[off + 1];
         const b = data[off + 2];
-        if (isSoftFringeWhite(r, g, b)) {
-          data[off + 3] = Math.round(data[off + 3] * 0.25);
+        const minC = Math.min(r, g, b);
+        const maxC = Math.max(r, g, b);
+        if (minC >= whiteMinTol && maxC - minC <= whiteSatTol) {
+          data[off + 3] = 0;
+        }
+      }
+    }
+
+    // 2) Fringe de-halo along transparent boundaries (2 passes for cleanFoliage to wipe all white/gray rims)
+    const fringePasses = spec.cleanFoliage ? 2 : 1;
+    const alphaCopy = new Uint8Array(total);
+    for (let pass = 0; pass < fringePasses; pass++) {
+      for (let i = 0; i < total; i++) alphaCopy[i] = data[i * 4 + 3];
+      for (let y = 1; y < sh - 1; y++) {
+        for (let x = 1; x < sw - 1; x++) {
+          const idx = y * sw + x;
+          if (alphaCopy[idx] === 0) continue;
+          const nearZero =
+            alphaCopy[idx - 1] === 0 ||
+            alphaCopy[idx + 1] === 0 ||
+            alphaCopy[idx - sw] === 0 ||
+            alphaCopy[idx + sw] === 0;
+          if (!nearZero) continue;
+          const off = idx * 4;
+          const r = data[off];
+          const g = data[off + 1];
+          const b = data[off + 2];
+          if (spec.cleanFoliage) {
+            const minC = Math.min(r, g, b);
+            const maxC = Math.max(r, g, b);
+            if (minC >= 165 && maxC - minC <= 40) {
+              data[off + 3] = 0;
+              continue;
+            }
+            if (minC >= 132 && maxC - minC <= 44) {
+              data[off + 3] = Math.round(data[off + 3] * 0.22);
+              continue;
+            }
+          } else if (isSoftFringeWhite(r, g, b)) {
+            data[off + 3] = Math.round(data[off + 3] * 0.25);
+          }
+        }
+      }
+    }
+
+    // 3) Soften harsh outer black cartoon ink contours on foliage/trees so they blend seamlessly into the map floor
+    if (spec.cleanFoliage) {
+      for (let i = 0; i < total; i++) alphaCopy[i] = data[i * 4 + 3];
+      const srcCopy = new Uint8ClampedArray(data);
+      const isNearTransparent = (x: number, y: number, radius: number) => {
+        for (let dy = -radius; dy <= radius; dy++) {
+          const ny = y + dy;
+          if (ny < 0 || ny >= sh) return true;
+          for (let dx = -radius; dx <= radius; dx++) {
+            const nx = x + dx;
+            if (nx < 0 || nx >= sw) return true;
+            if (alphaCopy[ny * sw + nx] < 64) return true;
+          }
+        }
+        return false;
+      };
+
+      for (let y = 2; y < sh - 2; y++) {
+        for (let x = 2; x < sw - 2; x++) {
+          const idx = y * sw + x;
+          const a = alphaCopy[idx];
+          if (a === 0) continue;
+          const off = idx * 4;
+          const r = srcCopy[off];
+          const g = srcCopy[off + 1];
+          const b = srcCopy[off + 2];
+          const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+          const near1 = isNearTransparent(x, y, 1);
+          const near2 = near1 || isNearTransparent(x, y, 2);
+          if (!near2 || lum > 68) continue;
+
+          // Sample nearby non-ink interior foliage/bark pixels to replace dark sticker outline
+          let sr = 0;
+          let sg = 0;
+          let sb = 0;
+          let sc = 0;
+          for (let dy = -2; dy <= 2; dy++) {
+            for (let dx = -2; dx <= 2; dx++) {
+              const ni = (y + dy) * sw + (x + dx);
+              if (alphaCopy[ni] < 180) continue;
+              const no = ni * 4;
+              const nr = srcCopy[no];
+              const ng = srcCopy[no + 1];
+              const nb = srcCopy[no + 2];
+              const nlum = 0.299 * nr + 0.587 * ng + 0.114 * nb;
+              if (nlum > 52) {
+                sr += nr;
+                sg += ng;
+                sb += nb;
+                sc++;
+              }
+            }
+          }
+          if (sc > 0) {
+            const blend = near1 ? 0.78 : 0.45;
+            data[off] = Math.round(r * (1 - blend) + (sr / sc) * blend);
+            data[off + 1] = Math.round(g * (1 - blend) + (sg / sc) * blend);
+            data[off + 2] = Math.round(b * (1 - blend) + (sb / sc) * blend);
+          }
+          if (near1) {
+            data[off + 3] = Math.round(a * (lum < 34 ? 0.35 : 0.68));
+          } else if (lum < 34) {
+            data[off + 3] = Math.round(a * 0.72);
+          }
         }
       }
     }

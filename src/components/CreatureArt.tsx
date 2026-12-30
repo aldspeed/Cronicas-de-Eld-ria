@@ -136,6 +136,37 @@ export const ArtifactIcon: React.FC<ArtifactIconProps> = ({
   );
 };
 
+interface HeroUiIconProps {
+  spriteKey: string;
+  alt?: string;
+  className?: string;
+}
+
+export const HeroUiIcon: React.FC<HeroUiIconProps> = ({
+  spriteKey,
+  alt = '',
+  className = '',
+}) => {
+  const spriteUrl = useSpriteUrl(SPRITE_REGISTRY[spriteKey] ? spriteKey : '');
+  if (!spriteUrl) {
+    return (
+      <div
+        className={`w-full h-full bg-[#1C1008]/80 flex items-center justify-center ${className}`}
+        aria-hidden="true"
+      />
+    );
+  }
+  return (
+    <img
+      src={spriteUrl}
+      alt={alt}
+      referrerPolicy="no-referrer"
+      draggable={false}
+      className={`w-full h-full object-cover select-none pointer-events-none ${className}`}
+    />
+  );
+};
+
 interface SvgSpriteProps {
   spriteKey: string;
   x: number;

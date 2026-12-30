@@ -42,7 +42,9 @@ interface AdventureMapProps {
   canControlActiveTurn: boolean;
   showGrid?: boolean;
   isMarching?: boolean;
+  marchGoal?: { q: number; r: number } | null;
   plannedRoute?: { q: number; r: number }[];
+  onCancelMarch?: () => void;
   focusHex?: { q: number; r: number; nonce: number; instant?: boolean } | null;
   onViewportChange?: (rect: MapViewportRect) => void;
   onMoveHero: (heroId: string, q: number, r: number) => void;
@@ -421,7 +423,9 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
   canControlActiveTurn,
   showGrid = false,
   isMarching = false,
+  marchGoal = null,
   plannedRoute,
+  onCancelMarch,
   focusHex,
   onViewportChange,
   onMoveHero,
@@ -437,6 +441,7 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
   onSelectInspectInfo,
 }) => {
   const [hoveredHex, setHoveredHex] = useState<{ q: number; r: number } | null>(null);
+  const [lockedTarget, setLockedTarget] = useState<{ q: number; r: number } | null>(null);
   const [zoom, setZoom] = useState(2);
   const [followHero, setFollowHero] = useState(true);
   const [viewportSize, setViewportSize] = useState<{ w: number; h: number }>({ w: 960, h: 640 });
@@ -914,17 +919,100 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
     };
   }, [inspectPopup]);
 
+  // Clear locked target when hero changes, turn changes, spell targeting starts, or marching starts
+  useEffect(() => {
+    setLockedTarget(null);
+  }, [selectedHero?.id, canControlActiveTurn, spellTargetMode, isMarching]);
+
+  // Locked target takes precedence over mouse hover so moving the mouse never switches targets while locked or marching
+  const effectiveTargetHex = useMemo(() => {
+    if (isMarching) {
+      if (marchGoal) return marchGoal;
+      if (plannedRoute && plannedRoute.length > 0) return plannedRoute[plannedRoute.length - 1];
+      return null;
+    }
+    if (lockedTarget) return lockedTarget;
+    return hoveredHex;
+  }, [isMarching, marchGoal, plannedRoute, lockedTarget, hoveredHex]);
+
+  const findBestAdjacentForObject = useCallback(
+    (
+      hero: Hero,
+      obj: MapObject,
+      frontSideOnly: boolean
+    ): { q: number; r: number } | null => {
+      const blocked = getBlockedAdventureHexKeys(state, hero.id);
+      const neighbors = getHexNeighbors(obj.q, obj.r, state.width, state.height).filter((n) => {
+        if (frontSideOnly && n.r < obj.r) return false;
+        const t = getTerrainAt(n.q, n.r);
+        if (!t || t === 'mountain' || t === 'water' || t === 'forest') return false;
+        if (n.q === hero.q && n.r === hero.r) return true;
+        return !blocked.has(hexKey(n.q, n.r));
+      });
+      if (neighbors.length === 0) return null;
+      let best: { q: number; r: number } | null = null;
+      let bestCost = Infinity;
+      for (const n of neighbors) {
+        if (n.q === hero.q && n.r === hero.r) return n;
+        const res = findAdventurePath(
+          hero.q,
+          hero.r,
+          n.q,
+          n.r,
+          state.width,
+          state.height,
+          state.tiles,
+          blocked,
+          true,
+          isMicroPropBlocked
+        );
+        if (res && res.path.length > 0 && res.totalCost < bestCost) {
+          bestCost = res.totalCost;
+          best = n;
+        }
+      }
+      return best;
+    },
+    [state, getTerrainAt, isMicroPropBlocked]
+  );
+
   const previewPath = useMemo(() => {
-    if (!hoveredHex || !selectedHero || !canControlActiveTurn || isMarching) return null;
+    if (!effectiveTargetHex || !selectedHero || !canControlActiveTurn || isMarching) return null;
     if (selectedHero.ownerId !== viewingPlayerId) return null;
-    if (!exploredSet.has(hexKey(hoveredHex.q, hoveredHex.r))) return null;
+    if (!exploredSet.has(hexKey(effectiveTargetHex.q, effectiveTargetHex.r))) return null;
+
+    let destQ = effectiveTargetHex.q;
+    let destR = effectiveTargetHex.r;
+    const targetObj = objectByHex.get(hexKey(destQ, destR));
+    if (targetObj) {
+      const linkedGuard = getActiveGuardForObject(state, targetObj.id);
+      if (linkedGuard) {
+        destQ = linkedGuard.q;
+        destR = linkedGuard.r;
+      } else if (targetObj.type.startsWith('mine_') && selectedHero.r < targetObj.r) {
+        const adj = findBestAdjacentForObject(selectedHero, targetObj, true);
+        if (adj) {
+          destQ = adj.q;
+          destR = adj.r;
+        }
+      } else if (isNoStepObject(targetObj)) {
+        if (hexDistance(selectedHero.q, selectedHero.r, targetObj.q, targetObj.r) === 1) {
+          return [{ q: targetObj.q, r: targetObj.r, cost: 0, reachableNow: true, dayNumber: 1 }];
+        }
+        const adj = findBestAdjacentForObject(selectedHero, targetObj, false);
+        if (adj) {
+          destQ = adj.q;
+          destR = adj.r;
+        }
+      }
+    }
 
     const blocked = getBlockedAdventureHexKeys(state, selectedHero.id);
     const res = findAdventurePath(
       selectedHero.q,
       selectedHero.r,
-      hoveredHex.q,
-      hoveredHex.r,
+      destQ,
+      destR,
       state.width,
       state.height,
       state.tiles,
@@ -948,7 +1036,7 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
         dayNumber,
       };
     });
-  }, [hoveredHex, selectedHero, canControlActiveTurn, isMarching, viewingPlayerId, exploredSet, state, isMicroPropBlocked]);
+  }, [effectiveTargetHex, selectedHero, canControlActiveTurn, isMarching, viewingPlayerId, exploredSet, state, isMicroPropBlocked, objectByHex, findBestAdjacentForObject]);
 
   const playerColorById = useMemo(() => {
     const m = new Map<string, string>();
@@ -1072,63 +1160,11 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
     [state.heroes, visibleBounds]
   );
 
-  const findBestAdjacentForObject = (
-    hero: Hero,
-    obj: MapObject,
-    frontSideOnly: boolean
-  ): { q: number; r: number } | null => {
-    const blocked = getBlockedAdventureHexKeys(state, hero.id);
-    const neighbors = getHexNeighbors(obj.q, obj.r, state.width, state.height).filter((n) => {
-      if (frontSideOnly && n.r < obj.r) return false;
-      const t = getTerrainAt(n.q, n.r);
-      if (!t || t === 'mountain' || t === 'water' || t === 'forest') return false;
-      if (n.q === hero.q && n.r === hero.r) return true;
-      return !blocked.has(hexKey(n.q, n.r));
-    });
-    if (neighbors.length === 0) return null;
-    let best: { q: number; r: number } | null = null;
-    let bestCost = Infinity;
-    for (const n of neighbors) {
-      if (n.q === hero.q && n.r === hero.r) return n;
-      const res = findAdventurePath(
-        hero.q,
-        hero.r,
-        n.q,
-        n.r,
-        state.width,
-        state.height,
-        state.tiles,
-        blocked,
-        true,
-        isMicroPropBlocked
-      );
-      if (res && res.path.length > 0 && res.totalCost < bestCost) {
-        bestCost = res.totalCost;
-        best = n;
-      }
-    }
-    return best;
-  };
-
-  const handleHexClick = (q: number, r: number) => {
-    if (dragRef.current.moved) {
-      dragRef.current.moved = false;
-      return;
-    }
-    setInspectPopup(null);
+  const executeHexAction = (q: number, r: number) => {
     const k = hexKey(q, r);
     const heroHere = heroByHex.get(k);
     const castleHere = castleByHex.get(k);
     const objHere = objectByHex.get(k);
-
-    if (onSelectInspectInfo) {
-      onSelectInspectInfo(exploredSet.has(k) ? getInspectDetails(q, r) : null);
-    }
-
-    if (spellTargetMode && onCastSpellAtHex) {
-      onCastSpellAtHex(q, r);
-      return;
-    }
 
     if (heroHere && heroHere.ownerId === viewingPlayerId && canControlActiveTurn) {
       if (selectedHero?.id === heroHere.id) {
@@ -1255,6 +1291,78 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
 
       onMoveHero(selectedHero.id, q, r);
     }
+  };
+
+  const handleHexClick = (q: number, r: number) => {
+    if (dragRef.current.moved) {
+      dragRef.current.moved = false;
+      return;
+    }
+    setInspectPopup(null);
+    const k = hexKey(q, r);
+
+    if (spellTargetMode && onCastSpellAtHex) {
+      onCastSpellAtHex(q, r);
+      return;
+    }
+
+    // While hero is actively walking toward a confirmed target:
+    // clicking anywhere else cancels the march immediately with 1 click.
+    if (isMarching) {
+      const currentGoal =
+        marchGoal || (plannedRoute && plannedRoute.length > 0 ? plannedRoute[plannedRoute.length - 1] : null);
+      if (currentGoal && currentGoal.q === q && currentGoal.r === r) {
+        return;
+      }
+      setLockedTarget(null);
+      if (onCancelMarch) onCancelMarch();
+      return;
+    }
+
+    // When a target is already locked:
+    // 2nd click on the exact same target executes movement/action;
+    // 1 click anywhere else cancels the locked target.
+    if (lockedTarget) {
+      if (lockedTarget.q === q && lockedTarget.r === r) {
+        setLockedTarget(null);
+        if (onSelectInspectInfo) {
+          onSelectInspectInfo(exploredSet.has(k) ? getInspectDetails(q, r) : null);
+        }
+        executeHexAction(q, r);
+      } else {
+        setLockedTarget(null);
+      }
+      return;
+    }
+
+    const heroHere = heroByHex.get(k);
+    const castleHere = castleByHex.get(k);
+
+    if (onSelectInspectInfo) {
+      onSelectInspectInfo(exploredSet.has(k) ? getInspectDetails(q, r) : null);
+    }
+
+    // Keep direct click convenient for opening your own hero/castle or switching heroes when not moving
+    if (heroHere && heroHere.ownerId === viewingPlayerId && selectedHero?.id === heroHere.id) {
+      executeHexAction(q, r);
+      return;
+    }
+    if (castleHere && castleHere.ownerId === viewingPlayerId && (!selectedHero || (selectedHero.q === q && selectedHero.r === r) || !canControlActiveTurn)) {
+      onOpenCastle(castleHere.id);
+      return;
+    }
+    if (heroHere && heroHere.ownerId === viewingPlayerId && (!selectedHero || selectedHero.movement <= 0.05 || !canControlActiveTurn)) {
+      onSelectHero(heroHere.id);
+      return;
+    }
+
+    // 1st click on any explored target (mob, mine, resource, chest, castle, tile) locks it as target
+    if (canControlActiveTurn && selectedHero && selectedHero.ownerId === viewingPlayerId && exploredSet.has(k)) {
+      setLockedTarget({ q, r });
+      return;
+    }
+
+    executeHexAction(q, r);
   };
 
   const handleHexContextMenu = (e: React.MouseEvent, q: number, r: number) => {
@@ -1609,7 +1717,7 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
     };
   };
 
-  const hoveredInfo = hoveredHex ? getHexDescription(hoveredHex.q, hoveredHex.r) : null;
+  const hoveredInfo = effectiveTargetHex ? getHexDescription(effectiveTargetHex.q, effectiveTargetHex.r) : null;
   const inspectInfo = inspectPopup ? getInspectDetails(inspectPopup.q, inspectPopup.r) : null;
 
   const mineResourceSpriteKey = (type: MapObject['type']): string => {
@@ -1837,7 +1945,7 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
     if (!dragRef.current.active) return;
     const dx = e.clientX - dragRef.current.startX;
     const dy = e.clientY - dragRef.current.startY;
-    if (Math.abs(dx) > 5 || Math.abs(dy) > 5) {
+    if (Math.abs(dx) > 8 || Math.abs(dy) > 8) {
       dragRef.current.moved = true;
       const clamped = clampCamera(dragRef.current.camX - dx / zoom, dragRef.current.camY - dy / zoom);
       camRef.current = clamped;
@@ -2059,8 +2167,8 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
               />
             </pattern>
             <radialGradient id="forestShade" cx="50%" cy="55%" r="50%">
-              <stop offset="0%" stopColor="#0E2410" stopOpacity="0.42" />
-              <stop offset="62%" stopColor="#142F16" stopOpacity="0.2" />
+              <stop offset="0%" stopColor="#102812" stopOpacity="0.32" />
+              <stop offset="55%" stopColor="#142F16" stopOpacity="0.14" />
               <stop offset="100%" stopColor="#142F16" stopOpacity="0" />
             </radialGradient>
             <radialGradient id="mountainShade" cx="50%" cy="55%" r="50%">
@@ -2337,7 +2445,8 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
           <g>
             {visibleTiles.map((tile) => {
               const explored = exploredSet.has(tile.k);
-              const isHovered = hoveredHex?.q === tile.q && hoveredHex?.r === tile.r;
+              const isHovered =
+                effectiveTargetHex?.q === tile.q && effectiveTargetHex?.r === tile.r;
               const isHardBlockedTile =
                 tile.terrain === 'mountain' ||
                 tile.terrain === 'water' ||
@@ -2982,22 +3091,22 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
               <g key={`p_${step.q}_${step.r}`} className="pointer-events-none">
                 {targetIsAttack ? (
                   <g transform={`translate(${x}, ${y})`}>
-                    <circle cx="0" cy="0" r="12" fill="#7F1D1D" fillOpacity="0.65" stroke="#FCA5A5" strokeWidth="1.8" />
+                    <circle cx="0" cy="0" r={lockedTarget ? 14 : 12} fill="#7F1D1D" fillOpacity="0.68" stroke={lockedTarget ? '#FDE047' : '#FCA5A5'} strokeWidth={lockedTarget ? 2.4 : 1.8} />
                     <line x1="-6" y1="-6" x2="6" y2="6" stroke="#FEF08A" strokeWidth="2.4" strokeLinecap="round" />
                     <line x1="6" y1="-6" x2="-6" y2="6" stroke="#FEF08A" strokeWidth="2.4" strokeLinecap="round" />
                     <circle cx="0" cy="0" r="2.2" fill="#FFFFFF" />
                   </g>
                 ) : (
                   <>
-                    <circle cx={x} cy={y} r="10.5" fill="rgba(0,0,0,0.5)" stroke={col} strokeWidth="2.4" />
+                    <circle cx={x} cy={y} r={lockedTarget ? 12.5 : 10.5} fill="rgba(0,0,0,0.52)" stroke={lockedTarget ? '#FDE047' : col} strokeWidth={lockedTarget ? 2.8 : 2.4} />
                     {step.dayNumber > 1 ? (
-                      <text x={x} y={y + 3.5} textAnchor="middle" fontSize="10" fontWeight="800" fill={col}>
+                      <text x={x} y={y + 3.5} textAnchor="middle" fontSize="10" fontWeight="800" fill={lockedTarget ? '#FDE047' : col}>
                         {step.dayNumber}d
                       </text>
                     ) : (
                       <>
-                        <line x1={x - 5} y1={y - 5} x2={x + 5} y2={y + 5} stroke={col} strokeWidth="2.4" />
-                        <line x1={x + 5} y1={y - 5} x2={x - 5} y2={y + 5} stroke={col} strokeWidth="2.4" />
+                        <line x1={x - 5} y1={y - 5} x2={x + 5} y2={y + 5} stroke={lockedTarget ? '#FDE047' : col} strokeWidth="2.4" />
+                        <line x1={x + 5} y1={y - 5} x2={x - 5} y2={y + 5} stroke={lockedTarget ? '#FDE047' : col} strokeWidth="2.4" />
                       </>
                     )}
                   </>
@@ -3016,6 +3125,46 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
               />
             );
           })}
+
+          {/* 4A. Locked Target Reticle (always visible on top of sprites for any selected target, near or far) */}
+          {lockedTarget && !isMarching && (() => {
+            const { x, y } = hexToPixel(lockedTarget.q, lockedTarget.r, HEX_SIZE);
+            const lk = hexKey(lockedTarget.q, lockedTarget.r);
+            const objHere = objectByHex.get(lk);
+            const heroHere = heroByHex.get(lk);
+            const castleHere = castleByHex.get(lk);
+            const isEnemyTarget = Boolean(
+              (heroHere && heroHere.ownerId !== viewingPlayerId) ||
+                objHere?.guardedBy?.length ||
+                (castleHere &&
+                  castleHere.ownerId !== viewingPlayerId &&
+                  castleHere.garrison.some((s) => s !== null && s.count > 0))
+            );
+            const ringColor = isEnemyTarget ? '#F87171' : '#FDE047';
+            return (
+              <g transform={`translate(${x}, ${y})`} pointerEvents="none">
+                <circle
+                  cx="0"
+                  cy="2"
+                  r={HEX_SIZE * 0.62}
+                  fill="none"
+                  stroke="rgba(10,6,3,0.75)"
+                  strokeWidth="4.4"
+                  strokeDasharray="7 5"
+                />
+                <circle
+                  cx="0"
+                  cy="2"
+                  r={HEX_SIZE * 0.62}
+                  fill="none"
+                  stroke={ringColor}
+                  strokeWidth="2.4"
+                  strokeDasharray="7 5"
+                />
+                <circle cx="0" cy="2" r="3.2" fill={ringColor} stroke="#1C1917" strokeWidth="1.2" />
+              </g>
+            );
+          })()}
 
           {/* 4B. Hoof Dust Trail */}
           <g pointerEvents="none">
