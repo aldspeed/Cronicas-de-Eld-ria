@@ -204,15 +204,15 @@ const FOREST_DIMENSIONS: Record<string, { w: number; h: number; sinkY: number }>
 };
 
 const MOUNTAIN_DIMENSIONS: Record<string, { w: number; h: number; sinkY: number }> = {
-  prop_mountain: { w: 92, h: 86, sinkY: 23 },
-  mountain_snow: { w: 98, h: 90, sinkY: 23 },
-  mountain_highland: { w: 88, h: 72, sinkY: 22 },
-  mountain_mesa: { w: 94, h: 68, sinkY: 22 },
-  mountain_volcanic: { w: 96, h: 86, sinkY: 23 },
-  mountain_icy_spire: { w: 106, h: 114, sinkY: 24 },
-  mountain_foothills: { w: 76, h: 52, sinkY: 20 },
-  mountain_spires: { w: 96, h: 92, sinkY: 23 },
-  mountain_volcano_crater: { w: 106, h: 110, sinkY: 24 },
+  prop_mountain: { w: 102, h: 78, sinkY: 28 },
+  mountain_snow: { w: 106, h: 82, sinkY: 28 },
+  mountain_highland: { w: 100, h: 72, sinkY: 27 },
+  mountain_mesa: { w: 104, h: 68, sinkY: 27 },
+  mountain_volcanic: { w: 104, h: 80, sinkY: 28 },
+  mountain_icy_spire: { w: 108, h: 92, sinkY: 28 },
+  mountain_foothills: { w: 94, h: 60, sinkY: 26 },
+  mountain_spires: { w: 104, h: 84, sinkY: 28 },
+  mountain_volcano_crater: { w: 112, h: 82, sinkY: 28 },
 };
 
 function sampleBiomeContext(

@@ -141,6 +141,7 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
   const combat = state.combat;
   const [selectedSpell, setSelectedSpell] = useState<SpellId | null>(null);
   const [spellDrawerOpen, setSpellDrawerOpen] = useState(false);
+  const [spellSpread, setSpellSpread] = useState(0);
   const [hoveredHex, setHoveredHex] = useState<{ q: number; r: number } | null>(null);
   const [preferredApproach, setPreferredApproach] = useState<{ targetUid: string; q: number; r: number } | null>(null);
   const combatSvgRef = React.useRef<SVGSVGElement | null>(null);
@@ -2659,11 +2660,22 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
             </div>
           </div>
 
-          {/* Open Leather-Bound Combat Spellbook */}
+          {/* Open Leather-Bound Combat Spellbook (paginated, zero scrollbar) */}
           {spellDrawerOpen && activeHero && (() => {
-            const halfIdx = Math.ceil(activeHero.spells.length / 2);
-            const leftSpells = activeHero.spells.slice(0, halfIdx);
-            const rightSpells = activeHero.spells.slice(halfIdx);
+            const SPELLS_PER_PAGE = 6;
+            const totalPages = Math.max(1, Math.ceil(activeHero.spells.length / SPELLS_PER_PAGE));
+            const totalSpreads = Math.max(1, Math.ceil(totalPages / 2));
+            const safeSpread = Math.min(spellSpread, totalSpreads - 1);
+            const leftPageIdx = safeSpread * 2;
+            const rightPageIdx = safeSpread * 2 + 1;
+            const leftSpells = activeHero.spells.slice(
+              leftPageIdx * SPELLS_PER_PAGE,
+              (leftPageIdx + 1) * SPELLS_PER_PAGE
+            );
+            const rightSpells = activeHero.spells.slice(
+              rightPageIdx * SPELLS_PER_PAGE,
+              (rightPageIdx + 1) * SPELLS_PER_PAGE
+            );
 
             const renderSpellPageEntry = (spId: SpellId) => {
               const sp = SPELLS[spId];
@@ -2733,13 +2745,19 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
                   sizeClass="w-full max-w-[1140px] h-[94%] min-h-[360px]"
                   onClose={() => {
                     setSpellDrawerOpen(false);
+                    setSpellSpread(0);
                     setSelectedSpell(null);
                   }}
                   leftTitle={`Grimório de ${activeHero.name}`}
                   leftMeta={`Mana: ${activeHero.mana}/${activeHero.maxMana}`}
                   rightTitle={`${activeHero.spells.length} magias disponíveis`}
-                  leftPageFooter="Página I · Combate"
-                  rightPageFooter="Página II · Combate"
+                  leftPageFooter={`Página ${leftPageIdx + 1} · Combate`}
+                  rightPageFooter={`Página ${rightPageIdx + 1} · Combate`}
+                  onPrevPage={() => setSpellSpread((s) => Math.max(0, s - 1))}
+                  onNextPage={() => setSpellSpread((s) => Math.min(totalSpreads - 1, s + 1))}
+                  canPrevPage={safeSpread > 0}
+                  canNextPage={safeSpread < totalSpreads - 1}
+                  spreadLabel={`Folha ${safeSpread + 1}/${totalSpreads}`}
                   leftContent={
                     leftSpells.length > 0 ? (
                       <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 content-start">

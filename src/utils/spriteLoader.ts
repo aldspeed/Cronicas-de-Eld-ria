@@ -30,11 +30,11 @@ const SHEET_CINDER = '/src/assets/images/sheet_cinder_units_clean_1798293958841.
 const SHEET_CASTLES_NEW = '/src/assets/images/sheet_castles_new_pair_1798293944988.jpg';
 const SHEET_PORTRAITS_NEW = '/src/assets/images/sheet_portraits_new_factions_1798293944271.jpg';
 const SHEET_FORESTS_VARIED = '/src/assets/images/forests_varied_clean_1798402547054.jpg';
-const SHEET_MOUNTAINS_VARIED = '/src/assets/images/sheet_mountains_varied_1798295584926.jpg';
+const SHEET_MOUNTAINS_VARIED = '/src/assets/images/mountains_grounded_a_1798642590245.jpg';
 const SHEET_DECOR_NATURE = '/src/assets/images/sheet_decor_nature_1798295586166.jpg';
 const SHEET_DECOR_LANDMARKS = '/src/assets/images/sheet_decor_landmarks_1798295586301.jpg';
 const SHEET_TREES_EXTRA = '/src/assets/images/trees_extra_clean_1798402546602.jpg';
-const SHEET_MOUNTAINS_EXTRA = '/src/assets/images/mountains_extra_clean_1798402546459.jpg';
+const SHEET_MOUNTAINS_EXTRA = '/src/assets/images/mountains_grounded_b_1798642590286.jpg';
 const SHEET_ARTIFACTS_A = '/src/assets/images/artifacts_sheet_a_1798571126610.jpg';
 const SHEET_ARTIFACTS_B = '/src/assets/images/artifacts_sheet_b_1798571127264.jpg';
 const SHEET_ARTIFACTS_C = '/src/assets/images/artifacts_sheet_c_1798572778544.jpg';
@@ -69,6 +69,8 @@ export type SpriteSpec = {
   cleanFoliage?: boolean;
   /** Optional minimum channel threshold for erasing interior neutral white gaps (higher protects snow/white bark/blossoms) */
   interiorWhiteTol?: number;
+  /** Softly feather the bottom skirt/edge alpha so mountains melt organically into the map terrain */
+  softGroundBase?: boolean;
 };
 
 export const SPRITE_REGISTRY: Record<string, SpriteSpec> = {
@@ -116,7 +118,7 @@ export const SPRITE_REGISTRY: Record<string, SpriteSpec> = {
 
   // Forests, Mountains, Mines & Chest
   prop_forest: { sheet: SHEET_PROPS, cols: 2, rows: 2, col: 0, row: 0, ground: true, cleanFoliage: true },
-  prop_mountain: { sheet: SHEET_PROPS, cols: 2, rows: 2, col: 1, row: 0, ground: true },
+  prop_mountain: { sheet: SHEET_MOUNTAINS_VARIED, cols: 2, rows: 2, col: 0, row: 0, padX: 0.025, padY: 0.028, ground: true, cleanFoliage: true, interiorWhiteTol: 246, softGroundBase: true },
   prop_mine: { sheet: SHEET_PROPS, cols: 2, rows: 2, col: 0, row: 1, ground: true },
   prop_chest: { sheet: SHEET_PROPS, cols: 2, rows: 2, col: 1, row: 1, ground: true },
 
@@ -378,15 +380,15 @@ export const SPRITE_REGISTRY: Record<string, SpriteSpec> = {
   forest_acacia: { sheet: SHEET_TREES_EXTRA, cols: 4, rows: 2, col: 2, row: 1, padX: 0.032, padY: 0.036, ground: true, cleanFoliage: true },
   forest_birch: { sheet: SHEET_TREES_EXTRA, cols: 4, rows: 2, col: 3, row: 1, padX: 0.032, padY: 0.036, ground: true, cleanFoliage: true, interiorWhiteTol: 242 },
 
-  // Varied Mountain Formations (8 ranges — clean organic rock bases, trim divider lines)
-  mountain_snow: { sheet: SHEET_MOUNTAINS_VARIED, cols: 2, rows: 2, col: 0, row: 0, padX: 0.01, padY: 0.01, ground: true },
-  mountain_highland: { sheet: SHEET_MOUNTAINS_VARIED, cols: 2, rows: 2, col: 1, row: 0, padX: 0.01, padY: 0.01, ground: true },
-  mountain_mesa: { sheet: SHEET_MOUNTAINS_VARIED, cols: 2, rows: 2, col: 0, row: 1, padX: 0.01, padY: 0.01, ground: true },
-  mountain_volcanic: { sheet: SHEET_MOUNTAINS_VARIED, cols: 2, rows: 2, col: 1, row: 1, padX: 0.01, padY: 0.01, ground: true },
-  mountain_icy_spire: { sheet: SHEET_MOUNTAINS_EXTRA, cols: 2, rows: 2, col: 0, row: 0, padX: 0.02, padY: 0.025, ground: true },
-  mountain_foothills: { sheet: SHEET_MOUNTAINS_EXTRA, cols: 2, rows: 2, col: 1, row: 0, padX: 0.02, padY: 0.025, ground: true },
-  mountain_spires: { sheet: SHEET_MOUNTAINS_EXTRA, cols: 2, rows: 2, col: 0, row: 1, padX: 0.02, padY: 0.025, ground: true },
-  mountain_volcano_crater: { sheet: SHEET_MOUNTAINS_EXTRA, cols: 2, rows: 2, col: 1, row: 1, padX: 0.02, padY: 0.025, ground: true },
+  // Varied Mountain Formations (8 ranges — borderless grounded painterly bases that melt into the terrain)
+  mountain_snow: { sheet: SHEET_MOUNTAINS_VARIED, cols: 2, rows: 2, col: 0, row: 0, padX: 0.025, padY: 0.028, ground: true, cleanFoliage: true, interiorWhiteTol: 246, softGroundBase: true },
+  mountain_highland: { sheet: SHEET_MOUNTAINS_VARIED, cols: 2, rows: 2, col: 1, row: 0, padX: 0.025, padY: 0.028, ground: true, cleanFoliage: true, interiorWhiteTol: 246, softGroundBase: true },
+  mountain_mesa: { sheet: SHEET_MOUNTAINS_VARIED, cols: 2, rows: 2, col: 0, row: 1, padX: 0.025, padY: 0.028, ground: true, cleanFoliage: true, interiorWhiteTol: 246, softGroundBase: true },
+  mountain_volcanic: { sheet: SHEET_MOUNTAINS_VARIED, cols: 2, rows: 2, col: 1, row: 1, padX: 0.025, padY: 0.028, ground: true, cleanFoliage: true, interiorWhiteTol: 246, softGroundBase: true },
+  mountain_icy_spire: { sheet: SHEET_MOUNTAINS_EXTRA, cols: 2, rows: 2, col: 0, row: 0, padX: 0.01, padY: 0.01, ground: true, cleanFoliage: true, interiorWhiteTol: 248, softGroundBase: true },
+  mountain_foothills: { sheet: SHEET_MOUNTAINS_EXTRA, cols: 2, rows: 2, col: 1, row: 0, padX: 0.01, padY: 0.01, ground: true, cleanFoliage: true, interiorWhiteTol: 246, softGroundBase: true },
+  mountain_spires: { sheet: SHEET_MOUNTAINS_EXTRA, cols: 2, rows: 2, col: 0, row: 1, padX: 0.01, padY: 0.01, ground: true, cleanFoliage: true, interiorWhiteTol: 246, softGroundBase: true },
+  mountain_volcano_crater: { sheet: SHEET_MOUNTAINS_EXTRA, cols: 2, rows: 2, col: 1, row: 1, padX: 0.01, padY: 0.01, ground: true, cleanFoliage: true, interiorWhiteTol: 248, softGroundBase: true },
 
   // Varied Nature Ground Props (8 props)
   decor_flowers: { sheet: SHEET_DECOR_NATURE, cols: 4, rows: 2, col: 0, row: 0, padX: 0.01, padY: 0.01, ground: true, cleanFoliage: true, interiorWhiteTol: 242 },
@@ -726,6 +728,43 @@ function extractTransparentSprite(img: HTMLImageElement, spec: SpriteSpec): stri
             data[off + 3] = Math.round(a * (lum < 34 ? 0.35 : 0.68));
           } else if (lum < 34) {
             data[off + 3] = Math.round(a * 0.72);
+          }
+        }
+      }
+    }
+
+    // 4) Softly feather lower skirt edges of grounded mountains so bases melt organically into terrain
+    if (spec.softGroundBase) {
+      for (let i = 0; i < total; i++) alphaCopy[i] = data[i * 4 + 3];
+      for (let y = 0; y < sh; y++) {
+        for (let x = 0; x < sw; x++) {
+          const idx = y * sw + x;
+          const a = alphaCopy[idx];
+          if (a === 0) continue;
+          // Measure vertical distance to nearest transparent pixel below (within 10px)
+          let distBelow = 11;
+          for (let dy = 1; dy <= 10; dy++) {
+            const ny = y + dy;
+            if (ny >= sh || alphaCopy[ny * sw + x] < 40) {
+              distBelow = dy;
+              break;
+            }
+          }
+          // Measure horizontal distance to nearest transparent pixel on either side (within 5px)
+          let distSide = 6;
+          for (let dx = 1; dx <= 5; dx++) {
+            const lx = x - dx;
+            const rx = x + dx;
+            if (lx < 0 || alphaCopy[y * sw + lx] < 40 || rx >= sw || alphaCopy[y * sw + rx] < 40) {
+              distSide = dx;
+              break;
+            }
+          }
+          const belowFactor = distBelow <= 10 ? 0.14 + (distBelow / 10) * 0.86 : 1;
+          const sideFactor = y > sh * 0.48 && distSide <= 5 ? 0.25 + (distSide / 5) * 0.75 : 1;
+          const fade = Math.min(belowFactor, sideFactor);
+          if (fade < 1) {
+            data[idx * 4 + 3] = Math.round(a * fade);
           }
         }
       }

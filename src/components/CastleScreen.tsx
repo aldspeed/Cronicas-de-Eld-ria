@@ -186,7 +186,8 @@ export const CastleScreen: React.FC<CastleScreenProps> = ({
   onTransfer,
   onClose,
 }) => {
-  const [tab, setTab] = useState<TownTab>('recruit');
+  const [tab, setTab] = useState<TownTab | null>(null);
+  const [guildSpread, setGuildSpread] = useState<number>(0);
   const [imgError, setImgError] = useState(false);
   const [switcherOpen, setSwitcherOpen] = useState(false);
   const [tradeFrom, setTradeFrom] = useState<ResourceType>('wood');
@@ -207,6 +208,8 @@ export const CastleScreen: React.FC<CastleScreenProps> = ({
     setSwitcherOpen(false);
     setSelectedTransfer(null);
     setRecruitModalCreatureId(null);
+    setTab(null);
+    setGuildSpread(0);
   }, [castle.id]);
 
   const canSwitchCity = Boolean(ownedCastles && ownedCastles.length > 1 && onSwitchCastle);
@@ -476,9 +479,9 @@ export const CastleScreen: React.FC<CastleScreenProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-xs flex items-center justify-center p-1.5 sm:p-3">
-      <div className="w-full max-w-7xl h-[96vh] homm-frame-border homm-panel flex flex-col overflow-hidden">
-        {/* Interactive HoMM3 Town Panorama Stage */}
-        <div className="relative h-48 sm:h-56 md:h-64 w-full bg-[#120C07] shrink-0 overflow-hidden border-b-2 border-[#8C6D2E]">
+      <div className="relative w-full max-w-7xl h-[96vh] homm-frame-border homm-panel flex flex-col overflow-hidden">
+        {/* Interactive HoMM3 Town Panorama Stage (expands to fill the city view) */}
+        <div className="relative flex-1 min-h-[260px] w-full bg-[#120C07] overflow-hidden border-b-2 border-[#8C6D2E]">
           {!imgError ? (
             <img
               src={factionMeta.townBackdrop}
@@ -702,8 +705,48 @@ export const CastleScreen: React.FC<CastleScreenProps> = ({
           )}
         </div>
 
-        {/* Center Content Area */}
-        <div className="flex-1 overflow-y-auto p-3 sm:p-4 bg-[#1F150C]">
+        {/* Floating Building Overlay Modal (opens above the city panorama with X close button) */}
+        {tab && tab !== 'guild' && (
+          <div
+            onClick={() => setTab(null)}
+            className="absolute inset-0 z-40 bg-black/68 backdrop-blur-[1.5px] flex items-center justify-center p-2 sm:p-5"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-5xl max-h-[88%] homm-frame-border homm-panel flex flex-col overflow-hidden shadow-[0_24px_70px_rgba(0,0,0,0.92)]"
+            >
+              {/* Modal Header with Building Name & Top-Right X Close Button */}
+              <div className="px-4 py-2.5 bg-gradient-to-b from-[#2E1F11] to-[#1A1109] border-b-2 border-[#8C6D2E] flex items-center justify-between gap-3 shrink-0">
+                <div className="flex items-center gap-2 min-w-0">
+                  {tab === 'recruit' && <Users className="w-4 h-4 text-[#F5D677] shrink-0" />}
+                  {tab === 'build' && <Hammer className="w-4 h-4 text-[#F5D677] shrink-0" />}
+                  {tab === 'tavern' && <Beer className="w-4 h-4 text-[#F5D677] shrink-0" />}
+                  {tab === 'market' && <Scale className="w-4 h-4 text-[#F5D677] shrink-0" />}
+                  {tab === 'blacksmith' && <Wrench className="w-4 h-4 text-[#F5D677] shrink-0" />}
+                  <h3 className="font-display font-bold text-sm sm:text-base text-[#FFF2CE] truncate">
+                    {tab === 'recruit'
+                      ? `Recrutamento — ${castle.name}`
+                      : tab === 'build'
+                      ? `Construções — ${castle.name}`
+                      : tab === 'tavern'
+                      ? `Taverna — ${castle.name}`
+                      : tab === 'market'
+                      ? `Mercado — ${castle.name}`
+                      : `Ferreiro — ${castle.name}`}
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setTab(null)}
+                  className="homm-btn w-8 h-8 flex items-center justify-center cursor-pointer shrink-0 hover:border-[#F8D978]"
+                  title="Fechar construção"
+                  aria-label="Fechar construção"
+                >
+                  <X className="w-4 h-4 text-[#FFE69A]" />
+                </button>
+              </div>
+
+              <div className="flex-1 overflow-y-auto p-3 sm:p-4 bg-[#1F150C]">
           {/* RECRUIT (ALL 7 TIERS) */}
           {tab === 'recruit' && (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
@@ -1271,217 +1314,6 @@ export const CastleScreen: React.FC<CastleScreenProps> = ({
             </div>
           )}
 
-          {/* MAGE GUILD (LEVELS 1–5 inside the Unified Ancient Spellbook) */}
-          {tab === 'guild' && (() => {
-            const renderGuildLevelBlock = (lvl: 1 | 2 | 3 | 4 | 5) => {
-              const builtLvl = guildLevel >= lvl;
-              const spellsAtLvl = castle.guildSpells.filter((id) => SPELLS[id]?.level === lvl);
-              const advSpellsAtLvl = ADVENTURE_SPELLS.filter(
-                (sp) => sp.level === lvl && (castle.guildAdventureSpells || []).includes(sp.id)
-              );
-              const quotaAtLvl = GUILD_SPELL_QUOTA[lvl] + (hasLibrary ? 1 : 0);
-              const totalRolledAtLvl = spellsAtLvl.length + advSpellsAtLvl.length;
-              const wisdomReq = lvl === 3 ? 1 : lvl === 4 ? 2 : lvl === 5 ? 3 : 0;
-              const wisdomLabel =
-                lvl === 3
-                  ? 'Requer Sabedoria Básica'
-                  : lvl === 4
-                  ? 'Requer Sabedoria Avançada'
-                  : lvl === 5
-                  ? 'Requer Sabedoria Mestre'
-                  : 'Sem exigência';
-              return (
-                <div
-                  key={lvl}
-                  className={`p-2 rounded-xs border ${
-                    builtLvl
-                      ? 'bg-[#F6E8C7]/68 border-[#8B622C]/70'
-                      : 'bg-[#C9B081]/42 border-[#7A5830]/45 opacity-65'
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-2 border-b border-[#6A4620]/40 pb-1 mb-2">
-                    <h4 className="font-display font-bold text-[11.5px] text-[#2B1708]">
-                      Nível {lvl}{' '}
-                      {builtLvl && (
-                        <span className="font-mono-nums text-[9.5px] font-normal text-[#5C3D1E]">
-                          ({totalRolledAtLvl}/{quotaAtLvl}{hasLibrary ? ' · Biblioteca' : ''})
-                        </span>
-                      )}
-                    </h4>
-                    <span className="text-[9.5px] font-medium text-[#5A3A1B]">
-                      {builtLvl ? wisdomLabel : `Construa Guilda Nv.${lvl}`}
-                    </span>
-                  </div>
-
-                  {builtLvl && spellsAtLvl.length > 0 ? (
-                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
-                      {spellsAtLvl.map((spId) => {
-                        const sp = SPELLS[spId];
-                        const heroKnows = visitingHero?.spells.includes(spId);
-                        const powerForPreview = visitingHero?.spellPower ?? 1;
-                        const effect = getSpellEffectInfo(spId, powerForPreview);
-                        const toneClass =
-                          effect.tone === 'damage'
-                            ? 'bg-[#7F1D1D] text-[#FEE2E2] border-[#991B1B]'
-                            : effect.tone === 'heal'
-                            ? 'bg-[#14532D] text-[#DCFCE7] border-[#166534]'
-                            : effect.tone === 'buff'
-                            ? 'bg-[#1E3A8A] text-[#DBEAFE] border-[#1D4ED8]'
-                            : 'bg-[#581C87] text-[#F3E8FF] border-[#6B21A8]';
-                        return (
-                          <div
-                            key={spId}
-                            title={`${sp.name} — ${sp.description}`}
-                            className="p-1.5 rounded-xs border border-[#8C642D]/75 bg-[#FBF1DA]/85 flex flex-col items-center text-center shadow-[0_1px_4px_rgba(40,22,8,0.14)]"
-                          >
-                            <div className="relative mb-0.5">
-                              <SpellIcon spellId={spId} name={sp.name} size={42} className="shadow" />
-                              <span className="absolute -top-1 -right-2 px-1 py-0.5 leading-none font-mono-nums text-[8.5px] font-bold bg-[#14233C] text-[#9ED4FF] border border-[#5A86C8] rounded-xs">
-                                {sp.manaCost} MP
-                              </span>
-                            </div>
-                            <div className="font-display font-bold text-[10px] text-[#2D1A0B] leading-tight line-clamp-1">
-                              {sp.name}
-                            </div>
-                            <span
-                              className={`mt-0.5 px-1.5 py-0.5 text-[8.5px] font-mono-nums font-bold border rounded-xs leading-none ${toneClass}`}
-                              title={`Calculado com Poder Mágico ${Math.max(1, powerForPreview)}`}
-                            >
-                              {effect.label}
-                            </span>
-                            {visitingHero && (
-                              <div
-                                className={`text-[8.5px] font-semibold mt-0.5 leading-none ${
-                                  heroKnows
-                                    ? 'text-[#1F5A18]'
-                                    : heroWisdomLevel < wisdomReq
-                                    ? 'text-[#8B3B0E]'
-                                    : 'text-[#1B4A7E]'
-                                }`}
-                              >
-                                {heroKnows
-                                  ? 'Aprendida'
-                                  : heroWisdomLevel < wisdomReq
-                                  ? 'Sabedoria insuf.'
-                                  : 'Copiável'}
-                              </div>
-                            )}
-                          </div>
-                        );
-                      })}
-                    </div>
-                  ) : builtLvl ? (
-                    <p className="text-[10.5px] italic text-[#5C3E1F]">
-                      Nenhum pergaminho registrado neste nível.
-                    </p>
-                  ) : (
-                    <p className="text-[10.5px] italic text-[#5C3E1F]">
-                      Evolua a Guilda dos Magos para revelar estas runas.
-                    </p>
-                  )}
-
-                  {builtLvl && advSpellsAtLvl.length > 0 && (
-                    <div className="mt-2 pt-1.5 border-t border-[#5A3A1B]/35 space-y-1.5">
-                      <div className="text-[9.5px] font-display font-bold text-[#174272] uppercase tracking-wider">
-                        Magias de Aventura (Mapa)
-                      </div>
-                      <div className="space-y-1">
-                        {advSpellsAtLvl.map((adv) => {
-                          const knowsAdv = Boolean(visitingHero?.adventureSpells?.includes(adv.id));
-                          return (
-                            <div
-                              key={adv.id}
-                              className="p-1.5 rounded-xs bg-[#D8E7F5]/85 border border-[#4A72A2]/75 flex items-start justify-between gap-2"
-                            >
-                              <div className="min-w-0">
-                                <div className="font-display font-bold text-[10.5px] text-[#143052] flex items-center gap-1.5">
-                                  {adv.name}
-                                  <span className="text-[9px] font-mono-nums text-[#1F518A]">
-                                    {adv.manaCost} MP
-                                  </span>
-                                </div>
-                                <p className="text-[9.5px] text-[#284466] leading-snug">
-                                  {adv.description}
-                                </p>
-                              </div>
-                              {visitingHero && (
-                                <span
-                                  className={`shrink-0 text-[8.5px] font-bold px-1.5 py-0.5 rounded-xs ${
-                                    knowsAdv
-                                      ? 'bg-[#1D5B2B] text-[#DCFCE7]'
-                                      : heroWisdomLevel < wisdomReq
-                                      ? 'bg-[#7A3412] text-[#FFEDD5]'
-                                      : 'bg-[#1E4473] text-[#DBEAFE]'
-                                  }`}
-                                >
-                                  {knowsAdv
-                                    ? 'Aprendida'
-                                    : heroWisdomLevel < wisdomReq
-                                    ? 'Sabedoria'
-                                    : 'Copiável'}
-                                </span>
-                              )}
-                            </div>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  )}
-                </div>
-              );
-            };
-
-            return (
-              <div className="h-full flex items-center justify-center p-1 sm:p-2">
-                <AncientSpellbookShell
-                  isModal={false}
-                  sizeClass="w-full max-w-[1120px] h-full min-h-[430px] max-h-[700px]"
-                  leftTitle={`Guilda dos Magos${guildLevel > 0 ? ` — Nível ${guildLevel}` : ''}`}
-                  leftMeta={hasLibrary ? 'Biblioteca (+1/nv)' : undefined}
-                  rightTitle={
-                    visitingHero
-                      ? `${visitingHero.name} · ${visitingHero.spells.length} magias (Sab. ${heroWisdomLevel})`
-                      : 'Tomo da Cidade'
-                  }
-                  leftPageFooter="Página I · Níveis I–II"
-                  rightPageFooter="Página II · Níveis III–V"
-                  leftContent={
-                    guildLevel === 0 ? (
-                      <div className="h-full flex flex-col items-center justify-center text-center p-4 space-y-2">
-                        <BookOpen className="w-8 h-8 text-[#5D3916]" />
-                        <p className="text-xs font-display font-bold text-[#2B1708]">
-                          Grimório Ainda Selado
-                        </p>
-                        <p className="text-[11px] text-[#4A2E12] leading-relaxed">
-                          Construa a <strong>Guilda dos Magos Nível 1</strong> na aba{' '}
-                          <strong>Construir</strong> para estudar feitiços e ensiná-los automaticamente aos heróis visitantes.
-                        </p>
-                      </div>
-                    ) : (
-                      <div className="space-y-2.5">
-                        {renderGuildLevelBlock(1)}
-                        {renderGuildLevelBlock(2)}
-                      </div>
-                    )
-                  }
-                  rightContent={
-                    guildLevel === 0 ? (
-                      <div className="h-full flex items-center justify-center text-xs italic text-[#5B3B1A] text-center px-4">
-                        Os pergaminhos de alto círculo serão inscritos aqui conforme a guilda evoluir.
-                      </div>
-                    ) : (
-                      <div className="space-y-2.5">
-                        {renderGuildLevelBlock(3)}
-                        {renderGuildLevelBlock(4)}
-                        {renderGuildLevelBlock(5)}
-                      </div>
-                    )
-                  }
-                />
-              </div>
-            );
-          })()}
-
           {/* BLACKSMITH (WAR MACHINES) */}
           {tab === 'blacksmith' && (
             <div className="max-w-4xl mx-auto space-y-4">
@@ -1546,7 +1378,250 @@ export const CastleScreen: React.FC<CastleScreenProps> = ({
               )}
             </div>
           )}
-        </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* MAGE GUILD (Unified Paginated Ancient Spellbook Overlay) */}
+        {tab === 'guild' && (() => {
+          const allAdvAtGuild = ADVENTURE_SPELLS.filter((sp) =>
+            (castle.guildAdventureSpells || []).includes(sp.id)
+          );
+
+          const renderGuildLevelPage = (lvl: 1 | 2 | 3 | 4 | 5) => {
+            const builtLvl = guildLevel >= lvl;
+            const spellsAtLvl = castle.guildSpells.filter((id) => SPELLS[id]?.level === lvl);
+            const advSpellsAtLvl = allAdvAtGuild.filter((sp) => sp.level === lvl);
+            const quotaAtLvl = GUILD_SPELL_QUOTA[lvl] + (hasLibrary ? 1 : 0);
+            const totalRolledAtLvl = spellsAtLvl.length + advSpellsAtLvl.length;
+            const wisdomReq = lvl === 3 ? 1 : lvl === 4 ? 2 : lvl === 5 ? 3 : 0;
+            const wisdomLabel =
+              lvl === 3
+                ? 'Sabedoria Básica'
+                : lvl === 4
+                ? 'Sabedoria Avançada'
+                : lvl === 5
+                ? 'Sabedoria Mestre'
+                : 'Sem exigência';
+
+            if (!builtLvl) {
+              return (
+                <div className="h-full flex flex-col items-center justify-center text-center p-4 space-y-2">
+                  <Lock className="w-7 h-7 text-[#6A4620]" />
+                  <p className="text-xs font-display font-bold text-[#2B1708]">
+                    Círculo Nível {lvl} Selado
+                  </p>
+                  <p className="text-[11px] text-[#4E3114] leading-relaxed">
+                    Construa a <strong>Guilda dos Magos Nível {lvl}</strong> em <strong>Construir</strong> para revelar estes feitiços.
+                  </p>
+                </div>
+              );
+            }
+
+            return (
+              <div className="h-full flex flex-col justify-between gap-2">
+                <div>
+                  <div className="flex items-center justify-between gap-2 text-[10px] text-[#5A3A1B] mb-2">
+                    <span className="font-mono-nums font-bold">
+                      {totalRolledAtLvl}/{quotaAtLvl} feitiços{hasLibrary ? ' · Biblioteca' : ''}
+                    </span>
+                    <span className="italic">{wisdomLabel}</span>
+                  </div>
+
+                  {spellsAtLvl.length > 0 ? (
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                      {spellsAtLvl.map((spId) => {
+                        const sp = SPELLS[spId];
+                        const heroKnows = visitingHero?.spells.includes(spId);
+                        const powerForPreview = visitingHero?.spellPower ?? 1;
+                        const effect = getSpellEffectInfo(spId, powerForPreview);
+                        const toneClass =
+                          effect.tone === 'damage'
+                            ? 'bg-[#7F1D1D] text-[#FEE2E2] border-[#991B1B]'
+                            : effect.tone === 'heal'
+                            ? 'bg-[#14532D] text-[#DCFCE7] border-[#166534]'
+                            : effect.tone === 'buff'
+                            ? 'bg-[#1E3A8A] text-[#DBEAFE] border-[#1D4ED8]'
+                            : 'bg-[#581C87] text-[#F3E8FF] border-[#6B21A8]';
+                        return (
+                          <div
+                            key={spId}
+                            title={`${sp.name} — ${sp.description}`}
+                            className="p-2 rounded-xs border border-[#8C642D]/75 bg-[#FBF1DA]/85 flex flex-col items-center text-center shadow-[0_1px_4px_rgba(40,22,8,0.14)]"
+                          >
+                            <div className="relative mb-1">
+                              <SpellIcon spellId={spId} name={sp.name} size={46} className="shadow" />
+                              <span className="absolute -top-1 -right-2 px-1 py-0.5 leading-none font-mono-nums text-[8.5px] font-bold bg-[#14233C] text-[#9ED4FF] border border-[#5A86C8] rounded-xs">
+                                {sp.manaCost} MP
+                              </span>
+                            </div>
+                            <div className="font-display font-bold text-[10.5px] text-[#2D1A0B] leading-tight line-clamp-1">
+                              {sp.name}
+                            </div>
+                            <span
+                              className={`mt-0.5 px-1.5 py-0.5 text-[8.5px] font-mono-nums font-bold border rounded-xs leading-none ${toneClass}`}
+                            >
+                              {effect.label}
+                            </span>
+                            {visitingHero && (
+                              <div
+                                className={`text-[8.5px] font-semibold mt-0.5 leading-none ${
+                                  heroKnows
+                                    ? 'text-[#1F5A18]'
+                                    : heroWisdomLevel < wisdomReq
+                                    ? 'text-[#8B3B0E]'
+                                    : 'text-[#1B4A7E]'
+                                }`}
+                              >
+                                {heroKnows
+                                  ? 'Aprendida'
+                                  : heroWisdomLevel < wisdomReq
+                                  ? 'Sabedoria insuf.'
+                                  : 'Copiável'}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <p className="text-[11px] italic text-[#5C3E1F]">
+                      Nenhum pergaminho de combate registrado neste círculo.
+                    </p>
+                  )}
+                </div>
+
+                {advSpellsAtLvl.length > 0 && (
+                  <div className="pt-1.5 border-t border-[#5A3A1B]/35 space-y-1">
+                    <div className="text-[9.5px] font-display font-bold text-[#174272] uppercase tracking-wider">
+                      Aventura (Mapa)
+                    </div>
+                    {advSpellsAtLvl.map((adv) => {
+                      const knowsAdv = Boolean(visitingHero?.adventureSpells?.includes(adv.id));
+                      return (
+                        <div
+                          key={adv.id}
+                          className="p-1.5 rounded-xs bg-[#D8E7F5]/85 border border-[#4A72A2]/75 flex items-center justify-between gap-2"
+                        >
+                          <div className="min-w-0">
+                            <span className="font-display font-bold text-[10.5px] text-[#143052]">
+                              {adv.name}{' '}
+                              <span className="text-[9px] font-mono-nums text-[#1F518A]">
+                                ({adv.manaCost} MP)
+                              </span>
+                            </span>
+                          </div>
+                          {visitingHero && (
+                            <span
+                              className={`shrink-0 text-[8.5px] font-bold px-1.5 py-0.5 rounded-xs ${
+                                knowsAdv
+                                  ? 'bg-[#1D5B2B] text-[#DCFCE7]'
+                                  : heroWisdomLevel < wisdomReq
+                                  ? 'bg-[#7A3412] text-[#FFEDD5]'
+                                  : 'bg-[#1E4473] text-[#DBEAFE]'
+                              }`}
+                            >
+                              {knowsAdv
+                                ? 'Aprendida'
+                                : heroWisdomLevel < wisdomReq
+                                ? 'Sabedoria'
+                                : 'Copiável'}
+                            </span>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            );
+          };
+
+          const guildPages = [
+            { title: 'Círculo I', footer: 'Página 1 · Nível I', node: renderGuildLevelPage(1) },
+            { title: 'Círculo II', footer: 'Página 2 · Nível II', node: renderGuildLevelPage(2) },
+            { title: 'Círculo III', footer: 'Página 3 · Nível III', node: renderGuildLevelPage(3) },
+            { title: 'Círculo IV', footer: 'Página 4 · Nível IV', node: renderGuildLevelPage(4) },
+            { title: 'Círculo V', footer: 'Página 5 · Nível V', node: renderGuildLevelPage(5) },
+            {
+              title: 'Magias de Aventura',
+              footer: 'Página 6 · Mapa',
+              node:
+                allAdvAtGuild.length > 0 ? (
+                  <div className="space-y-2">
+                    {allAdvAtGuild.slice(0, 4).map((adv) => {
+                      const knowsAdv = Boolean(visitingHero?.adventureSpells?.includes(adv.id));
+                      return (
+                        <div
+                          key={adv.id}
+                          className="p-2 rounded-xs bg-[#D8E7F5]/85 border border-[#4A72A2]/75"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-display font-bold text-xs text-[#143052]">
+                              {adv.name}
+                            </span>
+                            <span className="text-[9.5px] font-mono-nums font-bold px-1.5 py-0.5 bg-[#163052] text-[#9ED4FF]">
+                              Nv.{adv.level} · {adv.manaCost} MP
+                            </span>
+                          </div>
+                          <p className="text-[10px] text-[#284466] mt-0.5 leading-snug">
+                            {adv.description}
+                          </p>
+                          {visitingHero && (
+                            <div className="text-[9px] font-semibold mt-0.5 text-[#1B4A7E]">
+                              {knowsAdv ? 'Aprendida pelo herói visitante' : 'Copiada ao visitar com Sabedoria suficiente'}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <div className="h-full flex flex-col items-center justify-center text-center p-4 space-y-2">
+                    <BookOpen className="w-7 h-7 text-[#6A4620]" />
+                    <p className="text-[11px] italic text-[#4E3114] leading-relaxed">
+                      {guildLevel === 0
+                        ? 'Construa a Guilda dos Magos para inscrever feitiços de mapa nesta página.'
+                        : 'Nenhuma magia de aventura foi sorteada nesta cidade ainda.'}
+                    </p>
+                  </div>
+                ),
+            },
+          ];
+
+          const totalSpreads = Math.ceil(guildPages.length / 2);
+          const safeSpread = Math.min(guildSpread, totalSpreads - 1);
+          const leftPage = guildPages[safeSpread * 2];
+          const rightPage = guildPages[safeSpread * 2 + 1];
+
+          return (
+            <AncientSpellbookShell
+              isModal
+              zIndexClass="z-[60]"
+              onClose={() => {
+                setTab(null);
+                setGuildSpread(0);
+              }}
+              leftTitle={`Guilda Nv.${guildLevel} — ${leftPage.title}`}
+              leftMeta={hasLibrary ? 'Biblioteca (+1/nv)' : undefined}
+              rightTitle={
+                visitingHero && safeSpread === 0
+                  ? `${rightPage.title} · ${visitingHero.name} (Sab. ${heroWisdomLevel})`
+                  : rightPage.title
+              }
+              leftPageFooter={leftPage.footer}
+              rightPageFooter={rightPage.footer}
+              onPrevPage={() => setGuildSpread((s) => Math.max(0, s - 1))}
+              onNextPage={() => setGuildSpread((s) => Math.min(totalSpreads - 1, s + 1))}
+              canPrevPage={safeSpread > 0}
+              canNextPage={safeSpread < totalSpreads - 1}
+              spreadLabel={`Folha ${safeSpread + 1}/${totalSpreads}`}
+              leftContent={leftPage.node}
+              rightContent={rightPage.node}
+            />
+          );
+        })()}
 
         {/* Compact Collapsible Garrison & Visiting Hero Dock */}
         <div className="bg-[#1B120B] border-t-2 border-[#8C6D2E] shrink-0">

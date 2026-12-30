@@ -2535,13 +2535,11 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
                   const spec = getMountainVariantSpec(tile.q, tile.r, getTerrainAt);
                   const baseY = tile.y + spec.sinkY;
                   items.push({
-                    sortY: baseY - 2,
+                    sortY: baseY - 4,
                     sortX: tile.x,
                     key: `prop_${tile.k}`,
                     node: (
                       <g key={`prop_${tile.k}`} pointerEvents="none">
-                        <ellipse cx={tile.x + jx + 6} cy={baseY - 2} rx={spec.shadowRx + 5} ry={spec.shadowRy + 2} fill="url(#castShadow)" />
-                        <ellipse cx={tile.x + jx} cy={baseY - 2.5} rx={spec.shadowRx} ry={spec.shadowRy} fill="url(#groundAO)" />
                         <SvgSprite
                           spriteKey={spec.key}
                           x={tile.x - spec.w / 2 + jx}
@@ -2668,9 +2666,24 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
               for (const obj of visibleObjects) {
                 const k = hexKey(obj.q, obj.r);
                 if (!exploredSet.has(k)) continue;
-                const { x, y } = hexToPixel(obj.q, obj.r, HEX_SIZE);
+                const basePos = hexToPixel(obj.q, obj.r, HEX_SIZE);
+                let x = basePos.x;
+                let y = basePos.y;
                 const ownerColor = obj.ownerId ? playerColorById.get(obj.ownerId) : null;
                 const hasGuard = obj.guardedBy && obj.guardedBy.length > 0;
+
+                // Visually pull dedicated guardian mobs closer to the mine, artifact, or resource they protect
+                if (hasGuard && isPureGuardObject(obj) && obj.guardsObjectId) {
+                  const guardedTarget = state.objects.find(
+                    (o) => o.id === obj.guardsObjectId && !o.collected
+                  );
+                  if (guardedTarget) {
+                    const targetPos = hexToPixel(guardedTarget.q, guardedTarget.r, HEX_SIZE);
+                    const pull = guardedTarget.type.startsWith('mine_') ? 0.42 : 0.38;
+                    x = basePos.x + (targetPos.x - basePos.x) * pull;
+                    y = basePos.y + (targetPos.y - basePos.y) * pull;
+                  }
+                }
 
                 items.push({
                   sortY: y + 14,

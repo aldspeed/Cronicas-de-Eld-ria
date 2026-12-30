@@ -1,5 +1,5 @@
 import React from 'react';
-import { X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, X } from 'lucide-react';
 
 export const ANCIENT_SPELLBOOK_BG = '/src/assets/images/ancient_spellbook_open_1798641480593.jpg';
 
@@ -17,6 +17,12 @@ interface AncientSpellbookShellProps {
   sizeClass?: string;
   zIndexClass?: string;
   onContextMenu?: (e: React.MouseEvent) => void;
+  /** Optional page-turning controls replacing scrollbars */
+  onPrevPage?: () => void;
+  onNextPage?: () => void;
+  canPrevPage?: boolean;
+  canNextPage?: boolean;
+  spreadLabel?: string;
 }
 
 /**
@@ -25,6 +31,8 @@ interface AncientSpellbookShellProps {
  * - Hero Spellbook (HeroScreen)
  * - Adventure Map Spellbook (AdventureSpellbookModal)
  * - Battlefield Spellbook (CombatArena)
+ *
+ * Uses strict page-turn navigation (Anterior / Próxima) with no scrollbars.
  */
 export const AncientSpellbookShell: React.FC<AncientSpellbookShellProps> = ({
   isModal = false,
@@ -40,7 +48,17 @@ export const AncientSpellbookShell: React.FC<AncientSpellbookShellProps> = ({
   sizeClass = 'w-full max-w-[1160px] h-[86vh] min-h-[420px] max-h-[760px]',
   zIndexClass = 'z-50',
   onContextMenu,
+  onPrevPage,
+  onNextPage,
+  canPrevPage = false,
+  canNextPage = false,
+  spreadLabel,
 }) => {
+  const showPagination = Boolean(onPrevPage || onNextPage);
+
+  const pageNavBtnClass =
+    'inline-flex items-center gap-1 px-2.5 py-0.5 text-[10.5px] font-display font-bold text-[#3D2109] bg-[#E8D2A4]/92 hover:bg-[#F7E6C2] border border-[#7A5220] rounded-xs shadow-sm cursor-pointer transition-colors disabled:opacity-35 disabled:cursor-not-allowed disabled:hover:bg-[#E8D2A4]/92';
+
   const bookBody = (
     <div
       onClick={(e) => e.stopPropagation()}
@@ -78,12 +96,30 @@ export const AncientSpellbookShell: React.FC<AncientSpellbookShellProps> = ({
             )}
           </header>
 
-          <div className="flex-1 min-h-0 overflow-y-auto pr-1 [scrollbar-width:thin] [scrollbar-color:#7A5326_transparent]">
+          <div className="flex-1 min-h-0 overflow-hidden flex flex-col">
             {leftContent}
           </div>
 
-          <footer className="mt-2 pt-1 border-t border-[#5D3B18]/30 text-center text-[10.5px] font-display italic text-[#4E3114] shrink-0">
-            {leftPageFooter}
+          <footer className="mt-2 pt-1.5 border-t border-[#5D3B18]/35 flex items-center justify-between gap-2 shrink-0 min-h-[26px]">
+            {showPagination ? (
+              <button
+                type="button"
+                onClick={onPrevPage}
+                disabled={!canPrevPage}
+                className={pageNavBtnClass}
+                title="Página anterior"
+                aria-label="Página anterior"
+              >
+                <ChevronLeft className="w-3.5 h-3.5" />
+                <span>Anterior</span>
+              </button>
+            ) : (
+              <span />
+            )}
+            <span className="text-[10.5px] font-display italic text-[#4E3114] truncate">
+              {leftPageFooter}
+            </span>
+            {showPagination ? <span className="w-[74px] hidden sm:inline-block" aria-hidden="true" /> : <span />}
           </footer>
         </section>
 
@@ -101,6 +137,7 @@ export const AncientSpellbookShell: React.FC<AncientSpellbookShellProps> = ({
                   onClick={onClose}
                   className="inline-flex items-center gap-1 px-2.5 py-0.5 text-[11px] font-display font-bold text-[#4A2208] hover:text-black bg-[#E7CFA0]/90 hover:bg-[#F5E3BE] border border-[#7B5220] rounded-xs shadow-sm cursor-pointer"
                   title="Fechar grimório"
+                  aria-label="Fechar grimório"
                 >
                   <X className="w-3.5 h-3.5" />
                   <span>Fechar</span>
@@ -109,12 +146,36 @@ export const AncientSpellbookShell: React.FC<AncientSpellbookShellProps> = ({
             </div>
           </header>
 
-          <div className="flex-1 min-h-0 overflow-y-auto pr-1 [scrollbar-width:thin] [scrollbar-color:#7A5326_transparent]">
+          <div className="flex-1 min-h-0 overflow-hidden flex flex-col">
             {rightContent}
           </div>
 
-          <footer className="mt-2 pt-1 border-t border-[#5D3B18]/30 text-center text-[10.5px] font-display italic text-[#4E3114] shrink-0">
-            {rightPageFooter}
+          <footer className="mt-2 pt-1.5 border-t border-[#5D3B18]/35 flex items-center justify-between gap-2 shrink-0 min-h-[26px]">
+            {showPagination ? (
+              <span className="text-[9.5px] font-mono-nums font-semibold text-[#5B3B1A] min-w-[46px] hidden sm:inline-block">
+                {spreadLabel || ''}
+              </span>
+            ) : (
+              <span />
+            )}
+            <span className="text-[10.5px] font-display italic text-[#4E3114] truncate">
+              {rightPageFooter}
+            </span>
+            {showPagination ? (
+              <button
+                type="button"
+                onClick={onNextPage}
+                disabled={!canNextPage}
+                className={pageNavBtnClass}
+                title="Próxima página"
+                aria-label="Próxima página"
+              >
+                <span>Próxima</span>
+                <ChevronRight className="w-3.5 h-3.5" />
+              </button>
+            ) : (
+              <span />
+            )}
           </footer>
         </section>
       </div>

@@ -12,6 +12,8 @@ interface AdventureSpellbookModalProps {
   onStartHexTarget: (spellId: AdventureSpellId, maxRange: number, spellName: string) => void;
 }
 
+const SPELLS_PER_PAGE = 2;
+
 function getAdventureSpellIcon(id: AdventureSpellId) {
   switch (id) {
     case 'view_air':
@@ -35,10 +37,18 @@ export function AdventureSpellbookModal({
   onStartHexTarget,
 }: AdventureSpellbookModalProps) {
   const [portalOpen, setPortalOpen] = useState(false);
+  const [spread, setSpread] = useState(0);
 
-  const half = Math.ceil(ADVENTURE_SPELLS.length / 2);
-  const leftSpells = ADVENTURE_SPELLS.slice(0, half);
-  const rightSpells = ADVENTURE_SPELLS.slice(half);
+  const pages: Array<typeof ADVENTURE_SPELLS> = [];
+  for (let i = 0; i < ADVENTURE_SPELLS.length; i += SPELLS_PER_PAGE) {
+    pages.push(ADVENTURE_SPELLS.slice(i, i + SPELLS_PER_PAGE));
+  }
+  const totalSpreads = Math.max(1, Math.ceil(pages.length / 2));
+  const safeSpread = Math.min(spread, totalSpreads - 1);
+  const leftPageIdx = safeSpread * 2;
+  const rightPageIdx = safeSpread * 2 + 1;
+  const leftSpells = pages[leftPageIdx] || [];
+  const rightSpells = pages[rightPageIdx] || [];
 
   const renderCard = (sp: (typeof ADVENTURE_SPELLS)[number]) => {
     const learned = Boolean(hero.adventureSpells?.includes(sp.id));
@@ -130,7 +140,7 @@ export function AdventureSpellbookModal({
 
         {isPortal && portalOpen && canPortal && (
           <div className="mt-2 pt-2 border-t border-[#7A5326]/40 grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-            {ownedCastles.map((c) => (
+            {ownedCastles.slice(0, 6).map((c) => (
               <button
                 key={c.id}
                 type="button"
@@ -161,26 +171,40 @@ export function AdventureSpellbookModal({
       leftTitle={`Grimório de Aventura — ${hero.name}`}
       leftMeta={`Mana: ${hero.mana}/${hero.maxMana}`}
       rightTitle="Feitiços do Mapa"
+      onPrevPage={() => setSpread((s) => Math.max(0, s - 1))}
+      onNextPage={() => setSpread((s) => Math.min(totalSpreads - 1, s + 1))}
+      canPrevPage={safeSpread > 0}
+      canNextPage={safeSpread < totalSpreads - 1}
+      spreadLabel={`Folha ${safeSpread + 1}/${totalSpreads}`}
       leftContent={
         <div className="space-y-2.5">
-          {hero.garrisonedInCastleId && (
+          {hero.garrisonedInCastleId && safeSpread === 0 && (
             <div className="px-2.5 py-1.5 text-[11px] text-[#5C2608] border border-[#9E5220] bg-[#F2D49B]/80 font-medium">
               Retire {hero.name} da guarnição para lançar magias no mapa.
             </div>
           )}
-          {leftSpells.map(renderCard)}
+          {leftSpells.length > 0 ? (
+            leftSpells.map(renderCard)
+          ) : (
+            <div className="h-full flex items-center justify-center text-xs italic text-[#5B3B1A]">
+              Nenhuma magia nesta página.
+            </div>
+          )}
         </div>
       }
       rightContent={
         <div className="space-y-2.5">
-          {rightSpells.map(renderCard)}
-          <div className="pt-2 border-t border-[#6A4620]/35 text-[10.5px] italic text-[#4E3114] leading-snug">
-            Visite cidades com Guilda dos Magos para copiar feitiços de mapa (Nv.3+ requer Sabedoria).
-          </div>
+          {rightSpells.length > 0 ? (
+            rightSpells.map(renderCard)
+          ) : (
+            <div className="p-3 rounded-xs border border-[#7A5326]/35 bg-[#F2E0B8]/55 text-[11px] italic text-[#4E3114] leading-relaxed">
+              Visite cidades com Guilda dos Magos para copiar novos feitiços de mapa (Nv.3+ requer Sabedoria).
+            </div>
+          )}
         </div>
       }
-      leftPageFooter="Página I · Aventura"
-      rightPageFooter="Página II · Aventura"
+      leftPageFooter={`Página ${leftPageIdx + 1} · Aventura`}
+      rightPageFooter={`Página ${rightPageIdx + 1} · Aventura`}
     />
   );
 }

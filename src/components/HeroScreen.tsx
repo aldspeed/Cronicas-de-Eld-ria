@@ -112,6 +112,7 @@ export const HeroScreen: React.FC<HeroScreenProps> = ({
   const [selectedSlot, setSelectedSlot] = useState<number | null>(null);
   const [backpackOffset, setBackpackOffset] = useState(0);
   const [panelOverlay, setPanelOverlay] = useState<'none' | 'spells' | 'backpack' | 'sets'>('none');
+  const [spellSpread, setSpellSpread] = useState(0);
 
   const xpNeeded = hero.level * 1000;
   const setProgress = useMemo(() => getHeroArtifactSetProgress(hero), [hero]);
@@ -800,11 +801,6 @@ export const HeroScreen: React.FC<HeroScreenProps> = ({
         const knownAdventure = ADVENTURE_SPELLS.filter((sp) =>
           (hero.adventureSpells || []).includes(sp.id)
         );
-        const halfCombat = Math.ceil(hero.spells.length / 2);
-        const showAdvOnRight = knownAdventure.length > 0;
-        const leftCombat = showAdvOnRight ? hero.spells : hero.spells.slice(0, halfCombat);
-        const rightCombat = showAdvOnRight ? [] : hero.spells.slice(halfCombat);
-
         const renderSpellCard = (spId: (typeof hero.spells)[number]) => {
           const sp = SPELLS[spId];
           const effect = getSpellEffectInfo(spId, hero.spellPower);
@@ -823,75 +819,109 @@ export const HeroScreen: React.FC<HeroScreenProps> = ({
               className="p-2 border border-[#8C642D]/80 bg-[#F8EBD0]/78 flex flex-col items-center text-center rounded-xs shadow-[0_2px_5px_rgba(40,22,8,0.16)]"
             >
               <div className="relative mb-1">
-                <SpellIcon spellId={spId} name={sp.name} size={48} className="shadow-md" />
+                <SpellIcon spellId={spId} name={sp.name} size={46} className="shadow-md" />
                 <span className="absolute -top-1.5 -right-2 px-1 py-0.5 leading-none font-mono-nums text-[9px] font-bold bg-[#14233C] text-[#9ED4FF] border border-[#5A86C8] rounded-xs">
                   {sp.manaCost} MP
                 </span>
               </div>
-              <div className="text-[11px] font-display font-bold text-[#2D1A0B] leading-tight line-clamp-1">
+              <div className="text-[10.5px] font-display font-bold text-[#2D1A0B] leading-tight line-clamp-1">
                 {sp.name}
               </div>
               <span className={`mt-0.5 px-1.5 py-0.5 text-[9px] font-mono-nums font-bold border rounded-xs leading-none ${toneClass}`}>
                 {effect.label}
               </span>
-              <div className="text-[9px] text-[#6B4A23] mt-0.5">
+              <div className="text-[8.5px] text-[#6B4A23] mt-0.5">
                 Nv.{sp.level} · {sp.element}
               </div>
             </div>
           );
         };
 
+        const COMBAT_PER_PAGE = 6;
+        const ADV_PER_PAGE = 3;
+        type BookPage = { title: string; footerLabel: string; node: React.ReactNode };
+        const bookPages: BookPage[] = [];
+
+        for (let i = 0; i < hero.spells.length; i += COMBAT_PER_PAGE) {
+          const chunk = hero.spells.slice(i, i + COMBAT_PER_PAGE);
+          bookPages.push({
+            title: `Magias de Combate`,
+            footerLabel: 'Combate',
+            node: (
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 content-start">
+                {chunk.map(renderSpellCard)}
+              </div>
+            ),
+          });
+        }
+        if (hero.spells.length === 0) {
+          bookPages.push({
+            title: 'Magias de Combate',
+            footerLabel: 'Combate',
+            node: (
+              <div className="h-full flex items-center justify-center text-xs italic text-[#5B3B1A] text-center px-3">
+                Nenhuma magia de combate registrada neste tomo.
+              </div>
+            ),
+          });
+        }
+        for (let i = 0; i < knownAdventure.length; i += ADV_PER_PAGE) {
+          const chunk = knownAdventure.slice(i, i + ADV_PER_PAGE);
+          bookPages.push({
+            title: 'Magias de Aventura',
+            footerLabel: 'Aventura',
+            node: (
+              <div className="space-y-2">
+                {chunk.map((adv) => (
+                  <div
+                    key={adv.id}
+                    className="p-2.5 border border-[#4E74A6]/75 bg-[#DCE9F5]/82 rounded-xs"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-display font-bold text-xs text-[#153154]">
+                        {adv.name}
+                      </span>
+                      <span className="text-[9.5px] font-mono-nums font-bold px-1.5 py-0.5 bg-[#163052] text-[#9ED4FF]">
+                        Nv.{adv.level} · {adv.manaCost} MP
+                      </span>
+                    </div>
+                    <p className="text-[10.5px] text-[#284263] mt-1 leading-snug">
+                      {adv.description}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            ),
+          });
+        }
+
+        const totalSpreads = Math.max(1, Math.ceil(bookPages.length / 2));
+        const safeSpread = Math.min(spellSpread, totalSpreads - 1);
+        const leftIdx = safeSpread * 2;
+        const rightIdx = safeSpread * 2 + 1;
+        const leftPage = bookPages[leftIdx];
+        const rightPage = bookPages[rightIdx];
+
         return (
           <AncientSpellbookShell
             isModal
             zIndexClass="z-[60]"
-            onClose={() => setPanelOverlay('none')}
+            onClose={() => {
+              setPanelOverlay('none');
+              setSpellSpread(0);
+            }}
             leftTitle={`Grimório de ${hero.name}`}
             leftMeta={`Mana: ${hero.mana}/${hero.maxMana}`}
-            rightTitle={showAdvOnRight ? 'Magias de Aventura' : `${hero.spells.length} magias aprendidas`}
-            leftPageFooter={showAdvOnRight ? 'Página I · Combate' : 'Página I'}
-            rightPageFooter={showAdvOnRight ? 'Página II · Aventura' : 'Página II'}
-            leftContent={
-              leftCombat.length > 0 ? (
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 content-start">
-                  {leftCombat.map(renderSpellCard)}
-                </div>
-              ) : (
-                <div className="h-full flex items-center justify-center text-xs italic text-[#5B3B1A]">
-                  Nenhuma magia de combate registrada neste tomo.
-                </div>
-              )
-            }
-            rightContent={
-              showAdvOnRight ? (
-                <div className="space-y-2">
-                  {knownAdventure.map((adv) => (
-                    <div
-                      key={adv.id}
-                      className="p-2.5 border border-[#4E74A6]/75 bg-[#DCE9F5]/82 rounded-xs"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-display font-bold text-xs text-[#153154]">
-                          {adv.name}
-                        </span>
-                        <span className="text-[9.5px] font-mono-nums font-bold px-1.5 py-0.5 bg-[#163052] text-[#9ED4FF]">
-                          Nv.{adv.level} · {adv.manaCost} MP
-                        </span>
-                      </div>
-                      <p className="text-[10.5px] text-[#284263] mt-1 leading-snug">
-                        {adv.description}
-                      </p>
-                    </div>
-                  ))}
-                </div>
-              ) : rightCombat.length > 0 ? (
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 content-start">
-                  {rightCombat.map(renderSpellCard)}
-                </div>
-              ) : (
-                <div className="h-full" aria-hidden="true" />
-              )
-            }
+            rightTitle={rightPage ? rightPage.title : `${hero.spells.length} magias aprendidas`}
+            leftPageFooter={`Página ${leftIdx + 1} · ${leftPage.footerLabel}`}
+            rightPageFooter={rightPage ? `Página ${rightIdx + 1} · ${rightPage.footerLabel}` : `Página ${rightIdx + 1}`}
+            onPrevPage={() => setSpellSpread((s) => Math.max(0, s - 1))}
+            onNextPage={() => setSpellSpread((s) => Math.min(totalSpreads - 1, s + 1))}
+            canPrevPage={safeSpread > 0}
+            canNextPage={safeSpread < totalSpreads - 1}
+            spreadLabel={`Folha ${safeSpread + 1}/${totalSpreads}`}
+            leftContent={leftPage.node}
+            rightContent={rightPage ? rightPage.node : <div className="h-full" aria-hidden="true" />}
           />
         );
       })()}
