@@ -6,7 +6,6 @@ import {
   Monitor,
   PlusCircle,
   Save,
-  Trash2,
   X,
 } from 'lucide-react';
 import type { GameState } from '../shared/gameTypes.ts';
@@ -18,9 +17,8 @@ interface SystemMenuModalProps {
   onClose: () => void;
   activeGame: GameState | null;
   savedSlots: SavedGameSlot[];
-  onSaveCurrentGame: () => { ok: boolean; error?: string };
-  onLoadSavedGame: (slot: SavedGameSlot) => boolean;
-  onDeleteSavedGame: (slotId: string) => void;
+  onOpenSaveModal: () => void;
+  onOpenLoadModal: () => void;
   onNewGame: () => void;
   onGoHome: () => void;
   onGoMainMenu: () => void;
@@ -32,45 +30,22 @@ export const SystemMenuModal: React.FC<SystemMenuModalProps> = ({
   onClose,
   activeGame,
   savedSlots,
-  onSaveCurrentGame,
-  onLoadSavedGame,
-  onDeleteSavedGame,
+  onOpenSaveModal,
+  onOpenLoadModal,
   onNewGame,
   onGoHome,
   onGoMainMenu,
   onExitDesktop,
 }) => {
-  const [feedback, setFeedback] = useState<{ tone: 'ok' | 'err'; text: string } | null>(null);
   const [confirmAction, setConfirmAction] = useState<'none' | 'new' | 'desktop'>('none');
-  const [showSaves, setShowSaves] = useState(false);
 
   if (!open) return null;
 
   const isOnline = activeGame?.mode === 'online';
 
   const handleClose = () => {
-    setFeedback(null);
     setConfirmAction('none');
-    setShowSaves(false);
     onClose();
-  };
-
-  const handleSave = () => {
-    const res = onSaveCurrentGame();
-    if (res.ok) {
-      setFeedback({ tone: 'ok', text: 'Jogo salvo com sucesso neste navegador.' });
-    } else {
-      setFeedback({ tone: 'err', text: res.error || 'Não foi possível salvar o jogo.' });
-    }
-  };
-
-  const handleLoad = (slot: SavedGameSlot) => {
-    const ok = onLoadSavedGame(slot);
-    if (ok) {
-      handleClose();
-    } else {
-      setFeedback({ tone: 'err', text: 'Não foi possível continuar este jogo salvo.' });
-    }
   };
 
   return (
@@ -103,18 +78,6 @@ export const SystemMenuModal: React.FC<SystemMenuModalProps> = ({
             </div>
 
             <div className="homm-scroll-divider" />
-
-            {feedback && (
-              <div
-                className={`px-3 py-1.5 text-xs border ${
-                  feedback.tone === 'ok'
-                    ? 'bg-[#20582A]/15 border-[#20582A]/45 text-[#194722]'
-                    : 'bg-[#8E1C1C]/12 border-[#8E1C1C]/45 text-[#7A1616]'
-                }`}
-              >
-                {feedback.text}
-              </div>
-            )}
 
             {confirmAction === 'desktop' ? (
               <div className="p-3 bg-[#8E1C1C]/12 border border-[#8E1C1C]/50 text-center space-y-2.5">
@@ -194,11 +157,14 @@ export const SystemMenuModal: React.FC<SystemMenuModalProps> = ({
                 <button
                   type="button"
                   disabled={!activeGame || isOnline}
-                  onClick={handleSave}
+                  onClick={() => {
+                    handleClose();
+                    onOpenSaveModal();
+                  }}
                   title={
                     isOnline
                       ? 'Partidas online são salvas pelo servidor'
-                      : 'Salvar progresso atual'
+                      : 'Salvar progresso atual com um nome'
                   }
                   className="homm-btn-gold w-full py-2.5 px-4 text-sm font-display flex items-center justify-center gap-2 cursor-pointer disabled:opacity-45"
                 >
@@ -208,15 +174,11 @@ export const SystemMenuModal: React.FC<SystemMenuModalProps> = ({
 
                 <button
                   type="button"
-                  disabled={savedSlots.length === 0}
                   onClick={() => {
-                    if (savedSlots.length === 1) {
-                      handleLoad(savedSlots[0]);
-                    } else {
-                      setShowSaves((v) => !v);
-                    }
+                    handleClose();
+                    onOpenLoadModal();
                   }}
-                  className="homm-btn w-full py-2.5 px-4 text-sm font-display flex items-center justify-center gap-2 cursor-pointer disabled:opacity-45"
+                  className="homm-btn w-full py-2.5 px-4 text-sm font-display flex items-center justify-center gap-2 cursor-pointer"
                 >
                   <FolderOpen className="w-4 h-4 text-[#7BC4FF]" />
                   <span>
@@ -224,45 +186,6 @@ export const SystemMenuModal: React.FC<SystemMenuModalProps> = ({
                     {savedSlots.length > 0 ? ` (${savedSlots.length})` : ''}
                   </span>
                 </button>
-
-                {showSaves && savedSlots.length > 0 && (
-                  <div className="max-h-40 overflow-y-auto space-y-1.5 p-2 bg-[#F7EBCF]/65 border border-[#8C6126]/45">
-                    {savedSlots.map((slot) => (
-                      <div
-                        key={slot.slotId}
-                        className="p-2 bg-[#FFF7E2]/80 border border-[#8C6126]/50 flex items-center justify-between gap-2"
-                      >
-                        <div className="min-w-0 flex-1">
-                          <div className="text-xs font-bold text-[#2D1A0B] truncate">
-                            {slot.mapName}
-                          </div>
-                          <div className="text-[10.5px] font-mono-nums text-[#6B461D]">
-                            {slot.playerName} · M{slot.month}·S{slot.week}·D{slot.day} ·{' '}
-                            {new Date(slot.savedAt).toLocaleDateString('pt-BR')}
-                          </div>
-                        </div>
-                        <div className="flex items-center gap-1 shrink-0">
-                          <button
-                            type="button"
-                            onClick={() => handleLoad(slot)}
-                            className="homm-btn-gold px-2.5 py-1 text-[11px] cursor-pointer whitespace-nowrap"
-                          >
-                            Carregar
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => onDeleteSavedGame(slot.slotId)}
-                            aria-label={`Excluir jogo salvo ${slot.mapName}`}
-                            className="homm-btn p-1.5 text-rose-300 cursor-pointer"
-                            title="Excluir"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
 
                 <button
                   type="button"

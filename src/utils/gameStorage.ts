@@ -101,12 +101,39 @@ export function listSavedGames(): SavedGameSlot[] {
   }
 }
 
-export function saveGameToSlot(
-  slotId: string,
+const MAX_SAVED_GAMES = 25;
+
+function slugifyFileName(name: string): string {
+  return (
+    name
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-z0-9]+/g, '_')
+      .replace(/^_+|_+$/g, '')
+      .slice(0, 48) || 'jogo_salvo'
+  );
+}
+
+export function saveGameByName(
+  rawName: string,
   state: GameState,
-  customLabel?: string
-): { ok: boolean; error?: string; slots: SavedGameSlot[] } {
+  overwriteSlotId?: string
+): { ok: boolean; error?: string; slot?: SavedGameSlot; replaced?: boolean; slots: SavedGameSlot[] } {
   try {
+    const cleanName = rawName.trim() || `${state.mapName} · M${state.month}·S${state.week}·D${state.day}`;
+    const existingList = listSavedGames();
+    const matchById = overwriteSlotId
+      ? existingList.find((s) => s.slotId === overwriteSlotId)
+      : undefined;
+    const matchByName = existingList.find(
+      (s) => s.label.trim().toLowerCase() === cleanName.toLowerCase()
+    );
+    const target = matchById || matchByName;
+    const slotId =
+      target?.slotId ||
+      `save_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+
     const builtInCheck = resolveScenarioById(state.mapId);
     const usesBuiltInTiles = Boolean(builtInCheck && builtInCheck.tiles.length === state.tiles.length);
     const activePlayer = state.players[state.activePlayerIndex] || state.players[0];
@@ -116,7 +143,7 @@ export function saveGameToSlot(
 
     const entry: SavedGameSlot = {
       slotId,
-      label: customLabel || `${state.mapName} · M${state.month}·S${state.week}·D${state.day}`,
+      label: cleanName,
       savedAt: new Date().toISOString(),
       mapId: state.mapId,
       mapName: state.mapName,
@@ -130,14 +157,91 @@ export function saveGameToSlot(
       state: compactState,
     };
 
-    const existing = listSavedGames().filter((s) => s.slotId !== slotId);
-    const next = [entry, ...existing].slice(0, 5);
+    const filtered = existingList.filter((s) => s.slotId !== slotId);
+    const next = [entry, ...filtered].slice(0, MAX_SAVED_GAMES);
     localStorage.setItem(SAVES_KEY, JSON.stringify(next));
-    return { ok: true, slots: next };
+    return { ok: true, slot: entry, replaced: Boolean(target), slots: next };
   } catch {
     return {
       ok: false,
-      error: 'Espaço insuficiente no navegador para salvar este mapa.',
+      error: 'Espaço insuficiente no navegador para salvar este jogo. Exporte um ficheiro ou exclua saves antigos.',
+      slots: listSavedGames(),
+    };
+  }
+}
+
+export function saveGameToSlot(
+  slotId: string,
+  state: GameState,
+  customLabel?: string
+): { ok: boolean; error?: string; slots: SavedGameSlot[] } {
+  const res = saveGameByName(
+    customLabel || `${state.mapName} · M${state.month}·S${state.week}·D${state.day}`,
+    state,
+    slotId
+  );
+  return { ok: res.ok, error: res.error, slots: res.slots };
+}
+
+export function exportSaveToFile(slot: SavedGameSlot): void {
+  const payload = JSON.stringify(
+    {
+      format: 'eldoria_save_v1',
+      slot,
+    },
+    null,
+    2
+  );
+  const blob = new Blob([payload], { type: 'application/json;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `${slugifyFileName(slot.label)}.eldoria.json`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export async function importSaveFromFile(
+  file: File
+): Promise<{ ok: boolean; slot?: SavedGameSlot; error?: string; slots: SavedGameSlot[] }> {
+  try {
+    const text = await file.text();
+    const parsed = JSON.parse(text) as { format?: string; slot?: SavedGameSlot } | SavedGameSlot;
+    const rawSlot =
+      parsed && typeof parsed === 'object' && 'slot' in parsed && parsed.slot
+        ? parsed.slot
+        : (parsed as SavedGameSlot);
+    if (!rawSlot || typeof rawSlot !== 'object' || !rawSlot.state || !rawSlot.mapId) {
+      return {
+        ok: false,
+        error: 'Ficheiro inválido. Escolha um ficheiro .eldoria.json salvo por este jogo.',
+        slots: listSavedGames(),
+      };
+    }
+    const restoredTest = restoreSavedGame(rawSlot);
+    if (!restoredTest) {
+      return {
+        ok: false,
+        error: 'Não foi possível restaurar o mapa deste ficheiro salvo.',
+        slots: listSavedGames(),
+      };
+    }
+    const slotId = `save_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    const entry: SavedGameSlot = {
+      ...rawSlot,
+      slotId,
+      label: rawSlot.label?.trim() || file.name.replace(/\.eldoria\.json$|\.json$/i, '') || rawSlot.mapName,
+      savedAt: rawSlot.savedAt || new Date().toISOString(),
+    };
+    const next = [entry, ...listSavedGames()].slice(0, MAX_SAVED_GAMES);
+    localStorage.setItem(SAVES_KEY, JSON.stringify(next));
+    return { ok: true, slot: entry, slots: next };
+  } catch {
+    return {
+      ok: false,
+      error: 'Erro ao ler o ficheiro. Verifique se é um arquivo .json válido.',
       slots: listSavedGames(),
     };
   }

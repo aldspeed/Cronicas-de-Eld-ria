@@ -37,6 +37,7 @@ import { Minimap } from './components/Minimap.tsx';
 import { MultiplayerLobby } from './components/MultiplayerLobby.tsx';
 import { ResourceBar } from './components/ResourceBar.tsx';
 import { ScrollNoticeFrame } from './components/ScrollNoticeModal.tsx';
+import { SaveLoadModal } from './components/SaveLoadModal.tsx';
 import { SettingsModal } from './components/SettingsModal.tsx';
 import { SystemMenuModal } from './components/SystemMenuModal.tsx';
 import { WeekRouletteModal } from './components/WeekRouletteModal.tsx';
@@ -122,12 +123,13 @@ import { findAdventurePath, getHexNeighbors, hexDistance } from './shared/hexMat
 import {
   BATTLE_AI_STEP_MS,
   deleteSavedGameSlot,
+  importSaveFromFile,
   listSavedGames,
   loadGameSettings,
   MOVE_STEP_MS,
   restoreSavedGame,
+  saveGameByName,
   saveGameSettings,
-  saveGameToSlot,
   type GameSettings,
   type SavedGameSlot,
 } from './utils/gameStorage.ts';
@@ -148,6 +150,64 @@ function getOrCreateClientId(): string {
     return `cli_${Math.random().toString(36).slice(2, 10)}`;
   }
 }
+
+const PLAYER_COLOR_LABELS: Record<string, string> = {
+  '#2F6CD6': 'Azul',
+  '#C93434': 'Vermelho',
+  '#26945A': 'Verde',
+  '#D6951D': 'Ouro',
+  '#7C3AED': 'Roxo',
+  '#0891B2': 'Ciano',
+  '#DB2777': 'Rosa',
+  '#65A30D': 'Lima',
+};
+
+const MedievalFlagIcon: React.FC<{ color: string; active?: boolean; size?: 'sm' | 'md' }> = ({
+  color,
+  active = false,
+  size = 'md',
+}) => {
+  const cls = size === 'sm' ? 'w-4 h-4' : 'w-5 h-5';
+  return (
+    <svg viewBox="0 0 24 24" className={`${cls} shrink-0`} aria-hidden="true">
+      {/* Wooden/gold flagpole + finial */}
+      <line
+        x1="4.5"
+        y1="3"
+        x2="4.5"
+        y2="21.5"
+        stroke={active ? '#FFE699' : '#B89552'}
+        strokeWidth="2"
+        strokeLinecap="round"
+      />
+      <circle cx="4.5" cy="3" r="1.6" fill={active ? '#FFE699' : '#D4AF5A'} />
+      {/* Waving medieval swallow-tail pennant */}
+      <path
+        d="M5.5 4.6 Q11 3.3 15.5 5 L21 4.6 L18 9.2 L21 13.8 L15.5 13.4 Q11 11.7 5.5 13.6 Z"
+        fill={color}
+        stroke={active ? '#FFF5D1' : 'rgba(0,0,0,0.55)'}
+        strokeWidth={active ? '1.3' : '0.9'}
+        strokeLinejoin="round"
+      />
+      {/* Subtle sunlit top fold highlight */}
+      <path
+        d="M6.4 5.9 Q11 4.9 15.2 6.2 L18.7 5.9"
+        fill="none"
+        stroke="rgba(255,255,255,0.38)"
+        strokeWidth="1"
+        strokeLinecap="round"
+      />
+      {/* Tiny gold center trim chevron */}
+      <path
+        d="M7.5 9.1 L13.8 9.1"
+        fill="none"
+        stroke="rgba(255,232,163,0.45)"
+        strokeWidth="0.9"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+};
 
 export default function App() {
   // Start on classic HoMM3 Title Menu so users get the authentic experience immediately
@@ -254,6 +314,7 @@ export default function App() {
   const [showGrid] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [systemMenuOpen, setSystemMenuOpen] = useState(false);
+  const [saveLoadMode, setSaveLoadMode] = useState<'save' | 'load' | null>(null);
   const [gameSettings, setGameSettings] = useState<GameSettings>(() => loadGameSettings());
   const [savedSlots, setSavedSlots] = useState<SavedGameSlot[]>(() => listSavedGames());
   const [menuBgErr, setMenuBgErr] = useState(false);
@@ -466,16 +527,24 @@ export default function App() {
     saveGameSettings(next);
   }, []);
 
-  const handleSaveCurrentGame = useCallback(() => {
-    if (!gameState) return { ok: false, error: 'Nenhuma partida ativa para salvar.' };
-    if (gameState.mode === 'online') {
-      return { ok: false, error: 'Partidas online são salvas no servidor.' };
-    }
-    const slotId = `save_${gameState.mapId}_${gameState.mode}`;
-    const res = saveGameToSlot(slotId, gameState);
+  const handleSaveGameByName = useCallback(
+    (rawName: string, overwriteSlotId?: string) => {
+      if (!gameState) return { ok: false, error: 'Nenhuma partida ativa para salvar.' };
+      if (gameState.mode === 'online') {
+        return { ok: false, error: 'Partidas online são salvas no servidor.' };
+      }
+      const res = saveGameByName(rawName, gameState, overwriteSlotId);
+      setSavedSlots(res.slots);
+      return { ok: res.ok, error: res.error, replaced: res.replaced, slot: res.slot };
+    },
+    [gameState]
+  );
+
+  const handleImportSaveFile = useCallback(async (file: File) => {
+    const res = await importSaveFromFile(file);
     setSavedSlots(res.slots);
-    return { ok: res.ok, error: res.error };
-  }, [gameState]);
+    return { ok: res.ok, error: res.error, slot: res.slot };
+  }, []);
 
   const handleLoadSavedGame = useCallback((slot: SavedGameSlot) => {
     const restored = restoreSavedGame(slot);
@@ -2415,9 +2484,8 @@ export default function App() {
           onClose={() => setSystemMenuOpen(false)}
           activeGame={gameState}
           savedSlots={savedSlots}
-          onSaveCurrentGame={handleSaveCurrentGame}
-          onLoadSavedGame={handleLoadSavedGame}
-          onDeleteSavedGame={handleDeleteSavedGame}
+          onOpenSaveModal={() => setSaveLoadMode('save')}
+          onOpenLoadModal={() => setSaveLoadMode('load')}
           onNewGame={() => {
             setGameState(null);
             setScreen('setup');
@@ -2433,6 +2501,19 @@ export default function App() {
             setScreen('menu');
           }}
           onExitDesktop={handleExitDesktop}
+        />
+
+        {/* NAMED SAVE / LOAD GAMES MODAL */}
+        <SaveLoadModal
+          open={saveLoadMode !== null}
+          mode={saveLoadMode || 'load'}
+          onClose={() => setSaveLoadMode(null)}
+          activeGame={gameState}
+          savedSlots={savedSlots}
+          onSaveByName={handleSaveGameByName}
+          onLoadSavedGame={handleLoadSavedGame}
+          onDeleteSavedGame={handleDeleteSavedGame}
+          onImportFile={handleImportSaveFile}
         />
 
         {/* NEUTRAL TROOP DIPLOMACY / RECRUITMENT SCROLL MODAL */}
@@ -2941,14 +3022,12 @@ export default function App() {
 
             <button
               type="button"
-              disabled={savedSlots.length === 0}
-              onClick={() => {
-                if (savedSlots[0]) handleLoadSavedGame(savedSlots[0]);
-              }}
-              className="homm-btn w-full py-2.5 px-4 text-sm font-display flex items-center justify-center gap-2 cursor-pointer disabled:opacity-45"
+              onClick={() => setSaveLoadMode('load')}
+              className="homm-btn w-full py-2.5 px-4 text-sm font-display flex items-center justify-center gap-2 cursor-pointer"
             >
               <ScrollText className="w-4 h-4 text-[#7BC4FF]" />
               Continuar jogo salvo
+              {savedSlots.length > 0 ? ` (${savedSlots.length})` : ''}
             </button>
 
             <button
@@ -2961,6 +3040,18 @@ export default function App() {
             </button>
           </div>
         </aside>
+
+        <SaveLoadModal
+          open={saveLoadMode !== null}
+          mode={saveLoadMode || 'load'}
+          onClose={() => setSaveLoadMode(null)}
+          activeGame={gameState}
+          savedSlots={savedSlots}
+          onSaveByName={handleSaveGameByName}
+          onLoadSavedGame={handleLoadSavedGame}
+          onDeleteSavedGame={handleDeleteSavedGame}
+          onImportFile={handleImportSaveFile}
+        />
       </div>
     );
   }
@@ -3276,27 +3367,32 @@ export default function App() {
                   style={{ borderTop: `3px solid ${slotColor}` }}
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2 text-xs font-display font-bold" style={{ color: slotColor }}>
-                      <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: slotColor }} />
+                    <div className="flex items-center gap-1.5 text-xs font-display font-bold" style={{ color: slotColor }}>
+                      <MedievalFlagIcon color={slotColor} active size="sm" />
                       Jogador {idx + 1}
                     </div>
-                    <div className="flex items-center gap-1" title="Escolher cor do jogador">
+                    <div className="flex items-center gap-0.5" title="Escolher bandeira do jogador">
                       {PLAYER_COLORS.map((hex) => {
                         const selectedColor = slotColor === hex;
+                        const label = PLAYER_COLOR_LABELS[hex] || hex;
                         return (
                           <button
                             key={hex}
                             type="button"
-                            onClick={() => setPlayerSlotColor(idx, hex)}
-                            aria-label={`Cor ${hex} para Jogador ${idx + 1}`}
-                            title={`Escolher esta cor`}
-                            className={`w-4 h-4 rounded-full cursor-pointer transition-transform ${
+                            onClick={() => {
+                              soundFx.playUiTick();
+                              setPlayerSlotColor(idx, hex);
+                            }}
+                            aria-label={`Bandeira ${label} para Jogador ${idx + 1}`}
+                            title={`Bandeira ${label}`}
+                            className={`p-0.5 rounded-xs cursor-pointer transition-all ${
                               selectedColor
-                                ? 'ring-2 ring-[#FFF2CE] scale-115'
-                                : 'opacity-70 hover:opacity-100 border border-black/60'
+                                ? 'scale-120 bg-[#F5D677]/18 ring-1 ring-[#FFE699] drop-shadow-[0_0_5px_rgba(255,230,153,0.9)]'
+                                : 'opacity-65 hover:opacity-100 hover:scale-110'
                             }`}
-                            style={{ backgroundColor: hex }}
-                          />
+                          >
+                            <MedievalFlagIcon color={hex} active={selectedColor} size="md" />
+                          </button>
                         );
                       })}
                     </div>
