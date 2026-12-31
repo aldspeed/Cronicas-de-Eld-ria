@@ -275,6 +275,8 @@ export default function App() {
     pendingMineRef.current = null;
   }, []);
   const prevInCombatRef = useRef(false);
+  const prevCastleIdRef = useRef<string | null>(null);
+  const prevLevelUpRef = useRef(false);
   const prevCombatFxIdRef = useRef<string | null>(null);
   const prevEventIdRef = useRef<string | null>(null);
 
@@ -388,8 +390,66 @@ export default function App() {
   useEffect(() => {
     soundFx.muted = gameSettings.muted;
     soundFx.masterVolume = gameSettings.masterVolume;
+    soundFx.musicVolume = gameSettings.musicVolume;
     soundFx.sfxVolume = gameSettings.sfxVolume;
-  }, [gameSettings.muted, gameSettings.masterVolume, gameSettings.sfxVolume]);
+    soundFx.updateGains();
+  }, [gameSettings.muted, gameSettings.masterVolume, gameSettings.musicVolume, gameSettings.sfxVolume]);
+
+  // Unlock Web Audio autoplay on first user gesture
+  useEffect(() => {
+    const unlockAudio = () => {
+      soundFx.unlock();
+    };
+    window.addEventListener('pointerdown', unlockAudio, { passive: true });
+    window.addEventListener('keydown', unlockAudio, { passive: true });
+    return () => {
+      window.removeEventListener('pointerdown', unlockAudio);
+      window.removeEventListener('keydown', unlockAudio);
+    };
+  }, []);
+
+  // Switch medieval soundtrack dynamically based on screen/context:
+  // - desktop_closed -> silence
+  // - playing + combat -> "chamado para a batalha" war horn + driving medieval battle theme
+  // - playing + inside a city -> calm medieval sanctuary theme
+  // - playing on adventure map -> noble medieval exploration theme
+  // - menu / setup / lobby / editor -> soft medieval harp ambiance
+  const inCombatActive = Boolean(gameState?.combat);
+  const inTownActive = Boolean(openCastleId);
+  useEffect(() => {
+    if (screen === 'desktop_closed') {
+      soundFx.stopMusic();
+      return;
+    }
+    if (screen === 'playing') {
+      if (inCombatActive) {
+        soundFx.setMusicTrack('battle');
+      } else if (inTownActive) {
+        soundFx.setMusicTrack('town');
+      } else {
+        soundFx.setMusicTrack('map');
+      }
+      return;
+    }
+    soundFx.setMusicTrack('menu');
+  }, [screen, inCombatActive, inTownActive]);
+
+  // Play castle gate chime when entering a city
+  useEffect(() => {
+    if (screen === 'playing' && openCastleId && openCastleId !== prevCastleIdRef.current) {
+      soundFx.playCastleEnter();
+    }
+    prevCastleIdRef.current = openCastleId;
+  }, [screen, openCastleId]);
+
+  // Play fanfare when a hero levels up
+  const hasLevelUpModal = Boolean(gameState?.pendingLevelUp);
+  useEffect(() => {
+    if (hasLevelUpModal && !prevLevelUpRef.current) {
+      soundFx.playLevelUp();
+    }
+    prevLevelUpRef.current = hasLevelUpModal;
+  }, [hasLevelUpModal]);
 
   // Reset Info Panel back to the Day Summary whenever a new day starts
   useEffect(() => {
@@ -399,7 +459,9 @@ export default function App() {
   const handleUpdateSettings = useCallback((next: GameSettings) => {
     soundFx.muted = next.muted;
     soundFx.masterVolume = next.masterVolume;
+    soundFx.musicVolume = next.musicVolume;
     soundFx.sfxVolume = next.sfxVolume;
+    soundFx.updateGains();
     setGameSettings(next);
     saveGameSettings(next);
   }, []);
@@ -620,12 +682,11 @@ export default function App() {
     [gameState, exchangeHeroPair]
   );
 
-  // Trigger battle fanfare & stop marching when entering combat
+  // Stop marching when entering combat (battle horn fanfare + music start via setMusicTrack('battle'))
   useEffect(() => {
     const inCombat = Boolean(gameState?.combat);
     if (inCombat && !prevInCombatRef.current) {
       setMarchState(null);
-      soundFx.playBattleStart();
     }
     prevInCombatRef.current = inCombat;
   }, [gameState?.combat]);
@@ -664,8 +725,12 @@ export default function App() {
     const text = latest.text.toLowerCase();
     if (text.includes('capturou') || text.includes('reivindicou') || text.includes('mina')) {
       soundFx.playMineCapture();
-    } else if (text.includes('coletou') || text.includes('encontrou') || text.includes('baú')) {
+    } else if (text.includes('baú') || text.includes('artefato') || text.includes('relíquia')) {
+      soundFx.playTreasure();
+    } else if (text.includes('coletou') || text.includes('encontrou')) {
       soundFx.playGold();
+    } else if (text.includes('subiu') || text.includes('nível')) {
+      soundFx.playLevelUp();
     }
   }, [gameState?.eventLog]);
 
@@ -1988,49 +2053,49 @@ export default function App() {
             }}
             canControl={canControlActiveTurn && openCastle.ownerId === viewingPlayerId}
             onBuild={(castleId, buildingId: BuildingId) => {
-              soundFx.playGold();
+              soundFx.playBuild();
               dispatchGameAction(
                 (prev) => buildCastleBuilding(prev, viewingPlayerId, castleId, buildingId),
                 { kind: 'build', castleId, buildingId }
               );
             }}
             onRecruit={(castleId, creatureId, amount) => {
-              soundFx.playGold();
+              soundFx.playRecruit();
               dispatchGameAction(
                 (prev) => recruitCastleCreature(prev, viewingPlayerId, castleId, creatureId, amount),
                 { kind: 'recruit', castleId, creatureId, amount }
               );
             }}
             onUpgradeDwelling={(castleId, tier) => {
-              soundFx.playTurnStart();
+              soundFx.playBuild();
               dispatchGameAction(
                 (prev) => upgradeCastleDwelling(prev, viewingPlayerId, castleId, tier),
                 { kind: 'upgradeDwelling', castleId, tier }
               );
             }}
             onUpgradeStack={(castleId, zone, slotIndex) => {
-              soundFx.playGold();
+              soundFx.playRecruit();
               dispatchGameAction(
                 (prev) => upgradeArmyStack(prev, viewingPlayerId, castleId, zone, slotIndex),
                 { kind: 'upgradeStack', castleId, zone, slotIndex }
               );
             }}
             onUpgradeAllStacks={(castleId) => {
-              soundFx.playTurnStart();
+              soundFx.playRecruit();
               dispatchGameAction(
                 (prev) => upgradeAllCastleStacks(prev, viewingPlayerId, castleId),
                 { kind: 'upgradeAllStacks', castleId }
               );
             }}
             onRecruitHero={(castleId, poolIndex) => {
-              soundFx.playTurnStart();
+              soundFx.playRecruit();
               dispatchGameAction(
                 (prev) => recruitHeroFromTavern(prev, viewingPlayerId, castleId, poolIndex),
                 { kind: 'recruitHero', castleId, poolIndex }
               );
             }}
             onBuyWarMachine={(castleId, machineId: WarMachineId) => {
-              soundFx.playGold();
+              soundFx.playBuild();
               dispatchGameAction(
                 (prev) => buyWarMachine(prev, viewingPlayerId, castleId, machineId),
                 { kind: 'buyWarMachine', castleId, machineId }
@@ -2085,13 +2150,14 @@ export default function App() {
               )
             }
             onEquipArtifact={(heroId, index) => {
-              soundFx.playGold();
+              soundFx.playArtifactEquip();
               dispatchGameAction(
                 (prev) => equipArtifactFromBackpack(prev, viewingPlayerId, heroId, index),
                 { kind: 'equipArtifact', heroId, index }
               );
             }}
             onUnequipArtifact={(heroId, index) => {
+              soundFx.playArtifactEquip();
               dispatchGameAction(
                 (prev) => unequipArtifact(prev, viewingPlayerId, heroId, index),
                 { kind: 'unequipArtifact', heroId, index }
@@ -2214,18 +2280,19 @@ export default function App() {
               );
             }}
             onEquipArtifact={(heroId, index) => {
-              soundFx.playGold();
+              soundFx.playArtifactEquip();
               dispatchGameAction(
                 (prev) => equipArtifactFromBackpack(prev, viewingPlayerId, heroId, index),
                 { kind: 'equipArtifact', heroId, index }
               );
             }}
-            onUnequipArtifact={(heroId, index) =>
+            onUnequipArtifact={(heroId, index) => {
+              soundFx.playArtifactEquip();
               dispatchGameAction(
                 (prev) => unequipArtifact(prev, viewingPlayerId, heroId, index),
                 { kind: 'unequipArtifact', heroId, index }
-              )
-            }
+              );
+            }}
             onTeachSpell={(teacherHeroId, learnerHeroId, spellId) => {
               soundFx.playMorale();
               dispatchGameAction(
@@ -2304,7 +2371,27 @@ export default function App() {
               );
             }}
             onCloseCombat={() => {
-              soundFx.playVictory();
+              const c = gameState.combat;
+              if (c) {
+                const attackerHero = gameState.heroes.find((h) => h.id === c.attackerHeroId);
+                const defenderHero = c.defenderHeroId
+                  ? gameState.heroes.find((h) => h.id === c.defenderHeroId)
+                  : null;
+                const defenderCastle = c.targetCastleId
+                  ? gameState.castles.find((ct) => ct.id === c.targetCastleId)
+                  : null;
+                const playerIsAttacker = attackerHero?.ownerId === viewingPlayerId;
+                const playerIsDefender =
+                  defenderHero?.ownerId === viewingPlayerId ||
+                  defenderCastle?.ownerId === viewingPlayerId;
+                const won =
+                  (c.status === 'attacker_won' && playerIsAttacker) ||
+                  (c.status === 'defender_won' && playerIsDefender);
+                if (won) soundFx.playVictory();
+                else soundFx.playDefeat();
+              } else {
+                soundFx.playVictory();
+              }
               dispatchGameAction(
                 (prev) => closeFinishedCombat(prev),
                 { kind: 'combatClose' }

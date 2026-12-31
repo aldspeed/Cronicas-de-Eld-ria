@@ -1,6 +1,7 @@
 import React from 'react';
 import {
   Gauge,
+  Music,
   Settings,
   Sparkles,
   Swords,
@@ -45,11 +46,25 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       masterVolume: clamped,
       muted: clamped === 0,
     });
+    soundFx.muted = clamped === 0;
+    soundFx.masterVolume = clamped;
+    soundFx.updateGains();
     if (clamped > 0) {
-      soundFx.muted = false;
-      soundFx.masterVolume = clamped;
       soundFx.playUiTick();
     }
+  };
+
+  const handleMusicVolume = (val: number) => {
+    const clamped = Math.max(0, Math.min(10, Math.round(val)));
+    const nextMuted = clamped > 0 && settings.masterVolume > 0 ? false : settings.muted;
+    onUpdateSettings({
+      ...settings,
+      musicVolume: clamped,
+      muted: nextMuted,
+    });
+    soundFx.muted = nextMuted;
+    soundFx.musicVolume = clamped;
+    soundFx.updateGains();
   };
 
   const handleSfxVolume = (val: number) => {
@@ -59,9 +74,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       sfxVolume: clamped,
       muted: clamped > 0 && settings.masterVolume > 0 ? false : settings.muted,
     });
+    soundFx.sfxVolume = clamped;
+    soundFx.updateGains();
     if (clamped > 0 && settings.masterVolume > 0) {
       soundFx.muted = false;
-      soundFx.sfxVolume = clamped;
       soundFx.playUiTick();
     }
   };
@@ -82,7 +98,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <div className="flex-1 text-center pl-6">
                 <h3 className="text-xl font-display font-bold text-[#341E0A]">Configurações</h3>
                 <p className="text-xs text-[#6B461D] mt-0.5">
-                  Ajustes de áudio, efeitos e velocidade do jogo
+                  Ajustes de música, efeitos sonoros e velocidade do jogo
                 </p>
               </div>
               <button
@@ -98,7 +114,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             <div className="homm-scroll-divider" />
 
             {/* Audio & Volume Sliders (0 to 10) */}
-            <div className="space-y-3.5">
+            <div className="space-y-3">
               <div className="flex items-center justify-between gap-3">
                 <span className="text-sm font-display font-bold text-[#3B2310] flex items-center gap-2">
                   {isEffectivelyMuted ? (
@@ -112,11 +128,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   type="button"
                   onClick={() => {
                     const nextMuted = !settings.muted;
+                    const nextMaster = !nextMuted && settings.masterVolume === 0 ? 8 : settings.masterVolume;
                     onUpdateSettings({
                       ...settings,
                       muted: nextMuted,
-                      masterVolume: !nextMuted && settings.masterVolume === 0 ? 8 : settings.masterVolume,
+                      masterVolume: nextMaster,
                     });
+                    soundFx.muted = nextMuted;
+                    soundFx.masterVolume = nextMaster;
+                    soundFx.updateGains();
                   }}
                   className={`${isEffectivelyMuted ? 'homm-btn' : 'homm-btn-gold'} px-4 py-1.5 text-xs cursor-pointer whitespace-nowrap`}
                 >
@@ -147,6 +167,38 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   value={settings.muted ? 0 : settings.masterVolume}
                   onChange={(e) => handleMasterVolume(Number(e.target.value))}
                   aria-label="Volume Geral de 0 a 10"
+                  className="w-full h-2 rounded-sm appearance-none cursor-pointer bg-[#B89863]/70 accent-[#9A6A1E]"
+                />
+                <div className="flex justify-between text-[9.5px] font-mono-nums text-[#6B461D] px-0.5">
+                  <span>0</span>
+                  <span>5</span>
+                  <span>10</span>
+                </div>
+              </div>
+
+              {/* Music Volume 0-10 Slider */}
+              <div className="space-y-1.5 p-2.5 bg-[#F7EBCF]/60 border border-[#8C6126]/40">
+                <div className="flex items-center justify-between text-xs">
+                  <label
+                    htmlFor="slider-music-vol"
+                    className="font-display font-bold text-[#3B2310] flex items-center gap-1.5"
+                  >
+                    <Music className="w-3.5 h-3.5 text-[#6B461D]" />
+                    Volume da Música
+                  </label>
+                  <span className="font-mono-nums font-bold text-[#2D1A0B] bg-[#E8D2A4] border border-[#8C6126]/60 px-2 py-0.5 text-[11px]">
+                    {settings.musicVolume}/10
+                  </span>
+                </div>
+                <input
+                  id="slider-music-vol"
+                  type="range"
+                  min={0}
+                  max={10}
+                  step={1}
+                  value={settings.musicVolume}
+                  onChange={(e) => handleMusicVolume(Number(e.target.value))}
+                  aria-label="Volume da Música de 0 a 10"
                   className="w-full h-2 rounded-sm appearance-none cursor-pointer bg-[#B89863]/70 accent-[#9A6A1E]"
                 />
                 <div className="flex justify-between text-[9.5px] font-mono-nums text-[#6B461D] px-0.5">

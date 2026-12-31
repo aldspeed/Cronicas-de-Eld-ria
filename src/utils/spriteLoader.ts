@@ -29,12 +29,13 @@ const SHEET_CELESTIAL = '/src/assets/images/sheet_celestial_units_1798293942772.
 const SHEET_CINDER = '/src/assets/images/sheet_cinder_units_clean_1798293958841.jpg';
 const SHEET_CASTLES_NEW = '/src/assets/images/sheet_castles_new_pair_1798293944988.jpg';
 const SHEET_PORTRAITS_NEW = '/src/assets/images/sheet_portraits_new_factions_1798293944271.jpg';
-const SHEET_FORESTS_VARIED = '/src/assets/images/forests_varied_clean_1798402547054.jpg';
-const SHEET_MOUNTAINS_VARIED = '/src/assets/images/mountains_grounded_a_1798642590245.jpg';
+const SHEET_TREES_GROUNDED_A = '/src/assets/images/trees_grounded_a_1798730595358.jpg';
+const SHEET_TREES_GROUNDED_B = '/src/assets/images/trees_grounded_b_1798730596562.jpg';
+const SHEET_TREES_GROUNDED_D = '/src/assets/images/trees_grounded_d_1798730597342.jpg';
+const SHEET_MOUNTAINS_VARIED = '/src/assets/images/mountains_flat_a_1798730598117.jpg';
 const SHEET_DECOR_NATURE = '/src/assets/images/sheet_decor_nature_1798295586166.jpg';
 const SHEET_DECOR_LANDMARKS = '/src/assets/images/sheet_decor_landmarks_1798295586301.jpg';
-const SHEET_TREES_EXTRA = '/src/assets/images/trees_extra_clean_1798402546602.jpg';
-const SHEET_MOUNTAINS_EXTRA = '/src/assets/images/mountains_grounded_b_1798642590286.jpg';
+const SHEET_MOUNTAINS_EXTRA = '/src/assets/images/mountains_flat_b_1798730598229.jpg';
 const SHEET_ARTIFACTS_A = '/src/assets/images/artifacts_sheet_a_1798571126610.jpg';
 const SHEET_ARTIFACTS_B = '/src/assets/images/artifacts_sheet_b_1798571127264.jpg';
 const SHEET_ARTIFACTS_C = '/src/assets/images/artifacts_sheet_c_1798572778544.jpg';
@@ -117,8 +118,8 @@ export const SPRITE_REGISTRY: Record<string, SpriteSpec> = {
   prop_windmill: { sheet: SHEET_CASTLES, cols: 2, rows: 2, col: 1, row: 1, ground: true },
 
   // Forests, Mountains, Mines & Chest
-  prop_forest: { sheet: SHEET_PROPS, cols: 2, rows: 2, col: 0, row: 0, ground: true, cleanFoliage: true },
-  prop_mountain: { sheet: SHEET_MOUNTAINS_VARIED, cols: 2, rows: 2, col: 0, row: 0, padX: 0.025, padY: 0.028, ground: true, cleanFoliage: true, interiorWhiteTol: 246, softGroundBase: true },
+  prop_forest: { sheet: SHEET_TREES_GROUNDED_A, cols: 2, rows: 2, col: 0, row: 0, ground: true, cleanFoliage: true, interiorWhiteTol: 244, softGroundBase: true },
+  prop_mountain: { sheet: SHEET_MOUNTAINS_VARIED, cols: 2, rows: 2, col: 1, row: 1, ground: true, cleanFoliage: true, interiorWhiteTol: 248, softGroundBase: true },
   prop_mine: { sheet: SHEET_PROPS, cols: 2, rows: 2, col: 0, row: 1, ground: true },
   prop_chest: { sheet: SHEET_PROPS, cols: 2, rows: 2, col: 1, row: 1, ground: true },
 
@@ -159,10 +160,10 @@ export const SPRITE_REGISTRY: Record<string, SpriteSpec> = {
   prop_shrine: { sheet: SHEET_LANDMARKS_B, cols: 2, rows: 2, col: 1, row: 1, ground: true },
 
   // Small (50% scale) Decorative Terrain Props (Micro Props Sheet)
-  prop_boulder_cluster: { sheet: SHEET_MICRO_PROPS, cols: 2, rows: 2, col: 0, row: 0, ground: true },
+  prop_boulder_cluster: { sheet: SHEET_MICRO_PROPS, cols: 2, rows: 2, col: 0, row: 0, ground: true, softGroundBase: true },
   prop_ruin_pillars: { sheet: SHEET_MICRO_PROPS, cols: 2, rows: 2, col: 1, row: 0, ground: true },
-  prop_thicket: { sheet: SHEET_MICRO_PROPS, cols: 2, rows: 2, col: 0, row: 1, ground: true, cleanFoliage: true },
-  prop_fallen_log: { sheet: SHEET_MICRO_PROPS, cols: 2, rows: 2, col: 1, row: 1, ground: true, cleanFoliage: true },
+  prop_thicket: { sheet: SHEET_TREES_GROUNDED_B, cols: 2, rows: 2, col: 1, row: 1, ground: true, cleanFoliage: true, interiorWhiteTol: 244, softGroundBase: true },
+  prop_fallen_log: { sheet: SHEET_MICRO_PROPS, cols: 2, rows: 2, col: 1, row: 1, ground: true, cleanFoliage: true, softGroundBase: true },
 
   // Painted Spell Icons (12 Spells on dark obsidian sheets)
   spell_magic_arrow: { sheet: SHEET_SPELLS_A, cols: 2, rows: 2, col: 0, row: 0, darkCrop: true, darkBleed: true },
@@ -360,35 +361,35 @@ export const SPRITE_REGISTRY: Record<string, SpriteSpec> = {
   colossus_forge: { sheet: SHEET_CINDER, cols: 4, rows: 2, col: 2, row: 1, padX: 0.02, padY: 0.03, ground: true },
   hero_cinder: { sheet: SHEET_CINDER, cols: 4, rows: 2, col: 3, row: 1, padX: 0.02, padY: 0.03, ground: true },
 
-  // Varied Natural Forests (8 groves)
-  forest_oak: { sheet: SHEET_FORESTS_VARIED, cols: 4, rows: 2, col: 0, row: 0, padX: 0.01, padY: 0.01, ground: true, cleanFoliage: true },
-  forest_autumn: { sheet: SHEET_FORESTS_VARIED, cols: 4, rows: 2, col: 1, row: 0, padX: 0.01, padY: 0.01, ground: true, cleanFoliage: true },
-  forest_willow: { sheet: SHEET_FORESTS_VARIED, cols: 4, rows: 2, col: 2, row: 0, padX: 0.01, padY: 0.01, ground: true, cleanFoliage: true },
-  forest_pine: { sheet: SHEET_FORESTS_VARIED, cols: 4, rows: 2, col: 3, row: 0, padX: 0.01, padY: 0.01, ground: true, cleanFoliage: true },
-  forest_blossom: { sheet: SHEET_FORESTS_VARIED, cols: 4, rows: 2, col: 0, row: 1, padX: 0.01, padY: 0.01, ground: true, cleanFoliage: true, interiorWhiteTol: 242 },
-  forest_dead: { sheet: SHEET_FORESTS_VARIED, cols: 4, rows: 2, col: 1, row: 1, padX: 0.01, padY: 0.01, ground: true, cleanFoliage: true },
-  forest_palm: { sheet: SHEET_FORESTS_VARIED, cols: 4, rows: 2, col: 2, row: 1, padX: 0.01, padY: 0.01, ground: true, cleanFoliage: true },
-  forest_redwood: { sheet: SHEET_FORESTS_VARIED, cols: 4, rows: 2, col: 3, row: 1, padX: 0.01, padY: 0.01, ground: true, cleanFoliage: true },
+  // Varied Natural Forests (all replaced with borderless grounded painterly groves — zero floating roots or ink outlines)
+  forest_oak: { sheet: SHEET_TREES_GROUNDED_A, cols: 2, rows: 2, col: 0, row: 0, ground: true, cleanFoliage: true, interiorWhiteTol: 244, softGroundBase: true },
+  forest_autumn: { sheet: SHEET_TREES_GROUNDED_A, cols: 2, rows: 2, col: 0, row: 1, ground: true, cleanFoliage: true, interiorWhiteTol: 244, softGroundBase: true },
+  forest_willow: { sheet: SHEET_TREES_GROUNDED_D, cols: 2, rows: 2, col: 0, row: 1, ground: true, cleanFoliage: true, interiorWhiteTol: 244, softGroundBase: true, filter: 'brightness(1.06) saturate(1.1) hue-rotate(8deg)' },
+  forest_pine: { sheet: SHEET_TREES_GROUNDED_A, cols: 2, rows: 2, col: 1, row: 0, ground: true, cleanFoliage: true, interiorWhiteTol: 244, softGroundBase: true },
+  forest_blossom: { sheet: SHEET_TREES_GROUNDED_B, cols: 2, rows: 2, col: 1, row: 0, ground: true, cleanFoliage: true, interiorWhiteTol: 248, softGroundBase: true },
+  forest_dead: { sheet: SHEET_TREES_GROUNDED_A, cols: 2, rows: 2, col: 1, row: 1, ground: true, cleanFoliage: true, interiorWhiteTol: 244, softGroundBase: true, filter: 'brightness(0.76) saturate(0.28) contrast(1.08)' },
+  forest_palm: { sheet: SHEET_TREES_GROUNDED_D, cols: 2, rows: 2, col: 1, row: 1, ground: true, cleanFoliage: true, interiorWhiteTol: 244, softGroundBase: true },
+  forest_redwood: { sheet: SHEET_TREES_GROUNDED_A, cols: 2, rows: 2, col: 1, row: 0, ground: true, cleanFoliage: true, interiorWhiteTol: 244, softGroundBase: true, filter: 'brightness(0.9) saturate(1.14) hue-rotate(-10deg)' },
 
-  // Extra Biome & Scale-Varied Forests (8 groves — clean roots, trim divider lines cleanly)
-  forest_cypress: { sheet: SHEET_TREES_EXTRA, cols: 4, rows: 2, col: 0, row: 0, padX: 0.032, padY: 0.036, ground: true, cleanFoliage: true },
-  forest_saplings: { sheet: SHEET_TREES_EXTRA, cols: 4, rows: 2, col: 1, row: 0, padX: 0.032, padY: 0.036, ground: true, cleanFoliage: true },
-  forest_elder_oak: { sheet: SHEET_TREES_EXTRA, cols: 4, rows: 2, col: 2, row: 0, padX: 0.032, padY: 0.036, ground: true, cleanFoliage: true },
-  forest_taiga: { sheet: SHEET_TREES_EXTRA, cols: 4, rows: 2, col: 3, row: 0, padX: 0.032, padY: 0.036, ground: true, cleanFoliage: true, interiorWhiteTol: 242 },
-  forest_oasis: { sheet: SHEET_TREES_EXTRA, cols: 4, rows: 2, col: 0, row: 1, padX: 0.032, padY: 0.036, ground: true, cleanFoliage: true },
-  forest_mangrove: { sheet: SHEET_TREES_EXTRA, cols: 4, rows: 2, col: 1, row: 1, padX: 0.032, padY: 0.036, ground: true, cleanFoliage: true },
-  forest_acacia: { sheet: SHEET_TREES_EXTRA, cols: 4, rows: 2, col: 2, row: 1, padX: 0.032, padY: 0.036, ground: true, cleanFoliage: true },
-  forest_birch: { sheet: SHEET_TREES_EXTRA, cols: 4, rows: 2, col: 3, row: 1, padX: 0.032, padY: 0.036, ground: true, cleanFoliage: true, interiorWhiteTol: 242 },
+  // Extra Biome & Scale-Varied Forests (all grounded on feathered mossy/sandy/marsh turf)
+  forest_cypress: { sheet: SHEET_TREES_GROUNDED_B, cols: 2, rows: 2, col: 0, row: 0, ground: true, cleanFoliage: true, interiorWhiteTol: 244, softGroundBase: true },
+  forest_saplings: { sheet: SHEET_TREES_GROUNDED_B, cols: 2, rows: 2, col: 1, row: 1, ground: true, cleanFoliage: true, interiorWhiteTol: 244, softGroundBase: true },
+  forest_elder_oak: { sheet: SHEET_TREES_GROUNDED_A, cols: 2, rows: 2, col: 1, row: 1, ground: true, cleanFoliage: true, interiorWhiteTol: 244, softGroundBase: true },
+  forest_taiga: { sheet: SHEET_TREES_GROUNDED_A, cols: 2, rows: 2, col: 1, row: 0, ground: true, cleanFoliage: true, interiorWhiteTol: 246, softGroundBase: true, filter: 'brightness(1.06) saturate(0.72) hue-rotate(14deg)' },
+  forest_oasis: { sheet: SHEET_TREES_GROUNDED_D, cols: 2, rows: 2, col: 0, row: 0, ground: true, cleanFoliage: true, interiorWhiteTol: 244, softGroundBase: true },
+  forest_mangrove: { sheet: SHEET_TREES_GROUNDED_D, cols: 2, rows: 2, col: 0, row: 1, ground: true, cleanFoliage: true, interiorWhiteTol: 244, softGroundBase: true },
+  forest_acacia: { sheet: SHEET_TREES_GROUNDED_D, cols: 2, rows: 2, col: 1, row: 0, ground: true, cleanFoliage: true, interiorWhiteTol: 244, softGroundBase: true },
+  forest_birch: { sheet: SHEET_TREES_GROUNDED_B, cols: 2, rows: 2, col: 0, row: 1, ground: true, cleanFoliage: true, interiorWhiteTol: 248, softGroundBase: true },
 
-  // Varied Mountain Formations (8 ranges — borderless grounded painterly bases that melt into the terrain)
-  mountain_snow: { sheet: SHEET_MOUNTAINS_VARIED, cols: 2, rows: 2, col: 0, row: 0, padX: 0.025, padY: 0.028, ground: true, cleanFoliage: true, interiorWhiteTol: 246, softGroundBase: true },
-  mountain_highland: { sheet: SHEET_MOUNTAINS_VARIED, cols: 2, rows: 2, col: 1, row: 0, padX: 0.025, padY: 0.028, ground: true, cleanFoliage: true, interiorWhiteTol: 246, softGroundBase: true },
-  mountain_mesa: { sheet: SHEET_MOUNTAINS_VARIED, cols: 2, rows: 2, col: 0, row: 1, padX: 0.025, padY: 0.028, ground: true, cleanFoliage: true, interiorWhiteTol: 246, softGroundBase: true },
-  mountain_volcanic: { sheet: SHEET_MOUNTAINS_VARIED, cols: 2, rows: 2, col: 1, row: 1, padX: 0.025, padY: 0.028, ground: true, cleanFoliage: true, interiorWhiteTol: 246, softGroundBase: true },
-  mountain_icy_spire: { sheet: SHEET_MOUNTAINS_EXTRA, cols: 2, rows: 2, col: 0, row: 0, padX: 0.01, padY: 0.01, ground: true, cleanFoliage: true, interiorWhiteTol: 248, softGroundBase: true },
-  mountain_foothills: { sheet: SHEET_MOUNTAINS_EXTRA, cols: 2, rows: 2, col: 1, row: 0, padX: 0.01, padY: 0.01, ground: true, cleanFoliage: true, interiorWhiteTol: 246, softGroundBase: true },
-  mountain_spires: { sheet: SHEET_MOUNTAINS_EXTRA, cols: 2, rows: 2, col: 0, row: 1, padX: 0.01, padY: 0.01, ground: true, cleanFoliage: true, interiorWhiteTol: 246, softGroundBase: true },
-  mountain_volcano_crater: { sheet: SHEET_MOUNTAINS_EXTRA, cols: 2, rows: 2, col: 1, row: 1, padX: 0.01, padY: 0.01, ground: true, cleanFoliage: true, interiorWhiteTol: 248, softGroundBase: true },
+  // Varied Mountain Formations (8 ranges — flat-bottomed painterly foothills melting seamlessly into terrain)
+  mountain_snow: { sheet: SHEET_MOUNTAINS_VARIED, cols: 2, rows: 2, col: 0, row: 0, ground: true, cleanFoliage: true, interiorWhiteTol: 249, softGroundBase: true },
+  mountain_highland: { sheet: SHEET_MOUNTAINS_VARIED, cols: 2, rows: 2, col: 1, row: 0, ground: true, cleanFoliage: true, interiorWhiteTol: 248, softGroundBase: true },
+  mountain_mesa: { sheet: SHEET_MOUNTAINS_EXTRA, cols: 2, rows: 2, col: 0, row: 0, ground: true, cleanFoliage: true, interiorWhiteTol: 248, softGroundBase: true },
+  mountain_volcanic: { sheet: SHEET_MOUNTAINS_EXTRA, cols: 2, rows: 2, col: 0, row: 1, ground: true, cleanFoliage: true, interiorWhiteTol: 248, softGroundBase: true },
+  mountain_icy_spire: { sheet: SHEET_MOUNTAINS_VARIED, cols: 2, rows: 2, col: 0, row: 0, ground: true, cleanFoliage: true, interiorWhiteTol: 249, softGroundBase: true, filter: 'brightness(1.06) saturate(0.84) hue-rotate(12deg)' },
+  mountain_foothills: { sheet: SHEET_MOUNTAINS_VARIED, cols: 2, rows: 2, col: 0, row: 1, ground: true, cleanFoliage: true, interiorWhiteTol: 248, softGroundBase: true },
+  mountain_spires: { sheet: SHEET_MOUNTAINS_EXTRA, cols: 2, rows: 2, col: 1, row: 0, ground: true, cleanFoliage: true, interiorWhiteTol: 248, softGroundBase: true },
+  mountain_volcano_crater: { sheet: SHEET_MOUNTAINS_EXTRA, cols: 2, rows: 2, col: 1, row: 1, ground: true, cleanFoliage: true, interiorWhiteTol: 249, softGroundBase: true },
 
   // Varied Nature Ground Props (8 props)
   decor_flowers: { sheet: SHEET_DECOR_NATURE, cols: 4, rows: 2, col: 0, row: 0, padX: 0.01, padY: 0.01, ground: true, cleanFoliage: true, interiorWhiteTol: 242 },
@@ -733,38 +734,54 @@ function extractTransparentSprite(img: HTMLImageElement, spec: SpriteSpec): stri
       }
     }
 
-    // 4) Softly feather lower skirt edges of grounded mountains so bases melt organically into terrain
+    // 4) Smoothly feather the lower soil/scree skirt of grounded trees & mountains so bases melt seamlessly into the map floor
     if (spec.softGroundBase) {
       for (let i = 0; i < total; i++) alphaCopy[i] = data[i * 4 + 3];
+      const maxDistY = 16;
+      const maxDistX = 10;
       for (let y = 0; y < sh; y++) {
+        // Apply full base blending on the bottom ~46% of the sprite (the ground apron)
+        if (y < sh * 0.44) continue;
+        const skirtWeight = Math.min(1, (y - sh * 0.44) / (sh * 0.2));
         for (let x = 0; x < sw; x++) {
           const idx = y * sw + x;
           const a = alphaCopy[idx];
           if (a === 0) continue;
-          // Measure vertical distance to nearest transparent pixel below (within 10px)
-          let distBelow = 11;
-          for (let dy = 1; dy <= 10; dy++) {
+
+          // Measure vertical distance down to nearest transparent pixel
+          let distBelow = maxDistY + 1;
+          for (let dy = 1; dy <= maxDistY; dy++) {
             const ny = y + dy;
-            if (ny >= sh || alphaCopy[ny * sw + x] < 40) {
+            if (ny >= sh || alphaCopy[ny * sw + x] < 48) {
               distBelow = dy;
               break;
             }
           }
-          // Measure horizontal distance to nearest transparent pixel on either side (within 5px)
-          let distSide = 6;
-          for (let dx = 1; dx <= 5; dx++) {
+          // Measure horizontal distance to nearest transparent pixel on either side
+          let distSide = maxDistX + 1;
+          for (let dx = 1; dx <= maxDistX; dx++) {
             const lx = x - dx;
             const rx = x + dx;
-            if (lx < 0 || alphaCopy[y * sw + lx] < 40 || rx >= sw || alphaCopy[y * sw + rx] < 40) {
+            if (lx < 0 || alphaCopy[y * sw + lx] < 48 || rx >= sw || alphaCopy[y * sw + rx] < 48) {
               distSide = dx;
               break;
             }
           }
-          const belowFactor = distBelow <= 10 ? 0.14 + (distBelow / 10) * 0.86 : 1;
-          const sideFactor = y > sh * 0.48 && distSide <= 5 ? 0.25 + (distSide / 5) * 0.75 : 1;
-          const fade = Math.min(belowFactor, sideFactor);
-          if (fade < 1) {
-            data[idx * 4 + 3] = Math.round(a * fade);
+          const belowFactor = distBelow <= maxDistY ? Math.pow(distBelow / maxDistY, 1.35) : 1;
+          const sideFactor = distSide <= maxDistX ? Math.pow(distSide / maxDistX, 1.25) : 1;
+          const rawFade = Math.min(belowFactor, sideFactor);
+          if (rawFade < 1) {
+            const fade = 1 - (1 - rawFade) * skirtWeight;
+            const off = idx * 4;
+            data[off + 3] = Math.round(a * fade);
+            // Slightly darken light JPEG white-mixed fringe pixels on the feathered ground skirt so there is zero floating halo
+            const lum = 0.299 * data[off] + 0.587 * data[off + 1] + 0.114 * data[off + 2];
+            if (lum > 145 && fade < 0.72) {
+              const dim = 0.72 + fade * 0.28;
+              data[off] = Math.round(data[off] * dim);
+              data[off + 1] = Math.round(data[off + 1] * dim);
+              data[off + 2] = Math.round(data[off + 2] * dim);
+            }
           }
         }
       }

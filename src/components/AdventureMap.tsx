@@ -115,11 +115,11 @@ const MICRO_PROP_META: Record<MicroPropKey, MicroPropMeta> = {
   prop_thicket: {
     name: 'Arbusto Denso',
     desc: 'Moita fechada de vegetação nativa. Compõe o cenário — o cavaleiro contorna este local.',
-    sizeBase: 32,
-    sinkY: 11,
-    shadowRx: 13,
-    shadowRy: 4.2,
-    shadowOpacity: 0.74,
+    sizeBase: 40,
+    sinkY: 14,
+    shadowRx: 14,
+    shadowRy: 3.6,
+    shadowOpacity: 0.22,
   },
   prop_fallen_log: {
     name: 'Tronco Caído',
@@ -2384,9 +2384,9 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
                 <ellipse
                   key={`shade_${tile.k}`}
                   cx={tile.x}
-                  cy={tile.y + 9}
-                  rx={tile.terrain === 'mountain' ? HEX_SIZE * 1.25 : HEX_SIZE * 1.15}
-                  ry={tile.terrain === 'mountain' ? HEX_SIZE * 0.8 : HEX_SIZE * 0.72}
+                  cy={tile.y + 11}
+                  rx={tile.terrain === 'mountain' ? HEX_SIZE * 1.38 : HEX_SIZE * 1.24}
+                  ry={tile.terrain === 'mountain' ? HEX_SIZE * 0.88 : HEX_SIZE * 0.78}
                   fill={tile.terrain === 'forest' ? 'url(#forestShade)' : 'url(#mountainShade)'}
                 />
               );
@@ -2485,13 +2485,11 @@ export const AdventureMap: React.FC<AdventureMapProps> = ({
                   const spec = getForestVariantSpec(tile.q, tile.r, getTerrainAt);
                   const baseY = tile.y + spec.sinkY + jy;
                   items.push({
-                    sortY: baseY - 2,
+                    sortY: baseY - 4,
                     sortX: tile.x,
                     key: `prop_${tile.k}`,
                     node: (
                       <g key={`prop_${tile.k}`} pointerEvents="none">
-                        <ellipse cx={tile.x + jx + 4} cy={baseY - 2} rx={spec.shadowRx + 4} ry={spec.shadowRy + 1.5} fill="url(#castShadow)" />
-                        <ellipse cx={tile.x + jx} cy={baseY - 2} rx={spec.shadowRx} ry={spec.shadowRy} fill="url(#groundAO)" />
                         <SvgSprite
                           spriteKey={spec.key}
                           x={tile.x - spec.w / 2 + jx}

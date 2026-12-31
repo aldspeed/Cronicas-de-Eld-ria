@@ -1,5 +1,6 @@
 import React from 'react';
 import { ChevronLeft, ChevronRight, X } from 'lucide-react';
+import { soundFx } from '../utils/soundFx.ts';
 
 export const ANCIENT_SPELLBOOK_BG = '/src/assets/images/ancient_spellbook_open_1798641480593.jpg';
 
@@ -104,7 +105,10 @@ export const AncientSpellbookShell: React.FC<AncientSpellbookShellProps> = ({
             {showPagination ? (
               <button
                 type="button"
-                onClick={onPrevPage}
+                onClick={() => {
+                  soundFx.playPageFlip();
+                  onPrevPage?.();
+                }}
                 disabled={!canPrevPage}
                 className={pageNavBtnClass}
                 title="Página anterior"
@@ -164,7 +168,10 @@ export const AncientSpellbookShell: React.FC<AncientSpellbookShellProps> = ({
             {showPagination ? (
               <button
                 type="button"
-                onClick={onNextPage}
+                onClick={() => {
+                  soundFx.playPageFlip();
+                  onNextPage?.();
+                }}
                 disabled={!canNextPage}
                 className={pageNavBtnClass}
                 title="Próxima página"
